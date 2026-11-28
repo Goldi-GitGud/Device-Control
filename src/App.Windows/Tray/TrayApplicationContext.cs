@@ -1,0 +1,690 @@
+using System.ComponentModel;
+using System.Diagnostics;
+using DeviceControl.App.Windows.Hotkeys;
+using DeviceControl.App.Windows.Startup;
+using DeviceControl.App.Windows.Ui;
+using DeviceControl.Core.Actions;
+using DeviceControl.Core.Status;
+
+namespace DeviceControl.App.Windows.Tray;
+
+/// <summary>
+/// The WinForms tray shell: menu, balloon notifications, second-instance handling, and the
+/// shutdown path. All decision logic lives in <see cref="AppHost"/> and the startup
+/// helpers, so this class only touches WinForms and process APIs.
+/// </summary>
+public sealed class TrayApplicationContext : ApplicationContext
+{
+    private readonly SingleInstanceGuard guard;
+    private readonly AppHost host;
+    private readonly AppHostSettingsServices settingsServices;
+    private readonly Func<ISettingsHostServices, SettingsForm> settingsFormFactory;
+    private readonly TrayNotifier notifier;
+    private readonly NotifyIcon icon;
+    private readonly Control marshaller;
+    private readonly ToolStripMenuItem statusItem;
+    private readonly ShutdownSequence shutdown = new();
+    private readonly List<(string Title, string Message)> pendingNotifications = new();
+
+    private SettingsForm? settingsForm;
+    private RegisteredWaitHandle? activationWait;
+    private RegisteredWaitHandle? shutdownWait;
+    private int exitRequested;
+    private int shuttingDown;
+
+    /// <summary>
+    /// Builds the tray context. The caller keeps ownership of <paramref name="guard"/> but
+    /// <see cref="AppHost"/> releases it during shutdown so a restart can acquire it again.
+    /// </summary>
+    public TrayApplicationContext(
+        CommandLineOptions options,
+        SingleInstanceGuard guard,
+        IReadOnlyList<IActionHandlerProvider>? handlerProviders = null,
+        Func<ISettingsHostServices, SettingsForm>? settingsFormFactory = null)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        ArgumentNullException.ThrowIfNull(guard);
+
+        this.guard = guard;
+        this.settingsFormFactory = settingsFormFactory ?? (static services => SettingsForm.CreateDefault(services));
+
+        var configPath = ResolveConfigPath(options.ConfigPath);
+        var executablePath = Environment.ProcessPath ?? Application.ExecutablePath;
+
+        CollectStartupMessages(options, configPath);
+
+        marshaller = new Control();
+        try
+        {
+            marshaller.CreateControl();
+        }
+        catch (Exception exception) when (exception is InvalidOperationException)
+        {
+            // Without a synchronization handle, notifications are raised inline.
+        }
+
+        notifier = new TrayNotifier(uiDispatcher: marshaller.IsHandleCreated ? marshaller : null);
+
+        host = new AppHost(
+            configPath,
+            new RawInputHotkeyProvider(),
+            new ActionDispatcher(),
+            notifier,
+            new AutostartRegistration(),
+            executablePath,
+            handlerProviders,
+            guard,
+            enableRecovery: true);
+        settingsServices = new AppHostSettingsServices(host, host.RunActionAsync);
+
+        statusItem = new ToolStripMenuItem(TrayStatus.Describe(TrayStatusSnapshot.Empty))
+        {
+            Enabled = false,
+        };
+
+        icon = new NotifyIcon
+        {
+            Icon = (Icon)SystemIcons.Application.Clone(),
+            Text = TrayStatus.Tooltip(TrayStatusSnapshot.Empty),
+            ContextMenuStrip = BuildMenu(),
+        };
+
+        try
+        {
+            icon.Visible = true;
+        }
+        catch (Exception exception) when (exception is InvalidOperationException or Win32Exception)
+        {
+            TrayDiagnostics.Write("tray icon could not be shown: " + exception.Message);
+        }
+
+        notifier.Attach(icon, marshaller.IsHandleCreated ? marshaller : null);
+        icon.DoubleClick += OnTrayDoubleClick;
+
+        TrayDiagnostics.Write(
+            $"tray icon created; visible={icon.Visible}; config={configPath}; exe={executablePath}");
+
+        host.StatusTracker.Changed += OnStatusChanged;
+        RegisterShutdownSteps();
+        Application.Idle += OnFirstIdle;
+    }
+
+    /// <summary>Currently open settings window, or null when no settings window is open.</summary>
+    public SettingsForm? ActiveSettingsForm => settingsForm;
+
+    internal ContextMenuStrip? TrayContextMenu => icon.ContextMenuStrip;
+
+    internal AppHost Host => host;
+
+    /// <summary>
+    /// Opens the settings window or brings the existing open instance to the front.
+    /// Returns null when the tray context is shutting down.
+    /// </summary>
+    public SettingsForm? ShowSettings()
+    {
+        if (Volatile.Read(ref shuttingDown) != 0)
+        {
+            return null;
+        }
+
+        if (settingsForm is not null && !settingsForm.IsDisposed)
+        {
+            if (settingsForm.WindowState == FormWindowState.Minimized)
+            {
+                settingsForm.WindowState = FormWindowState.Normal;
+            }
+
+            if (!settingsForm.Visible)
+            {
+                settingsForm.Show();
+            }
+
+            settingsForm.BringToFront();
+            settingsForm.Activate();
+            return settingsForm;
+        }
+
+        var form = settingsFormFactory(settingsServices);
+        form.FormClosed += OnSettingsFormClosed;
+        form.Controller.StateChanged += OnSettingsStateChanged;
+        settingsForm = form;
+        form.Show();
+        form.BringToFront();
+        form.Activate();
+        return form;
+    }
+
+    /// <summary>Runs the shutdown steps once. Safe from any thread.</summary>
+    public void Shutdown() => shutdown.Run();
+
+    /// <summary>
+    /// Reports an unhandled exception and shuts down instead of leaving a hung process.
+    /// </summary>
+    public void ReportFatal(string source, Exception? exception)
+    {
+        var detail = exception is null
+            ? "unknown error"
+            : exception.GetType().Name + ": " + exception.Message;
+
+        TrayDiagnostics.Write($"unhandled {source} error: {detail}");
+
+        try
+        {
+            notifier.Show("Device Control stopped", source + " error: " + detail);
+        }
+        catch (Exception)
+        {
+            // A failing notification must not prevent shutdown.
+        }
+
+        RequestExit();
+    }
+
+    /// <summary>Shuts down and ends the message loop. Idempotent.</summary>
+    public void RequestExit()
+    {
+        if (Interlocked.Exchange(ref exitRequested, 1) != 0)
+        {
+            return;
+        }
+
+        if (marshaller.IsHandleCreated && marshaller.InvokeRequired)
+        {
+            try
+            {
+                marshaller.BeginInvoke(
+                    (Action)(() =>
+                    {
+                        Shutdown();
+                        ExitThread();
+                    }),
+                    Array.Empty<object?>());
+                return;
+            }
+            catch (Exception exception) when (exception is InvalidOperationException or ObjectDisposedException)
+            {
+                // Fall through to the inline path.
+            }
+        }
+
+        Shutdown();
+        ExitThread();
+    }
+
+    /// <inheritdoc />
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            Shutdown();
+        }
+
+        base.Dispose(disposing);
+    }
+
+    private void CollectStartupMessages(CommandLineOptions options, string configPath)
+    {
+        if (!string.IsNullOrWhiteSpace(options.Error))
+        {
+            pendingNotifications.Add(("Device Control - command line", options.Error));
+        }
+
+        var bootstrap = ConfigBootstrapper.EnsureFileExists(configPath);
+        switch (bootstrap.Outcome)
+        {
+            case ConfigBootstrapOutcome.Created:
+                pendingNotifications.Add((
+                    "Device Control",
+                    $"Created a default config at {configPath}. "
+                    + $"{ConfigBootstrapper.ToggleMicHotkey} toggles the microphone, "
+                    + $"{ConfigBootstrapper.MuteMicHotkey} always mutes it. "
+                    + "Edit \"triggers\" to change them, then choose Reload config."));
+                break;
+            case ConfigBootstrapOutcome.Failed:
+                pendingNotifications.Add((
+                    "Device Control - setup failed",
+                    "The config file could not be created: " + DescribeErrors(bootstrap.Errors)));
+                break;
+        }
+    }
+
+    private void OnFirstIdle(object? sender, EventArgs e)
+    {
+        Application.Idle -= OnFirstIdle;
+
+        if (Volatile.Read(ref exitRequested) != 0)
+        {
+            return;
+        }
+
+        host.Start();
+        UpdateStatus();
+        FlushStartupMessages();
+        ListenForInstanceSignals();
+
+        var snapshot = host.Snapshot();
+        TrayDiagnostics.Write(
+            $"started; configValid={snapshot.ConfigValid}; hotkeysRunning={snapshot.HotkeysRunning}; triggers={snapshot.TriggerCount}");
+    }
+
+    private void FlushStartupMessages()
+    {
+        foreach (var (title, message) in pendingNotifications)
+        {
+            notifier.Show(title, message);
+        }
+
+        pendingNotifications.Clear();
+    }
+
+    private void ListenForInstanceSignals()
+    {
+        var signal = guard.SignalHandle;
+        if (signal is not null)
+        {
+            activationWait = ThreadPool.RegisterWaitForSingleObject(
+                signal,
+                OnActivationSignal,
+                this,
+                Timeout.Infinite,
+                executeOnlyOnce: false);
+        }
+
+        var shutdownSignal = guard.ShutdownHandle;
+        if (shutdownSignal is not null)
+        {
+            shutdownWait = ThreadPool.RegisterWaitForSingleObject(
+                shutdownSignal,
+                OnShutdownSignal,
+                this,
+                Timeout.Infinite,
+                executeOnlyOnce: false);
+        }
+    }
+
+    private static void OnActivationSignal(object? state, bool timedOut)
+    {
+        if (timedOut || state is not TrayApplicationContext context)
+        {
+            return;
+        }
+
+        TrayDiagnostics.Write("second instance signalled the running instance");
+        context.notifier.Show("Device Control", "Device Control is already running.");
+    }
+
+    private static void OnShutdownSignal(object? state, bool timedOut)
+    {
+        if (timedOut || state is not TrayApplicationContext context)
+        {
+            return;
+        }
+
+        TrayDiagnostics.Write("shutdown requested by another process");
+        context.RequestExit();
+    }
+
+    private ContextMenuStrip BuildMenu()
+    {
+        var menu = new ContextMenuStrip();
+
+        var settings = new ToolStripMenuItem("Settings...", null, (_, _) => ShowSettings());
+        var restore = new ToolStripMenuItem("Unpanic / Restore all", null, (_, _) => BeginRestoreAll());
+        var reload = new ToolStripMenuItem("Reload config", null, (_, _) => ReloadConfiguration());
+        var openConfig = new ToolStripMenuItem("Open config", null, (_, _) => OpenConfigFile());
+        var restoreDefaults = new ToolStripMenuItem(
+            "Restore default config...",
+            null,
+            (_, _) => RestoreDefaultConfig());
+        var openLogs = new ToolStripMenuItem("Open logs", null, (_, _) => OpenLogFolder());
+        var exit = new ToolStripMenuItem("Exit", null, (_, _) => RequestExit());
+
+        menu.Items.AddRange(new ToolStripItem[]
+        {
+            statusItem,
+            new ToolStripSeparator(),
+            settings,
+            restore,
+            reload,
+            openConfig,
+            restoreDefaults,
+            openLogs,
+            new ToolStripSeparator(),
+            exit,
+        });
+
+        return menu;
+    }
+
+    private void UpdateStatus()
+    {
+        var snapshot = host.Snapshot();
+        statusItem.Text = TrayStatus.Describe(snapshot);
+        icon.Text = TrayStatus.Tooltip(snapshot);
+    }
+
+    private void OnStatusChanged(ActionStatusSnapshot _)
+    {
+        if (Volatile.Read(ref shuttingDown) != 0)
+        {
+            return;
+        }
+
+        if (marshaller.IsHandleCreated && marshaller.InvokeRequired)
+        {
+            try
+            {
+                marshaller.BeginInvoke((MethodInvoker)RefreshStatusSafe);
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or ObjectDisposedException)
+            {
+                // Marshaller was torn down during exit.
+            }
+
+            return;
+        }
+
+        RefreshStatusSafe();
+    }
+
+    private void RefreshStatusSafe()
+    {
+        if (Volatile.Read(ref shuttingDown) != 0)
+        {
+            return;
+        }
+
+        try
+        {
+            UpdateStatus();
+        }
+        catch (ObjectDisposedException)
+        {
+            // Tray UI was disposed during shutdown.
+        }
+    }
+
+    private async void BeginRestoreAll()
+    {
+        try
+        {
+            using var budget = new CancellationTokenSource(TimeSpan.FromSeconds(35));
+            var outcome = await host.RestoreAllAsync(budget.Token);
+            notifier.Show("Device Control - restore", outcome.Describe());
+        }
+        catch (Exception exception)
+        {
+            TrayDiagnostics.Write(
+                "manual restore failed: " + exception.GetType().Name + ": " + exception.Message);
+            notifier.Show(
+                "Device Control - restore",
+                "Restore failed: " + exception.GetType().Name + ": " + exception.Message);
+        }
+    }
+
+    private void ReloadConfiguration() =>
+        ExecuteConfigReload(() => host.Reload(), "Reload");
+
+    private void RestoreDefaultConfig()
+    {
+        var answer = MessageBox.Show(
+            "Replace the config at:" + Environment.NewLine
+                + host.ConfigPath + Environment.NewLine + Environment.NewLine
+                + "with the built-in default? The current file is kept as a timestamped backup "
+                + "in the same folder.",
+            "Restore default config",
+            MessageBoxButtons.YesNo,
+            MessageBoxIcon.Warning,
+            MessageBoxDefaultButton.Button2);
+
+        if (answer != DialogResult.Yes)
+        {
+            return;
+        }
+
+        ExecuteConfigReload(() => host.RestoreDefaultConfig(), "Restore");
+    }
+
+    private void ExecuteConfigReload(Func<ConfigReloadResult> action, string operationName)
+    {
+        ConfigReloadResult? result = null;
+        try
+        {
+            result = action();
+        }
+        catch (ObjectDisposedException)
+        {
+            return;
+        }
+        catch (Exception exception)
+        {
+            notifier.Show("Device Control", $"{operationName} failed: " + exception.Message);
+        }
+
+        if (result is { Success: true }
+            && settingsForm is { IsDisposed: false } openForm
+            && !openForm.Controller.HasUnsavedChanges)
+        {
+            openForm.ReloadFromHost();
+        }
+
+        UpdateStatus();
+    }
+
+    private void OpenConfigFile()
+    {
+        try
+        {
+            var bootstrap = ConfigBootstrapper.EnsureFileExists(host.ConfigPath);
+            if (!bootstrap.HasFile)
+            {
+                notifier.Show(
+                    "Device Control",
+                    "The config file could not be created: " + DescribeErrors(bootstrap.Errors));
+                return;
+            }
+
+            OpenWithShell(host.ConfigPath);
+        }
+        catch (Exception exception) when (exception is Win32Exception or InvalidOperationException or FileNotFoundException or DirectoryNotFoundException)
+        {
+            notifier.Show("Device Control", "Could not open the config file: " + exception.Message);
+        }
+    }
+
+    private void OpenLogFolder()
+    {
+        try
+        {
+            Directory.CreateDirectory(AppPaths.LogDirectory);
+            OpenWithShell(AppPaths.LogDirectory);
+        }
+        catch (Exception exception) when (exception is Win32Exception or InvalidOperationException or IOException or UnauthorizedAccessException)
+        {
+            notifier.Show("Device Control", "Could not open the log folder: " + exception.Message);
+        }
+    }
+
+    private static void OpenWithShell(string path)
+    {
+        // Tray UI only: no shell string is built and no arguments are passed.
+        Process.Start(new ProcessStartInfo
+        {
+            FileName = path,
+            UseShellExecute = true,
+        });
+    }
+
+    private void OnTrayDoubleClick(object? sender, EventArgs e) => ShowSettings();
+
+    private void OnSettingsStateChanged(object? sender, EventArgs e)
+    {
+        if (Volatile.Read(ref shuttingDown) != 0)
+        {
+            return;
+        }
+
+        if (marshaller.IsHandleCreated && marshaller.InvokeRequired)
+        {
+            try
+            {
+                marshaller.BeginInvoke((MethodInvoker)RefreshStatusSafe);
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or ObjectDisposedException)
+            {
+                // Marshaller was torn down during exit.
+            }
+
+            return;
+        }
+
+        RefreshStatusSafe();
+    }
+
+    private void OnSettingsFormClosed(object? sender, FormClosedEventArgs e)
+    {
+        if (sender is not SettingsForm closedForm)
+        {
+            return;
+        }
+
+        DetachSettingsFormHandlers(closedForm);
+
+        if (ReferenceEquals(settingsForm, closedForm))
+        {
+            settingsForm = null;
+        }
+
+        if (!closedForm.IsDisposed && !closedForm.Disposing)
+        {
+            try
+            {
+                closedForm.Dispose();
+            }
+            catch (ObjectDisposedException)
+            {
+                // Already disposed while closing.
+            }
+        }
+
+        RefreshStatusSafe();
+    }
+
+    private void DetachSettingsFormHandlers(SettingsForm form)
+    {
+        form.FormClosed -= OnSettingsFormClosed;
+        try
+        {
+            form.Controller.StateChanged -= OnSettingsStateChanged;
+        }
+        catch (ObjectDisposedException)
+        {
+            // Controller was already disposed.
+        }
+    }
+
+    private void RegisterShutdownSteps()
+    {
+        shutdown.Add(() =>
+        {
+            Interlocked.Exchange(ref shuttingDown, 1);
+            host.StatusTracker.Changed -= OnStatusChanged;
+        });
+        shutdown.Add(() => Application.Idle -= OnFirstIdle);
+        shutdown.Add(UnregisterInstanceSignals);
+        shutdown.Add(CloseSettingsFormOnShutdown);
+        shutdown.Add(() => icon.Visible = false);
+        shutdown.Add(() => notifier.Detach());
+        shutdown.Add(() => icon.Dispose());
+        shutdown.Add(() => host.Shutdown());
+        shutdown.Add(DisposeMarshaller);
+        shutdown.Add(() => TrayDiagnostics.Write("shutdown complete"));
+    }
+
+    private void CloseSettingsFormOnShutdown()
+    {
+        var form = Interlocked.Exchange(ref settingsForm, null);
+        if (form is null)
+        {
+            return;
+        }
+
+        DetachSettingsFormHandlers(form);
+
+        if (!form.IsDisposed && !form.Disposing && form.IsHandleCreated && form.InvokeRequired)
+        {
+            try
+            {
+                form.Invoke((MethodInvoker)(() => ForceCloseAndDisposeForm(form)));
+                return;
+            }
+            catch (Exception ex) when (ex is ObjectDisposedException or InvalidOperationException)
+            {
+                // Form handle was torn down or the UI thread already exited; fall through to guarded cleanup.
+            }
+        }
+
+        ForceCloseAndDisposeForm(form);
+    }
+
+    private static void ForceCloseAndDisposeForm(SettingsForm form)
+    {
+        try
+        {
+            if (!form.IsDisposed && !form.Disposing)
+            {
+                form.ForceCloseWithoutPrompt();
+            }
+        }
+        catch (Exception ex) when (ex is ObjectDisposedException or InvalidOperationException)
+        {
+            // Settings form was already disposed or accessed across threads during shutdown.
+        }
+
+        try
+        {
+            if (!form.IsDisposed && !form.Disposing)
+            {
+                form.Dispose();
+            }
+        }
+        catch (Exception ex) when (ex is ObjectDisposedException or InvalidOperationException)
+        {
+            // Settings form was already disposed by ForceCloseWithoutPrompt or teardown.
+        }
+    }
+
+    private void UnregisterInstanceSignals()
+    {
+        var activation = Interlocked.Exchange(ref activationWait, null);
+        activation?.Unregister(null);
+
+        var shutdownSignal = Interlocked.Exchange(ref shutdownWait, null);
+        shutdownSignal?.Unregister(null);
+    }
+
+    private void DisposeMarshaller()
+    {
+        if (!marshaller.IsDisposed)
+        {
+            marshaller.Dispose();
+        }
+    }
+
+    private static string ResolveConfigPath(string path)
+    {
+        try
+        {
+            return Path.GetFullPath(path);
+        }
+        catch (Exception exception) when (exception is ArgumentException or NotSupportedException or IOException)
+        {
+            return path;
+        }
+    }
+
+    private static string DescribeErrors(IReadOnlyList<DeviceControl.Core.Config.ConfigError> errors) =>
+        errors.Count == 0
+            ? "no details available"
+            : string.Join("; ", errors.Take(3).Select(error => error.ToString()));
+}

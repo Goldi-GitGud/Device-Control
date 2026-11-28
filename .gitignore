@@ -1,0 +1,42 @@
+# Build & publish outputs
+**/bin/
+**/obj/
+**/artifacts/
+dist/
+
+# Visual Studio / Rider / VS Code
+.vs/
+.idea/
+.vscode/
+*.suo
+*.user
+*.userosscache
+*.sln.docstates
+*.rsuser
+*.userprefs
+
+# Test results and coverage
+[Tt]est[Rr]esult*/
+TestResults/
+*.trx
+*.coverage
+*.coveragexml
+coverage*.json
+coverage*.xml
+coverage*.info
+
+# NuGet
+*.nupkg
+*.snupkg
+packages/
+.nuget/
+
+# MSBuild logs
+*.binlog
+msbuild.log
+MSBuild_Logs/
+
+# OS files
+Thumbs.db
+Desktop.ini
+.DS_Store

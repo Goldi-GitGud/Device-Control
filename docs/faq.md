@@ -1,0 +1,72 @@
+# Frequently Asked Questions (FAQ)
+
+## SmartScreen, Antivirus, and UAC
+
+### Why do Windows SmartScreen or Windows Defender / AV tools warn about Device Control?
+Locally built binaries—and unsigned release builds under the `M5-4` signing posture—do not carry a commercial Authenticode signature, so Windows SmartScreen may show *"Windows protected your PC"*. In addition, Device Control uses a global Raw Input keyboard listener, registers a `LocalSystem` Windows service, and disables/enables hardware devices, which heuristic AV engines sometimes scrutinize.
+
+- **If you built from source:** Inspect the source you compiled in `Release` mode before choosing **More info → Run anyway** (or adding a local exclusion if desired).
+- **If using a release package:** Verify the download's SHA-256 checksum against the published `SHA256SUMS.txt` before running it (see `docs/release.md` once published in `M5-3` / `M5-4`).
+
+### Why does installing, repairing, or uninstalling trigger a UAC prompt? Do hotkeys need admin rights?
+- **Normal day-to-day use requires NO administrator rights and triggers NO UAC prompts.** The tray app, Raw Input hotkeys, Mic L1 mute, Bluetooth L1 radio toggle, `.exe`/`.ps1`/document launches, `.wav` playback, and Settings window all run as your standard user account.
+- **UAC is only required for `DeviceControlService` installation, repair, and removal** (`tools\install\install-service.ps1`, `uninstall-service.ps1`, or the **Repair** / **Uninstall** buttons in `Settings → Service & Setup`). Those operations write to `%ProgramFiles%\DeviceControl`, harden `%ProgramData%\DeviceControl` ACLs, and register the Session 0 `LocalSystem` service needed for camera/network PnP control and crash/boot recovery. The app never attempts to bypass UAC.
+
+---
+
+## Status, Readback, and Hardware Behavior
+
+### Why does `Status` start as `Unknown` instead of `Off` or `On`, and what does `Partial` mean?
+Device Control **never guesses hardware state from intent** (`ActionStatusTracker`).
+- At tray startup—and whenever an action fails, times out, or returns an unreadable state—a device family stays **`Unknown`** (or remains **`On`** if readback proved it is still active). It only transitions to **`Off`** or **`On`** after post-action readback confirms the real OS state.
+- **`Partial`** means some targets in a multi-item operation succeeded and verified while one or more failed or timed out (for example, 1 of 2 microphones failed readback, or 4 of 5 families in `panic.all` succeeded while 1 failed). Check the tray notification or the **Status** tab for exact per-item detail.
+
+### Why might Bluetooth, Camera, or WiFi refuse to disable (or fail to re-enable)?
+- **Bluetooth (`radio-state`):** `BluetoothActionHandler` uses WinRT `Windows.Devices.Radios` and intentionally refuses to write to a radio whose state is hardware/policy `Disabled` or `Unknown` (such as a physical airplane-mode switch, BIOS lock, or MDM policy).
+- **Camera / WiFi / Ethernet (`device-disable`):** The service runs `System32\pnputil.exe` and polls `CfgMgr32` (`CM_Get_DevNode_Status`) for up to **4 s** (camera) or **5 s** (network PnP, plus **5 s** link/route/DNS check on enable). If a driver rejects disable, requires a reboot, hangs past the wait window, or is locked by policy/hardware, Device Control reports `Failed` or `Partial` honestly instead of claiming success.
+- **Note on Microphones:** Microphones use Core Audio L1 endpoint mute (`endpoint-mute`) rather than L2 PnP device disable because PnP device disable on audio endpoints did not reliably stop active applications from recording audio.
+
+---
+
+## Global Hotkeys & Fullscreen Games
+
+### Do global hotkeys work inside fullscreen games? What are the limits?
+Device Control captures triggers with **Win32 Raw Input** (`RegisterRawInputDevices`), not `RegisterHotKey`. In fullscreen game testing (such as *Prey*), `RegisterHotKey` failed mid-game while Raw Input captured `Ctrl+Alt+K` reliably.
+
+Important limits to keep in mind:
+- **Borderless vs. exclusive fullscreen vs. elevated / anti-cheat games:** Borderless windowed and standard exclusive fullscreen games typically deliver Raw Input to the tray app. However, games running **as Administrator** (UIPI/elevation mismatch) or games with strict **kernel anti-cheat / exclusive raw-input hooks** may prevent an unprivileged user-session app from receiving keys. Device Control intentionally does not use `WH_KEYBOARD_LL` hooks to avoid AV heuristic issues.
+- **Games still see the key:** Raw Input observes keystrokes passively without swallowing them for the foreground app, so avoid combos the game itself binds (for example, `F10` in *Prey*).
+- **Why are combos like `Win+D` blocked?** Every configured combo (and live draft in the `Shortcuts` tab) is probed via `RegisterHotKey` (`Win32HotkeyConflictChecker`). Combos already reserved by Windows (like `Win+D`, `Win+L`) or another running app fail registration with `ERROR_HOTKEY_ALREADY_REGISTERED` and are shown as **"Blocked — hotkey already in use by Windows or another app"** so you cannot bind a conflicting system shortcut.
+- **Required format:** Every hotkey must include at least one modifier (`Ctrl`, `Alt`, `Shift`, `Win`) or be an `F13`–`F24` key. Bare typing keys are rejected.
+
+---
+
+## Network Panic & Crash / Reboot Recovery
+
+### What happens if `panic.all` includes WiFi or Ethernet?
+Including `wifi` or `ethernet` in `Settings → Panic` displays a warning because triggering `panic.all` will drop active network connections (never trigger network cuts over an active RDP session). Device Control enforces two safeguards:
+1. It **never** disables both WiFi and Ethernet inside a single `wifi.off` or `ethernet.off` operation.
+2. If disabling one family cuts the machine's **only** active network adapter, the service logs `network.sole_connection_cut`, surfaces a sole-connection warning in the result, and still performs the recorded cut so `panic.all` is never blocked and automatic recovery stays guaranteed.
+
+### How does crash, watchdog, and reboot recovery work?
+Device Control guarantees that **hardware-off never persists across a crash or reboot**:
+- **Clean exit or manual restore:** Exiting the tray app normally, clicking **Unpanic / Restore all** (tray menu or `Status` tab), triggering `panic.restore`, or running `DeviceControl.App.Windows.exe --restore` instructs `DeviceControlService` to restore all recorded devices/mechanisms and delete `state.json`.
+- **App crash or process kill (Watchdog):** The tray app sends an IPC heartbeat every **10 s**. If heartbeats stop for **60 s** (checked on a **5 s** poll loop), the service watchdog automatically restores every entry in `state.json` (retrying any failed/skipped entry every **30 s**).
+- **Reboot or service restart (Boot grace):** On startup, `DeviceControlService` waits a **120 s** boot grace window for the tray app to reconnect. If no heartbeat arrives, it restores all recorded entries regardless of previous `appInstanceId` and clears `state.json`.
+
+---
+
+## Launch Actions, Themes, and Uninstalling
+
+### How do `.ps1` script launch actions work, and why are `.bat`/`.cmd` blocked?
+- **`.ps1` scripts** are launched directly via `UseShellExecute = false` using the pinned system host `C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe` with `-NoProfile -ExecutionPolicy Bypass -File "<script.ps1>"` followed by your configured `arguments`, with a **visible console window** (`CreateNoWindow = false`) and working directory set to the script's folder.
+- **`.bat` and `.cmd` files** (including trailing-dot/space tricks such as `script.bat.`) are explicitly rejected by `LaunchActionHandler` to avoid `cmd.exe` shell string execution.
+- **Documents and folders** are opened via `UseShellExecute = true` and do not accept `arguments` (only `.exe` and `.ps1` targets accept arguments).
+
+### How do Dark Mode and custom `theme.json` themes work?
+Open `Settings → Appearance` to choose **System** (native WinForms colors), **Light**, **Dark** (modern dark palette with Windows 10/11 dark title bar via `DwmSetWindowAttribute`), or **Custom**. Customizations—including all palette hex colors (`Background`, `Surface`, `Card`, `InputBackground`, `Text`, `MutedText`, `Accent`, `AccentText`, `Border`, `WarningBackground`, `WarningText`, `ErrorBackground`, `ErrorText`) and optional `FontFamily` / `FontSize` (`8`–`20` pt)—are saved to `%LocalAppData%\DeviceControl\theme.json` and can be edited in the UI or reloaded from disk via **Reload**.
+
+### How do I uninstall safely without losing `state.json` recovery protection?
+1. **Restore first:** Before uninstalling, make sure all devices are restored (tray **Unpanic / Restore all**, clean app exit, or `DeviceControl.App.Windows.exe --restore`) so `%ProgramData%\DeviceControl\state\state.json` is cleared.
+2. **Safety guard:** `tools\install\uninstall-service.ps1` (and **Uninstall** in `Settings → Service & Setup`) refuses to stop or delete `DeviceControlService` (exit code `2`) while `state.json` still exists unless `-Force` is passed, preventing you from accidentally leaving a camera or network adapter disabled with no recovery record.
+3. **Preserved data by default:** Uninstalling removes the service registration, `%ProgramFiles%\DeviceControl\service`, `%ProgramFiles%\DeviceControl\install`, and the empty `%ProgramFiles%\DeviceControl` parent folder, while **keeping** `%ProgramData%\DeviceControl` (logs and state) unless `-RemoveData` is explicitly passed.

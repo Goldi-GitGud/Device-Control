@@ -1,0 +1,765 @@
+using System.Globalization;
+using DeviceControl.App.Windows.Ui.Theme;
+using DeviceControl.Core.Actions;
+using DeviceControl.Core.Config;
+using DeviceControl.Core.Models;
+using DeviceControl.Core.Status;
+
+namespace DeviceControl.App.Windows.Ui.Devices;
+
+/// <summary>
+/// Read-only settings page displaying detected hardware across all five v1 device families,
+/// missing/disabled-by-hardware warnings, and live verified status from <see cref="ActionStatusTracker"/>.
+/// </summary>
+public sealed class HardwarePage : SettingsPageBase
+{
+    private readonly ISettingsHostServices services;
+    private readonly IHardwareInventoryProbe probe;
+
+    private readonly Font sectionTitleFont;
+    private readonly Font badgeFont;
+    private readonly Panel noticeBannerPanel;
+    private readonly Label noticeBannerLabel;
+    private readonly Label probeStatusLabel;
+    private readonly Button refreshButton;
+    private readonly Panel scrollPanel;
+    private readonly TableLayoutPanel familiesStack;
+    private readonly Dictionary<ConfigDeviceKind, FamilySectionControls> familySections;
+
+    private CancellationTokenSource? activeRefreshCts;
+    private long refreshGeneration;
+    private bool isRefreshing;
+    private bool hasCompletedProbe;
+    private bool disposed;
+
+    /// <summary>
+    /// Initializes the read-only hardware inventory page around <paramref name="services"/> and an
+    /// optional <paramref name="probe"/> seam (defaulting to <see cref="WindowsHardwareInventoryProbe"/>).
+    /// </summary>
+    public HardwarePage(ISettingsHostServices services, IHardwareInventoryProbe? probe = null)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+
+        this.services = services;
+        this.probe = probe ?? new WindowsHardwareInventoryProbe();
+
+        sectionTitleFont = new Font(Font, FontStyle.Bold);
+        badgeFont = new Font(Font, FontStyle.Bold);
+        familySections = new Dictionary<ConfigDeviceKind, FamilySectionControls>(
+            ActionStatusSnapshot.V1Families.Count);
+
+        SuspendLayout();
+
+        AutoScaleMode = AutoScaleMode.Dpi;
+        AccessibleName = "Hardware";
+
+        var rootLayout = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 1,
+            RowCount = 3,
+            Margin = new Padding(0),
+            Padding = new Padding(0),
+        };
+        rootLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+        rootLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        rootLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        rootLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
+
+        var headerLayout = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            ColumnCount = 2,
+            RowCount = 2,
+            Margin = new Padding(0),
+            Padding = new Padding(0),
+        };
+        headerLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+        headerLayout.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        headerLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        headerLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+
+        var titleLabel = new Label
+        {
+            Text = "Detected Hardware (Read-Only)",
+            Font = sectionTitleFont,
+            ForeColor = SystemColors.ControlText,
+            AutoSize = true,
+            Anchor = AnchorStyles.Left,
+            Margin = new Padding(0, 0, 12, 2),
+            AccessibleName = "Hardware page heading",
+        };
+
+        probeStatusLabel = new Label
+        {
+            Text = "Hardware scan pending.",
+            ForeColor = SystemColors.GrayText,
+            AutoSize = true,
+            Anchor = AnchorStyles.Left,
+            Margin = new Padding(0, 0, 12, 0),
+            AccessibleName = "Hardware scan status",
+        };
+
+        refreshButton = new Button
+        {
+            Text = "&Refresh",
+            AccessibleName = "Refresh hardware",
+            AutoSize = true,
+            MinimumSize = new Size(92, 28),
+            Anchor = AnchorStyles.Right | AnchorStyles.Top,
+            TabIndex = 0,
+            Margin = new Padding(0),
+        };
+        refreshButton.Click += OnRefreshClicked;
+
+        headerLayout.Controls.Add(titleLabel, 0, 0);
+        headerLayout.Controls.Add(probeStatusLabel, 0, 1);
+        headerLayout.Controls.Add(refreshButton, 1, 0);
+        headerLayout.SetRowSpan(refreshButton, 2);
+
+        noticeBannerLabel = new Label
+        {
+            Text =
+                "Read-only hardware inventory: v1 uses family-wide (auto) targeting. " +
+                "Actions target each detected device family as a whole; per-device selection is not supported in v1.",
+            AutoSize = true,
+            Dock = DockStyle.Fill,
+            BackColor = SystemColors.Info,
+            ForeColor = SystemColors.InfoText,
+            Margin = new Padding(0),
+            AccessibleName = "Hardware targeting notice",
+        };
+
+        noticeBannerPanel = new Panel
+        {
+            Dock = DockStyle.Fill,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            BorderStyle = BorderStyle.FixedSingle,
+            BackColor = SystemColors.Info,
+            ForeColor = SystemColors.InfoText,
+            Margin = new Padding(0, 8, 0, 8),
+            Padding = new Padding(10, 8, 10, 8),
+            AccessibleName = "Hardware targeting notice banner",
+        };
+        noticeBannerPanel.Controls.Add(noticeBannerLabel);
+        noticeBannerPanel.SizeChanged += OnLayoutWidthChanged;
+
+        scrollPanel = new Panel
+        {
+            Dock = DockStyle.Fill,
+            AutoScroll = true,
+            Margin = new Padding(0),
+            Padding = new Padding(0),
+            TabIndex = 1,
+            AccessibleName = "Hardware families list",
+        };
+        scrollPanel.SizeChanged += OnLayoutWidthChanged;
+
+        familiesStack = new TableLayoutPanel
+        {
+            Dock = DockStyle.Top,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            ColumnCount = 1,
+            RowCount = ActionStatusSnapshot.V1Families.Count,
+            Margin = new Padding(0),
+            Padding = new Padding(0, 0, 4, 0),
+        };
+        familiesStack.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+
+        for (var i = 0; i < ActionStatusSnapshot.V1Families.Count; i++)
+        {
+            var family = ActionStatusSnapshot.V1Families[i];
+            familiesStack.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            var section = CreateFamilySection(family);
+            familySections[family] = section;
+            familiesStack.Controls.Add(section.Container, 0, i);
+        }
+
+        scrollPanel.Controls.Add(familiesStack);
+
+        rootLayout.Controls.Add(headerLayout, 0, 0);
+        rootLayout.Controls.Add(noticeBannerPanel, 0, 1);
+        rootLayout.Controls.Add(scrollPanel, 0, 2);
+
+        Controls.Add(rootLayout);
+
+        ResumeLayout(performLayout: true);
+
+        UpdateWrapWidths();
+        ApplyStatusSnapshot(this.services.StatusTracker.GetSnapshot());
+        this.services.StatusTracker.Changed += OnStatusTrackerChanged;
+    }
+
+    /// <inheritdoc />
+    public override string PageId => "hardware";
+
+    /// <inheritdoc />
+    public override string Title => "Hardware";
+
+    /// <inheritdoc />
+    public override int SortOrder => 40;
+
+    /// <summary>True while an asynchronous hardware probe is currently in flight.</summary>
+    public bool IsRefreshing => isRefreshing;
+
+    /// <inheritdoc />
+    public override void LoadFromConfig(ConfigDocument document)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        ExecuteLoad(static () => { });
+    }
+
+    /// <inheritdoc />
+    public override ConfigDocument ApplyToConfig(ConfigDocument document)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        return document;
+    }
+
+    /// <inheritdoc />
+    public override void OnNavigatedTo()
+    {
+        base.OnNavigatedTo();
+        _ = RefreshAsync();
+    }
+
+    /// <inheritdoc />
+    public override void OnNavigatedFrom()
+    {
+        var wasRefreshing = isRefreshing;
+        CancelActiveRefresh();
+        if (!IsDisposed && !Disposing && !disposed)
+        {
+            isRefreshing = false;
+            if (wasRefreshing)
+            {
+                probeStatusLabel.Text = hasCompletedProbe
+                    ? "Hardware scan cancelled."
+                    : "Hardware scan paused.";
+            }
+        }
+
+        base.OnNavigatedFrom();
+    }
+
+    /// <summary>
+    /// Cancels any prior in-flight probe and asynchronously probes all five v1 device families off the UI thread.
+    /// </summary>
+    public Task RefreshAsync()
+    {
+        if (IsDisposed || Disposing || disposed)
+        {
+            return Task.CompletedTask;
+        }
+
+        var localCts = BeginNewRefresh();
+        var generation = refreshGeneration;
+        return ExecuteRefreshAsync(localCts, generation);
+    }
+
+    /// <inheritdoc />
+    protected override void OnHandleCreated(EventArgs e)
+    {
+        base.OnHandleCreated(e);
+        if (!IsDisposed && !Disposing && !disposed)
+        {
+            ApplyStatusSnapshot(services.StatusTracker.GetSnapshot());
+        }
+    }
+
+    /// <inheritdoc />
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing && !disposed)
+        {
+            disposed = true;
+            services.StatusTracker.Changed -= OnStatusTrackerChanged;
+            refreshButton.Click -= OnRefreshClicked;
+            noticeBannerPanel.SizeChanged -= OnLayoutWidthChanged;
+            scrollPanel.SizeChanged -= OnLayoutWidthChanged;
+
+            CancelActiveRefresh();
+            sectionTitleFont.Dispose();
+            badgeFont.Dispose();
+        }
+
+        base.Dispose(disposing);
+    }
+
+    private async Task ExecuteRefreshAsync(CancellationTokenSource localCts, long generation)
+    {
+        var token = localCts.Token;
+        PostToUi(() => SetRefreshingState(true, "Scanning hardware..."), () => disposed);
+
+        try
+        {
+            var snapshot = await probe.ProbeAsync(token);
+
+            if (IsInvalidated(localCts, generation))
+            {
+                return;
+            }
+
+            PostToUi(() =>
+            {
+                if (IsInvalidated(localCts, generation))
+                {
+                    return;
+                }
+
+                ApplyInventorySnapshot(snapshot);
+            }, () => disposed);
+        }
+        catch (OperationCanceledException)
+        {
+            if (IsInvalidated(localCts, generation))
+            {
+                return;
+            }
+
+            PostToUi(() =>
+            {
+                if (IsInvalidated(localCts, generation))
+                {
+                    return;
+                }
+
+                probeStatusLabel.Text = "Hardware scan cancelled.";
+            }, () => disposed);
+        }
+        catch (Exception ex)
+        {
+            if (IsInvalidated(localCts, generation))
+            {
+                return;
+            }
+
+            PostToUi(() =>
+            {
+                if (IsInvalidated(localCts, generation))
+                {
+                    return;
+                }
+
+                probeStatusLabel.Text = $"Hardware scan failed: {ex.Message}";
+            }, () => disposed);
+        }
+        finally
+        {
+            if (ReferenceEquals(activeRefreshCts, localCts))
+            {
+                activeRefreshCts = null;
+            }
+
+            if (generation == refreshGeneration && !IsDisposed && !Disposing && !disposed)
+            {
+                PostToUi(() =>
+                {
+                    if (generation == refreshGeneration && !IsDisposed && !Disposing && !disposed)
+                    {
+                        isRefreshing = false;
+                    }
+                }, () => disposed);
+            }
+
+            localCts.Dispose();
+        }
+    }
+
+    private CancellationTokenSource BeginNewRefresh()
+    {
+        CancelActiveRefresh();
+        refreshGeneration++;
+        var next = new CancellationTokenSource();
+        activeRefreshCts = next;
+        return next;
+    }
+
+    private void CancelActiveRefresh()
+    {
+        var existing = activeRefreshCts;
+        activeRefreshCts = null;
+        if (existing is null)
+        {
+            return;
+        }
+
+        try
+        {
+            existing.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+        }
+    }
+
+    private bool IsInvalidated(CancellationTokenSource localCts, long generation) =>
+        disposed || IsDisposed || Disposing || localCts.IsCancellationRequested || generation != refreshGeneration;
+
+    private void SetRefreshingState(bool refreshing, string statusText)
+    {
+        if (disposed || IsDisposed || Disposing)
+        {
+            return;
+        }
+
+        isRefreshing = refreshing;
+        probeStatusLabel.Text = statusText;
+    }
+
+    private void OnStatusTrackerChanged(ActionStatusSnapshot snapshot) =>
+        PostToUi(() => ApplyStatusSnapshot(snapshot), () => disposed);
+
+    private void ApplyStatusSnapshot(ActionStatusSnapshot snapshot)
+    {
+        if (disposed || IsDisposed || Disposing)
+        {
+            return;
+        }
+
+        foreach (var family in ActionStatusSnapshot.V1Families)
+        {
+            if (!familySections.TryGetValue(family, out var section))
+            {
+                continue;
+            }
+
+            var status = snapshot.Families.TryGetValue(family, out var found)
+                ? found
+                : DeviceFamilyStatus.Unknown(family);
+
+            section.VerifiedStatusLabel.Text = FormatVerifiedStatus(status);
+        }
+    }
+
+    private void ApplyInventorySnapshot(HardwareInventorySnapshot snapshot)
+    {
+        if (disposed || IsDisposed || Disposing)
+        {
+            return;
+        }
+
+        hasCompletedProbe = true;
+        isRefreshing = false;
+
+        var probedTime = snapshot.ProbedAt == DateTimeOffset.MinValue
+            ? "completed"
+            : snapshot.ProbedAt.ToLocalTime().ToString("HH:mm:ss", CultureInfo.InvariantCulture);
+        probeStatusLabel.Text = $"Last scanned: {probedTime}";
+
+        familiesStack.SuspendLayout();
+        try
+        {
+            foreach (var family in ActionStatusSnapshot.V1Families)
+            {
+                if (!familySections.TryGetValue(family, out var section))
+                {
+                    continue;
+                }
+
+                RenderFamilyInventory(section, snapshot.GetFamily(family));
+            }
+
+            UpdateWrapWidths();
+        }
+        finally
+        {
+            familiesStack.ResumeLayout(performLayout: true);
+        }
+    }
+
+    private void RenderFamilyInventory(FamilySectionControls section, HardwareFamilyInventory inventory)
+    {
+        if (inventory.HasWarning)
+        {
+            section.WarningLabel.Text = "Warning: " + inventory.Warning;
+            section.WarningPanel.Visible = true;
+        }
+        else
+        {
+            section.WarningLabel.Text = string.Empty;
+            section.WarningPanel.Visible = false;
+        }
+
+        section.DevicesPanel.SuspendLayout();
+        try
+        {
+            while (section.DevicesPanel.Controls.Count > 0)
+            {
+                var control = section.DevicesPanel.Controls[0];
+                section.DevicesPanel.Controls.RemoveAt(0);
+                control.Dispose();
+            }
+
+            section.DevicesPanel.RowStyles.Clear();
+
+            if (inventory.Devices.Count == 0)
+            {
+                section.DevicesPanel.RowCount = 1;
+                section.DevicesPanel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+                section.DevicesPanel.Controls.Add(
+                    new Label
+                    {
+                        Text = "No devices detected.",
+                        AutoSize = true,
+                        ForeColor = SystemColors.GrayText,
+                        Margin = new Padding(0, 2, 0, 2),
+                    },
+                    0,
+                    0);
+                return;
+            }
+
+            section.DevicesPanel.RowCount = inventory.Devices.Count;
+            for (var i = 0; i < inventory.Devices.Count; i++)
+            {
+                var device = inventory.Devices[i];
+                section.DevicesPanel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+
+                var line = FormatDeviceLine(device);
+                var label = new Label
+                {
+                    Text = line,
+                    AutoSize = true,
+                    ForeColor = device.IsDisabledByHardware
+                        ? SystemColors.Highlight
+                        : SystemColors.ControlText,
+                    Margin = new Padding(0, 2, 0, 2),
+                };
+
+                section.DevicesPanel.Controls.Add(label, 0, i);
+            }
+        }
+        finally
+        {
+            section.DevicesPanel.ResumeLayout(performLayout: true);
+            UiThemeApplier.RefreshDynamicSubtree(section.DevicesPanel);
+        }
+    }
+
+    private FamilySectionControls CreateFamilySection(ConfigDeviceKind family)
+    {
+        var displayName = FormatFamilyDisplayName(family);
+
+        var card = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            ColumnCount = 1,
+            RowCount = 3,
+            BorderStyle = BorderStyle.FixedSingle,
+            BackColor = SystemColors.Window,
+            ForeColor = SystemColors.WindowText,
+            Margin = new Padding(0, 0, 0, 8),
+            Padding = new Padding(10, 8, 10, 8),
+            AccessibleName = $"{displayName} hardware section",
+        };
+        card.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+        card.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        card.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        card.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+
+        var headerRow = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            ColumnCount = 2,
+            RowCount = 1,
+            Margin = new Padding(0, 0, 0, 4),
+            Padding = new Padding(0),
+        };
+        headerRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        headerRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+        headerRow.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+
+        var titleLabel = new Label
+        {
+            Text = displayName,
+            Font = sectionTitleFont,
+            ForeColor = SystemColors.WindowText,
+            AutoSize = true,
+            Anchor = AnchorStyles.Left,
+            Margin = new Padding(0, 0, 12, 0),
+        };
+
+        var verifiedLabel = new Label
+        {
+            Text = "Verified: Unknown",
+            Font = badgeFont,
+            ForeColor = SystemColors.ControlDarkDark,
+            AutoSize = true,
+            Anchor = AnchorStyles.Right,
+            TextAlign = ContentAlignment.MiddleRight,
+            Margin = new Padding(0),
+            AccessibleName = $"Verified status for {displayName}",
+        };
+
+        headerRow.Controls.Add(titleLabel, 0, 0);
+        headerRow.Controls.Add(verifiedLabel, 1, 0);
+
+        var warningLabel = new Label
+        {
+            AutoSize = true,
+            Dock = DockStyle.Fill,
+            BackColor = SystemColors.Info,
+            ForeColor = SystemColors.InfoText,
+            Margin = new Padding(0),
+            AccessibleName = $"Warning for {displayName}",
+        };
+
+        var warningPanel = new Panel
+        {
+            Dock = DockStyle.Fill,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            BorderStyle = BorderStyle.FixedSingle,
+            BackColor = SystemColors.Info,
+            ForeColor = SystemColors.InfoText,
+            Margin = new Padding(0, 2, 0, 4),
+            Padding = new Padding(8, 4, 8, 4),
+            Visible = false,
+            AccessibleName = $"Warning banner for {displayName}",
+        };
+        warningPanel.Controls.Add(warningLabel);
+
+        var devicesPanel = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            ColumnCount = 1,
+            RowCount = 1,
+            Margin = new Padding(0),
+            Padding = new Padding(0),
+            AccessibleName = $"Detected devices for {displayName}",
+        };
+        devicesPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+        devicesPanel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        devicesPanel.Controls.Add(
+            new Label
+            {
+                Text = "Waiting for initial scan...",
+                AutoSize = true,
+                ForeColor = SystemColors.GrayText,
+                Margin = new Padding(0, 2, 0, 2),
+            },
+            0,
+            0);
+
+        card.Controls.Add(headerRow, 0, 0);
+        card.Controls.Add(warningPanel, 0, 1);
+        card.Controls.Add(devicesPanel, 0, 2);
+
+        return new FamilySectionControls(card, verifiedLabel, warningPanel, warningLabel, devicesPanel);
+    }
+
+    private async void OnRefreshClicked(object? sender, EventArgs e)
+    {
+        await RefreshAsync();
+    }
+
+    private void OnLayoutWidthChanged(object? sender, EventArgs e) => UpdateWrapWidths();
+
+    private void UpdateWrapWidths()
+    {
+        var bannerWidth = noticeBannerPanel.ClientSize.Width - noticeBannerPanel.Padding.Horizontal;
+        if (bannerWidth > 40)
+        {
+            noticeBannerLabel.MaximumSize = new Size(bannerWidth, 0);
+        }
+
+        var listWidth = scrollPanel.ClientSize.Width - SystemInformation.VerticalScrollBarWidth - 32;
+        if (listWidth > 80)
+        {
+            foreach (var section in familySections.Values)
+            {
+                section.WarningLabel.MaximumSize = new Size(listWidth - 20, 0);
+                foreach (Control child in section.DevicesPanel.Controls)
+                {
+                    if (child is Label deviceLabel)
+                    {
+                        deviceLabel.MaximumSize = new Size(listWidth, 0);
+                    }
+                }
+            }
+        }
+    }
+
+    private static string FormatDeviceLine(HardwareDeviceEntry device)
+    {
+        var baseText = $"{device.Name} — {device.StateLabel}";
+
+        if (!string.IsNullOrWhiteSpace(device.Detail)
+            && !device.Name.Contains(device.Detail, StringComparison.OrdinalIgnoreCase))
+        {
+            baseText += $" ({device.Detail})";
+        }
+
+        if (!string.IsNullOrWhiteSpace(device.Id)
+            && !string.Equals(device.Id, device.Name, StringComparison.OrdinalIgnoreCase))
+        {
+            baseText += $" [{device.Id}]";
+        }
+
+        return baseText;
+    }
+
+    private static string FormatVerifiedStatus(DeviceFamilyStatus status)
+    {
+        var stateLabel = status.State switch
+        {
+            VerifiedActionState.On => "On",
+            VerifiedActionState.Off => "Off",
+            _ => "Unknown",
+        };
+
+        var parts = new List<string>();
+        if (!string.IsNullOrWhiteSpace(status.LastActionId))
+        {
+            parts.Add(status.LastActionId);
+        }
+
+        if (status.LastStatus is not null)
+        {
+            parts.Add(status.LastStatus.Value switch
+            {
+                ActionStatus.Ok => "ok",
+                ActionStatus.Partial => "partial",
+                _ => "failed",
+            });
+        }
+
+        if (!string.IsNullOrWhiteSpace(status.VerifiedState))
+        {
+            parts.Add(status.VerifiedState);
+        }
+
+        if (parts.Count == 0 && string.IsNullOrWhiteSpace(status.Message))
+        {
+            return $"Verified: {stateLabel}";
+        }
+
+        var detail = parts.Count > 0 ? string.Join(", ", parts) : string.Empty;
+        if (!string.IsNullOrWhiteSpace(status.Message))
+        {
+            detail = string.IsNullOrEmpty(detail)
+                ? status.Message
+                : $"{detail} — {status.Message}";
+        }
+
+        return $"Verified: {stateLabel} ({detail})";
+    }
+
+    private sealed record FamilySectionControls(
+        TableLayoutPanel Container,
+        Label VerifiedStatusLabel,
+        Panel WarningPanel,
+        Label WarningLabel,
+        TableLayoutPanel DevicesPanel);
+}

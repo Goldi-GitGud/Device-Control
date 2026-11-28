@@ -1,0 +1,128 @@
+{
+  "schemaVersion": 1,
+  "settings": {
+    "logging": {
+      "level": "info"
+    },
+    "autostart": true,
+    "panic": {
+      "includes": [
+        "mic",
+        "camera",
+        "bluetooth",
+        "wifi",
+        "ethernet"
+      ]
+    }
+  },
+  "actions": [
+    {
+      "id": "mic.off",
+      "type": "device",
+      "device": "auto"
+    },
+    {
+      "id": "mic.on",
+      "type": "device",
+      "device": "auto"
+    },
+    {
+      "id": "mic.toggle",
+      "type": "device",
+      "device": "auto"
+    },
+    {
+      "id": "camera.off",
+      "type": "device",
+      "device": "auto"
+    },
+    {
+      "id": "camera.on",
+      "type": "device",
+      "device": "auto"
+    },
+    {
+      "id": "camera.toggle",
+      "type": "device",
+      "device": "auto"
+    },
+    {
+      "id": "bluetooth.off",
+      "type": "device",
+      "device": "auto"
+    },
+    {
+      "id": "bluetooth.on",
+      "type": "device",
+      "device": "auto"
+    },
+    {
+      "id": "bluetooth.toggle",
+      "type": "device",
+      "device": "auto"
+    },
+    {
+      "id": "wifi.off",
+      "type": "device",
+      "device": "auto"
+    },
+    {
+      "id": "wifi.on",
+      "type": "device",
+      "device": "auto"
+    },
+    {
+      "id": "wifi.toggle",
+      "type": "device",
+      "device": "auto"
+    },
+    {
+      "id": "ethernet.off",
+      "type": "device",
+      "device": "auto"
+    },
+    {
+      "id": "ethernet.on",
+      "type": "device",
+      "device": "auto"
+    },
+    {
+      "id": "ethernet.toggle",
+      "type": "device",
+      "device": "auto"
+    },
+    {
+      "id": "panic.all",
+      "type": "panic"
+    },
+    {
+      "id": "panic.restore",
+      "type": "panic"
+    },
+    {
+      "id": "launch.notepad",
+      "type": "launch",
+      "executable": "C:\\Windows\\System32\\notepad.exe",
+      "arguments": []
+    },
+    {
+      "id": "audio.notify",
+      "type": "audio",
+      "file": "C:\\Windows\\Media\\Windows Notify System Generic.wav"
+    }
+  ],
+  "triggers": [
+    {
+      "hotkey": "Ctrl+Alt+M",
+      "action": "mic.toggle"
+    },
+    {
+      "hotkey": "Ctrl+Alt+C",
+      "action": "camera.toggle"
+    },
+    {
+      "hotkey": "Ctrl+Alt+Shift+P",
+      "action": "panic.all"
+    }
+  ]
+}

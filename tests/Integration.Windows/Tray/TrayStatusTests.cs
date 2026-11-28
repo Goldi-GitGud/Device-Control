@@ -1,0 +1,146 @@
+using DeviceControl.App.Windows.Startup;
+using DeviceControl.App.Windows.Tray;
+using Xunit;
+
+namespace DeviceControl.Integration.Windows.Tray;
+
+public sealed class TrayStatusTests
+{
+    [Fact]
+    public void StatusNamesTheDeviceActionsThisBuildHas()
+    {
+        var states = new[]
+        {
+            TrayStatusSnapshot.Empty,
+            new TrayStatusSnapshot(true, 0, true, 0),
+            new TrayStatusSnapshot(true, 3, true, 0),
+            new TrayStatusSnapshot(true, 3, false, 0),
+            new TrayStatusSnapshot(false, 0, false, 2),
+        };
+
+        foreach (var state in states)
+        {
+            var text = TrayStatus.Describe(state);
+            Assert.Contains(TrayStatus.DeviceActionsNote, text, StringComparison.Ordinal);
+            Assert.Contains("mic", text, StringComparison.Ordinal);
+            Assert.Contains("camera", text, StringComparison.Ordinal);
+            Assert.Contains("Bluetooth", text, StringComparison.Ordinal);
+            Assert.Contains("WiFi", text, StringComparison.Ordinal);
+            Assert.Contains("Ethernet", text, StringComparison.Ordinal);
+            Assert.Contains("panic", text, StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public void StatusNoteAndUnavailableMessageNameTheSameBuild()
+    {
+        Assert.Equal(AppHost.UnavailableBuildLabel, UnavailableActionHandler.DefaultBuildLabel);
+        Assert.Contains(
+            "(" + AppHost.UnavailableBuildLabel + ")",
+            TrayStatus.DeviceActionsNote,
+            StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void InvalidConfigIsCalledOutWithTheErrorCount()
+    {
+        var text = TrayStatus.Describe(new TrayStatusSnapshot(false, 0, false, 4));
+
+        Assert.Contains("Config invalid (4 error(s))", text, StringComparison.Ordinal);
+        Assert.Contains("hotkeys stopped", text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void FailedReloadDoesNotClaimHotkeysAreStopped()
+    {
+        var text = TrayStatus.Describe(new TrayStatusSnapshot(false, 3, true, 1));
+
+        Assert.Contains("Config reload failed (1 error(s))", text, StringComparison.Ordinal);
+        Assert.Contains("previous 3 hotkey(s) still active", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("hotkeys stopped", text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void EmptyConfigAsksForHotkeysInsteadOfPretendingToWork()
+    {
+        var text = TrayStatus.Describe(new TrayStatusSnapshot(true, 0, true, 0));
+
+        Assert.Contains("No hotkeys configured", text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ActiveHotkeysAreCounted()
+    {
+        var text = TrayStatus.Describe(new TrayStatusSnapshot(true, 2, true, 0));
+
+        Assert.Contains("Hotkeys active (2)", text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void TooltipStaysInsideThePlatformLimit()
+    {
+        var tooltip = TrayStatus.Tooltip(new TrayStatusSnapshot(false, 0, false, 99));
+
+        Assert.True(tooltip.Length <= TrayStatus.TooltipMaxLength, tooltip);
+    }
+
+    [Fact]
+    public void Describe_AppendsVerifiedDeviceStatusSummaryWithSingleTrailingPeriod()
+    {
+        var withSummary = TrayStatus.Describe(
+            new TrayStatusSnapshot(true, 2, true, 0, DeviceStatusSummary: "Off: Mic, Cam"));
+        Assert.EndsWith("Off: Mic, Cam.", withSummary, StringComparison.Ordinal);
+
+        var alreadyTerminated = TrayStatus.Describe(
+            new TrayStatusSnapshot(true, 2, true, 0, DeviceStatusSummary: "Devices: none off."));
+        Assert.EndsWith("Devices: none off.", alreadyTerminated, StringComparison.Ordinal);
+        Assert.DoesNotContain("..", alreadyTerminated, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Tooltip_SurfacesDeviceStatusWhenHealthyWithinPlatformLimit()
+    {
+        var tooltip = TrayStatus.Tooltip(new TrayStatusSnapshot(
+            ConfigValid: true,
+            TriggerCount: 4,
+            HotkeysRunning: true,
+            ConfigErrorCount: 0,
+            DeviceStatusSummary: "Off: Mic, Cam, BT, WiFi, Eth"));
+
+        Assert.Equal("Hotkeys (4) | Off: Mic, Cam, BT, WiFi, Eth", tooltip);
+        Assert.True(tooltip.Length <= TrayStatus.TooltipMaxLength, tooltip);
+
+        var longTooltip = TrayStatus.Tooltip(new TrayStatusSnapshot(
+            ConfigValid: true,
+            TriggerCount: 12,
+            HotkeysRunning: true,
+            ConfigErrorCount: 0,
+            DeviceStatusSummary: "Off: Mic, Cam, BT, WiFi, Eth | Failed: something-really-long-here"));
+
+        Assert.True(longTooltip.Length <= TrayStatus.TooltipMaxLength, longTooltip);
+        Assert.StartsWith("Hotkeys (12) | Off:", longTooltip, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Tooltip_KeepsConfigErrorsAndWarningsProminentOverDeviceSummary()
+    {
+        var invalidTooltip = TrayStatus.Tooltip(new TrayStatusSnapshot(
+            ConfigValid: false,
+            TriggerCount: 0,
+            HotkeysRunning: false,
+            ConfigErrorCount: 3,
+            DeviceStatusSummary: "Off: Mic"));
+
+        Assert.StartsWith("Config invalid (3 error(s))", invalidTooltip, StringComparison.Ordinal);
+
+        var warningTooltip = TrayStatus.Tooltip(new TrayStatusSnapshot(
+            ConfigValid: true,
+            TriggerCount: 2,
+            HotkeysRunning: true,
+            ConfigErrorCount: 0,
+            HotkeyWarningCount: 1,
+            DeviceStatusSummary: "Off: Mic"));
+
+        Assert.Contains("1 hotkey warning(s)", warningTooltip, StringComparison.Ordinal);
+    }
+}

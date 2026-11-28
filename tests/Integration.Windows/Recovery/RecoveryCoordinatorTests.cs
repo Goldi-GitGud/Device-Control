@@ -1,0 +1,314 @@
+using DeviceControl.Integration.Windows.State;
+using DeviceControl.Service.Windows.Recovery;
+using DeviceControl.Service.Windows.State;
+using Xunit;
+
+namespace DeviceControl.Integration.Windows.Recovery;
+
+/// <summary>
+/// The decision layer: what is recorded, when a record becomes abandoned, and which of the
+/// three automatic paths (boot grace, lost heartbeat, new app instance) restores it.
+/// </summary>
+public sealed class RecoveryCoordinatorTests
+{
+    private const string NewerSchema =
+        "{\"schemaVersion\":2,\"writtenAtUtc\":\"2026-11-01T00:00:00+00:00\","
+        + "\"appInstanceId\":\"9f1c2b7e-4a55-4c2e-9a1f-6d3f0c2b8e11\","
+        + "\"devices\":[],\"mechanisms\":[],\"firewallRules\":[]}";
+
+    /// <summary>
+    /// Writes a record before the service starts, which is the only situation the boot grace
+    /// covers: a record made through <c>record</c> proves the app is alive and uses the watchdog.
+    /// </summary>
+    private static async Task SeedMicAsync(RecoveryHarness harness) =>
+        await harness.Store.SaveAsync(
+            StateTestDirectory.Document(
+                new StateMechanismEntry
+                {
+                    Mechanism = StateVocabulary.Mic,
+                    PriorState = StateVocabulary.Unmuted,
+                    ActionId = "mic.off",
+                }));
+
+    [Fact]
+    public async Task Initialize_OnAnAbsentFile_IsUsableAndHasNothingPending()
+    {
+        using var harness = new RecoveryHarness();
+
+        await harness.Coordinator.InitializeAsync();
+
+        var snapshot = harness.Coordinator.Snapshot();
+        Assert.True(snapshot.StateUsable);
+        Assert.False(snapshot.RestorePending);
+        Assert.Equal(0, snapshot.PendingCount);
+    }
+
+    [Fact]
+    public async Task Record_StoresTheMechanismAndKeepsTheFileRestorable()
+    {
+        using var harness = new RecoveryHarness();
+        await harness.Coordinator.InitializeAsync();
+
+        var result = await harness.RecordMicAsync();
+
+        Assert.True(result.Succeeded);
+        Assert.True(result.Snapshot.RestorePending);
+        Assert.Equal(1, result.Snapshot.PendingCount);
+
+        var load = await harness.LoadAsync();
+        var entry = Assert.Single(load.Document.Mechanisms);
+        Assert.Equal(StateVocabulary.Mic, entry.Mechanism);
+        Assert.Equal(StateVocabulary.Unmuted, entry.PriorState);
+        Assert.Equal("mic.off", entry.ActionId);
+    }
+
+    [Fact]
+    public async Task Record_WithRestoreNotRequired_RemovesTheEarlierRecord()
+    {
+        using var harness = new RecoveryHarness();
+        await harness.Coordinator.InitializeAsync();
+        await harness.RecordMicAsync();
+
+        var result = await harness.RecordMicAsync(
+            restoreRequired: false,
+            priorState: StateVocabulary.Unmuted,
+            actionId: "mic.on");
+
+        Assert.True(result.Succeeded);
+        Assert.Equal(0, result.Snapshot.PendingCount);
+        Assert.Empty((await harness.LoadAsync()).Document.Mechanisms);
+    }
+
+    [Fact]
+    public async Task Record_WithAWrongMechanismKey_IsRefusedAsAnInvalidRequest()
+    {
+        using var harness = new RecoveryHarness();
+        await harness.Coordinator.InitializeAsync();
+
+        var result = await harness.RecordMicAsync(mechanism: "Mic");
+
+        Assert.False(result.Succeeded);
+        Assert.True(result.InvalidRequest);
+        Assert.Empty((await harness.LoadAsync()).Document.Mechanisms);
+    }
+
+    [Fact]
+    public async Task Record_WithAWrongPriorState_IsRefusedAsAnInvalidRequest()
+    {
+        using var harness = new RecoveryHarness();
+        await harness.Coordinator.InitializeAsync();
+
+        var result = await harness.RecordMicAsync(priorState: "Open");
+
+        Assert.False(result.Succeeded);
+        Assert.True(result.InvalidRequest);
+    }
+
+    [Fact]
+    public async Task Tick_BeforeTheBootGraceExpires_LeavesTheRecordAlone()
+    {
+        using var harness = new RecoveryHarness();
+        await SeedMicAsync(harness);
+        await harness.Coordinator.InitializeAsync();
+
+        harness.Clock.Advance(TimeSpan.FromSeconds(100));
+        await harness.Coordinator.TickAsync();
+
+        Assert.Empty(harness.Mic.Calls);
+        Assert.Equal(1, harness.Coordinator.Snapshot().PendingCount);
+    }
+
+    [Fact]
+    public async Task Tick_WhenTheBootGraceExpires_RestoresAndClearsTheRecord()
+    {
+        using var harness = new RecoveryHarness();
+        await SeedMicAsync(harness);
+        await harness.Coordinator.InitializeAsync();
+
+        harness.Clock.Advance(TimeSpan.FromSeconds(121));
+        await harness.Coordinator.TickAsync();
+
+        Assert.Single(harness.Mic.Calls);
+        Assert.Equal(0, harness.Coordinator.Snapshot().PendingCount);
+        Assert.Equal(StateLoadStatus.Absent, (await harness.LoadAsync()).Status);
+    }
+
+    [Fact]
+    public async Task Heartbeat_ExtendsTheWatchdogDeadline()
+    {
+        using var harness = new RecoveryHarness();
+        await harness.Coordinator.InitializeAsync();
+        await harness.RecordMicAsync();
+
+        harness.Clock.Advance(TimeSpan.FromSeconds(50));
+        await harness.HeartbeatAsync(Guid.NewGuid());
+
+        harness.Clock.Advance(TimeSpan.FromSeconds(50));
+        await harness.Coordinator.TickAsync();
+        Assert.Empty(harness.Mic.Calls);
+
+        harness.Clock.Advance(TimeSpan.FromSeconds(11));
+        await harness.Coordinator.TickAsync();
+        Assert.Single(harness.Mic.Calls);
+    }
+
+    [Fact]
+    public async Task Heartbeat_FromANewAppInstance_RestoresWhatTheOldInstanceLeft()
+    {
+        using var harness = new RecoveryHarness();
+        await harness.Coordinator.InitializeAsync();
+        await harness.RecordMicAsync();
+
+        var first = Guid.NewGuid();
+        await harness.HeartbeatAsync(first);
+        await harness.HeartbeatAsync(first);
+        Assert.Empty(harness.Mic.Calls);
+
+        var second = Guid.NewGuid();
+        await harness.HeartbeatAsync(second);
+
+        Assert.Single(harness.Mic.Calls);
+        Assert.Equal(0, harness.Coordinator.Snapshot().PendingCount);
+    }
+
+    [Fact]
+    public async Task ARecordAfterANewInstance_IsNotUndoneByThatInstanceSHeartbeat()
+    {
+        using var harness = new RecoveryHarness();
+        await harness.Coordinator.InitializeAsync();
+        await harness.RecordMicAsync();
+
+        var first = Guid.NewGuid();
+        await harness.HeartbeatAsync(first);
+
+        var second = Guid.NewGuid();
+        await harness.HeartbeatAsync(second);
+        Assert.Single(harness.Mic.Calls);
+
+        // The new app makes its own cut: the file now names this instance, so its own heartbeat
+        // is not a replacement and must leave the record alone.
+        await harness.RecordMicAsync();
+        await harness.HeartbeatAsync(second);
+
+        Assert.Single(harness.Mic.Calls);
+        Assert.Equal(1, harness.Coordinator.Snapshot().PendingCount);
+    }
+
+    [Fact]
+    public async Task ANewInstanceWhoseRestoreFails_IsNotRetriedOnEveryHeartbeat()
+    {
+        using var harness = new RecoveryHarness(_ => RestoreAttempt.Failed("device busy"));
+        await harness.Coordinator.InitializeAsync();
+        await harness.RecordMicAsync();
+
+        var first = Guid.NewGuid();
+        await harness.HeartbeatAsync(first);
+
+        var second = Guid.NewGuid();
+        await harness.HeartbeatAsync(second);
+        await harness.HeartbeatAsync(second);
+
+        // One attempt for the replacement; the retry interval owns the record from then on.
+        Assert.Single(harness.Mic.Calls);
+        Assert.Equal(1, harness.Coordinator.Snapshot().PendingCount);
+    }
+
+    [Fact]
+    public async Task ManualRestore_RunsOnceAndClearsEverything()
+    {
+        using var harness = new RecoveryHarness();
+        await harness.Coordinator.InitializeAsync();
+        await harness.RecordMicAsync();
+
+        var report = await harness.Coordinator.RestoreAllAsync("manual", CancellationToken.None);
+
+        Assert.True(report.IsComplete);
+        Assert.Equal(1, report.RestoredCount);
+        Assert.Equal(0, report.RemainingCount);
+        Assert.Single(harness.Mic.Calls);
+    }
+
+    [Fact]
+    public async Task Restore_ThatFails_KeepsTheRecordAndWaitsForTheRetryInterval()
+    {
+        using var harness = new RecoveryHarness(
+            _ => RestoreAttempt.Failed("device busy"));
+        await harness.Coordinator.InitializeAsync();
+        await harness.RecordMicAsync();
+
+        var report = await harness.Coordinator.RestoreAllAsync("manual", CancellationToken.None);
+        Assert.Equal(1, report.FailedCount);
+        Assert.Equal(1, report.RemainingCount);
+        Assert.Single(harness.Mic.Calls);
+
+        harness.AnswerMic(_ => RestoreAttempt.Restored("unmuted"));
+
+        harness.Clock.Advance(TimeSpan.FromSeconds(29));
+        await harness.Coordinator.TickAsync();
+        Assert.Single(harness.Mic.Calls);
+
+        harness.Clock.Advance(TimeSpan.FromSeconds(2));
+        await harness.Coordinator.TickAsync();
+        Assert.Equal(2, harness.Mic.Calls.Count);
+        Assert.Equal(0, harness.Coordinator.Snapshot().PendingCount);
+    }
+
+    [Fact]
+    public async Task ANewerStateFile_IsNeitherReadNorOverwritten()
+    {
+        using var harness = new RecoveryHarness();
+        harness.Directory.WriteState(NewerSchema);
+
+        await harness.Coordinator.InitializeAsync();
+        Assert.False(harness.Coordinator.Snapshot().StateUsable);
+
+        var result = await harness.RecordMicAsync();
+        Assert.False(result.Succeeded);
+        Assert.False(result.InvalidRequest);
+
+        harness.Clock.Advance(TimeSpan.FromHours(1));
+        await harness.Coordinator.TickAsync();
+
+        Assert.Empty(harness.Mic.Calls);
+        Assert.Equal(NewerSchema, File.ReadAllText(harness.Directory.StatePath));
+        Assert.Contains(
+            harness.Logger.Entries,
+            entry => entry.Event == "recovery.state_refused");
+    }
+
+    /// <summary>
+    /// A refusal used to latch for the rest of the service lifetime: the watchdog returned early
+    /// forever and only a restart could clear it. A file that is briefly corrupt or locked must
+    /// not disable recovery permanently.
+    /// </summary>
+    [Fact]
+    public async Task ATransientRefusedRestore_DoesNotDisableTheWatchdogForever()
+    {
+        using var harness = new RecoveryHarness();
+        await SeedMicAsync(harness);
+        await harness.Coordinator.InitializeAsync();
+
+        // A backup or antivirus scan holding the file makes the load fail; the pass is refused
+        // and the record is left alone.
+        using (var locked = new FileStream(
+                   harness.Directory.StatePath,
+                   FileMode.Open,
+                   FileAccess.Read,
+                   FileShare.None))
+        {
+            harness.Clock.Advance(TimeSpan.FromSeconds(121));
+            await harness.Coordinator.TickAsync();
+        }
+
+        Assert.False(harness.Coordinator.Snapshot().StateUsable);
+        Assert.Empty(harness.Mic.Calls);
+
+        // The lock is gone while the service keeps running: the watchdog must try again.
+        harness.Clock.Advance(TimeSpan.FromSeconds(31));
+        await harness.Coordinator.TickAsync();
+
+        Assert.True(harness.Coordinator.Snapshot().StateUsable);
+        Assert.Single(harness.Mic.Calls);
+        Assert.Equal(0, harness.Coordinator.Snapshot().PendingCount);
+    }
+}
