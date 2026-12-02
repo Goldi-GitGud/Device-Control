@@ -4,10 +4,6 @@ using Xunit;
 
 namespace DeviceControl.Integration.Windows.Ipc;
 
-/// <summary>
-/// Pins the security posture that decision 8 fixes: who the pipe DACL admits, and the pipe
-/// mode flag that keeps a remote machine out even if a DACL were misread.
-/// </summary>
 public sealed class IpcPipeSecurityTests
 {
     private const string Descriptor = IpcPipeSecurity.InteractiveUserDescriptor;

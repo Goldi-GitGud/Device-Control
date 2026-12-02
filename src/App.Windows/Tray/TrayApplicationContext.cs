@@ -8,11 +8,6 @@ using DeviceControl.Core.Status;
 
 namespace DeviceControl.App.Windows.Tray;
 
-/// <summary>
-/// The WinForms tray shell: menu, balloon notifications, second-instance handling, and the
-/// shutdown path. All decision logic lives in <see cref="AppHost"/> and the startup
-/// helpers, so this class only touches WinForms and process APIs.
-/// </summary>
 public sealed class TrayApplicationContext : ApplicationContext
 {
     private readonly SingleInstanceGuard guard;
@@ -21,21 +16,20 @@ public sealed class TrayApplicationContext : ApplicationContext
     private readonly Func<ISettingsHostServices, SettingsForm> settingsFormFactory;
     private readonly TrayNotifier notifier;
     private readonly NotifyIcon icon;
+    private readonly Icon idleIcon;
+    private readonly Icon cutIcon;
     private readonly Control marshaller;
     private readonly ToolStripMenuItem statusItem;
     private readonly ShutdownSequence shutdown = new();
     private readonly List<(string Title, string Message)> pendingNotifications = new();
 
+    private bool showingCutIcon;
     private SettingsForm? settingsForm;
     private RegisteredWaitHandle? activationWait;
     private RegisteredWaitHandle? shutdownWait;
     private int exitRequested;
     private int shuttingDown;
 
-    /// <summary>
-    /// Builds the tray context. The caller keeps ownership of <paramref name="guard"/> but
-    /// <see cref="AppHost"/> releases it during shutdown so a restart can acquire it again.
-    /// </summary>
     public TrayApplicationContext(
         CommandLineOptions options,
         SingleInstanceGuard guard,
@@ -82,9 +76,12 @@ public sealed class TrayApplicationContext : ApplicationContext
             Enabled = false,
         };
 
+        idleIcon = AppIcons.LoadIdleTrayIcon();
+        cutIcon = AppIcons.LoadCutTrayIcon();
+
         icon = new NotifyIcon
         {
-            Icon = (Icon)SystemIcons.Application.Clone(),
+            Icon = idleIcon,
             Text = TrayStatus.Tooltip(TrayStatusSnapshot.Empty),
             ContextMenuStrip = BuildMenu(),
         };
@@ -105,21 +102,17 @@ public sealed class TrayApplicationContext : ApplicationContext
             $"tray icon created; visible={icon.Visible}; config={configPath}; exe={executablePath}");
 
         host.StatusTracker.Changed += OnStatusChanged;
+        host.PrivacyCurtainChanged += OnPrivacyCurtainChanged;
         RegisterShutdownSteps();
         Application.Idle += OnFirstIdle;
     }
 
-    /// <summary>Currently open settings window, or null when no settings window is open.</summary>
     public SettingsForm? ActiveSettingsForm => settingsForm;
 
     internal ContextMenuStrip? TrayContextMenu => icon.ContextMenuStrip;
 
     internal AppHost Host => host;
 
-    /// <summary>
-    /// Opens the settings window or brings the existing open instance to the front.
-    /// Returns null when the tray context is shutting down.
-    /// </summary>
     public SettingsForm? ShowSettings()
     {
         if (Volatile.Read(ref shuttingDown) != 0)
@@ -154,12 +147,8 @@ public sealed class TrayApplicationContext : ApplicationContext
         return form;
     }
 
-    /// <summary>Runs the shutdown steps once. Safe from any thread.</summary>
     public void Shutdown() => shutdown.Run();
 
-    /// <summary>
-    /// Reports an unhandled exception and shuts down instead of leaving a hung process.
-    /// </summary>
     public void ReportFatal(string source, Exception? exception)
     {
         var detail = exception is null
@@ -180,7 +169,6 @@ public sealed class TrayApplicationContext : ApplicationContext
         RequestExit();
     }
 
-    /// <summary>Shuts down and ends the message loop. Idempotent.</summary>
     public void RequestExit()
     {
         if (Interlocked.Exchange(ref exitRequested, 1) != 0)
@@ -211,7 +199,6 @@ public sealed class TrayApplicationContext : ApplicationContext
         ExitThread();
     }
 
-    /// <inheritdoc />
     protected override void Dispose(bool disposing)
     {
         if (disposing)
@@ -329,7 +316,7 @@ public sealed class TrayApplicationContext : ApplicationContext
         var menu = new ContextMenuStrip();
 
         var settings = new ToolStripMenuItem("Settings...", null, (_, _) => ShowSettings());
-        var restore = new ToolStripMenuItem("Unpanic / Restore all", null, (_, _) => BeginRestoreAll());
+        var restore = new ToolStripMenuItem("End Lockdown / Restore all", null, (_, _) => BeginRestoreAll());
         var reload = new ToolStripMenuItem("Reload config", null, (_, _) => ReloadConfiguration());
         var openConfig = new ToolStripMenuItem("Open config", null, (_, _) => OpenConfigFile());
         var restoreDefaults = new ToolStripMenuItem(
@@ -361,9 +348,20 @@ public sealed class TrayApplicationContext : ApplicationContext
         var snapshot = host.Snapshot();
         statusItem.Text = TrayStatus.Describe(snapshot);
         icon.Text = TrayStatus.Tooltip(snapshot);
+
+        var anyCut = AppIcons.HasActiveCut(host.StatusTracker.GetSnapshot(), host.IsPrivacyCurtainActive);
+        if (anyCut != showingCutIcon)
+        {
+            showingCutIcon = anyCut;
+            icon.Icon = anyCut ? cutIcon : idleIcon;
+        }
     }
 
-    private void OnStatusChanged(ActionStatusSnapshot _)
+    private void OnStatusChanged(ActionStatusSnapshot _) => MarshalStatusRefresh();
+
+    private void OnPrivacyCurtainChanged(bool _) => MarshalStatusRefresh();
+
+    private void MarshalStatusRefresh()
     {
         if (Volatile.Read(ref shuttingDown) != 0)
         {
@@ -589,6 +587,7 @@ public sealed class TrayApplicationContext : ApplicationContext
         {
             Interlocked.Exchange(ref shuttingDown, 1);
             host.StatusTracker.Changed -= OnStatusChanged;
+            host.PrivacyCurtainChanged -= OnPrivacyCurtainChanged;
         });
         shutdown.Add(() => Application.Idle -= OnFirstIdle);
         shutdown.Add(UnregisterInstanceSignals);
@@ -596,6 +595,8 @@ public sealed class TrayApplicationContext : ApplicationContext
         shutdown.Add(() => icon.Visible = false);
         shutdown.Add(() => notifier.Detach());
         shutdown.Add(() => icon.Dispose());
+        shutdown.Add(() => idleIcon.Dispose());
+        shutdown.Add(() => cutIcon.Dispose());
         shutdown.Add(() => host.Shutdown());
         shutdown.Add(DisposeMarshaller);
         shutdown.Add(() => TrayDiagnostics.Write("shutdown complete"));

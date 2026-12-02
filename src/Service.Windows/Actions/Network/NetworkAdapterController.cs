@@ -10,29 +10,18 @@ using Microsoft.Win32.SafeHandles;
 
 namespace DeviceControl.Service.Windows.Actions.Network;
 
-/// <summary>
-/// Real physical network adapter operations: SetupAPI <c>GUID_DEVCLASS_NET</c> + driver registry
-/// discovery joined with <see cref="NetworkInterface"/>, CfgMgr32 readback, <c>pnputil</c>
-/// disable/enable, and post-enable link/route/DNS recovery verification.
-/// </summary>
 public sealed class NetworkAdapterController : INetworkAdapterController
 {
-    /// <summary>How long a PnP state change may take to appear in <c>CM_Get_DevNode_Status</c>.</summary>
     internal static readonly TimeSpan VerificationWindow = TimeSpan.FromSeconds(5);
 
-    /// <summary>How often node status is polled inside <see cref="WaitForStateAsync"/>.</summary>
     internal static readonly TimeSpan PollInterval = TimeSpan.FromMilliseconds(100);
 
-    /// <summary>How long <see cref="WaitForRecoveryAsync"/> polls for link, gateway, and DNS readiness.</summary>
     internal static readonly TimeSpan RecoveryWindow = TimeSpan.FromSeconds(5);
 
-    /// <summary>How often <see cref="NetworkInterface"/> is polled inside <see cref="WaitForRecoveryAsync"/>.</summary>
     internal static readonly TimeSpan RecoveryPollInterval = TimeSpan.FromMilliseconds(200);
 
-    /// <summary>Budget for one <c>pnputil</c> invocation.</summary>
     internal static readonly TimeSpan CommandTimeout = TimeSpan.FromSeconds(8);
 
-    /// <summary>Pinned path to Windows' built-in <c>pnputil.exe</c> inside System32.</summary>
     internal static readonly string PnputilExecutablePath =
         Path.Combine(Environment.SystemDirectory, "pnputil.exe");
 
@@ -41,13 +30,11 @@ public sealed class NetworkAdapterController : INetworkAdapterController
 
     private readonly ILogger _logger;
 
-    /// <summary>Creates the controller over the service log.</summary>
     public NetworkAdapterController(ILogger logger)
     {
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
     }
 
-    /// <inheritdoc />
     public IReadOnlyList<NetworkAdapter> Enumerate()
     {
         var interfacesById = QueryInterfacesByGuid();
@@ -136,7 +123,6 @@ public sealed class NetworkAdapterController : INetworkAdapterController
         return devices;
     }
 
-    /// <inheritdoc />
     public NetworkAdapterState ReadState(string instanceId)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(instanceId);
@@ -182,7 +168,6 @@ public sealed class NetworkAdapterController : INetworkAdapterController
             : NetworkAdapterState.Unknown;
     }
 
-    /// <inheritdoc />
     public async ValueTask<NetworkAdapterChange> SetEnabledAsync(
         string instanceId,
         bool enabled,
@@ -262,7 +247,6 @@ public sealed class NetworkAdapterController : INetworkAdapterController
         };
     }
 
-    /// <inheritdoc />
     public async ValueTask<NetworkAdapterState> WaitForStateAsync(
         string instanceId,
         NetworkAdapterState expected,
@@ -286,7 +270,6 @@ public sealed class NetworkAdapterController : INetworkAdapterController
         }
     }
 
-    /// <inheritdoc />
     public async ValueTask<NetworkRecoveryCheck> WaitForRecoveryAsync(
         NetworkAdapter adapter,
         CancellationToken cancellationToken)
@@ -322,19 +305,12 @@ public sealed class NetworkAdapterController : INetworkAdapterController
         }
     }
 
-    /// <summary>
-    /// Builds the <c>pnputil</c> argument list for one change. Internal so tests can pin flags
-    /// without mutating a real adapter.
-    /// </summary>
     internal static IReadOnlyList<string> BuildArguments(string instanceId, bool enabled) =>
     [
         enabled ? "/enable-device" : "/disable-device",
         instanceId,
     ];
 
-    /// <summary>
-    /// Excludes non-physical <see cref="NetworkInterface"/> types (loopback, tunnel, PPP, SLIP).
-    /// </summary>
     internal static bool IsEligibleNetworkInterface(NetworkInterface nic) =>
         nic.NetworkInterfaceType is not (
             NetworkInterfaceType.Loopback
@@ -342,10 +318,6 @@ public sealed class NetworkAdapterController : INetworkAdapterController
             or NetworkInterfaceType.Ppp
             or NetworkInterfaceType.Slip);
 
-    /// <summary>
-    /// Evaluates whether a <see cref="NetworkInterface"/> is operationally up with at least one
-    /// non-APIPA unicast address or usable gateway address.
-    /// </summary>
     internal static bool IsInterfaceActive(NetworkInterface nic)
     {
         if (!IsEligibleNetworkInterface(nic) || nic.OperationalStatus != OperationalStatus.Up)
@@ -364,9 +336,6 @@ public sealed class NetworkAdapterController : INetworkAdapterController
         }
     }
 
-    /// <summary>
-    /// Returns true when IP properties carry at least one non-APIPA unicast IP or a usable gateway.
-    /// </summary>
     internal static bool HasNonApipaUnicastOrGateway(IPInterfaceProperties properties)
     {
         foreach (var gateway in properties.GatewayAddresses)
@@ -388,7 +357,6 @@ public sealed class NetworkAdapterController : INetworkAdapterController
         return false;
     }
 
-    /// <summary>Returns true when <paramref name="address"/> is an IPv4 APIPA address (<c>169.254.0.0/16</c>).</summary>
     internal static bool IsApipaAddress(IPAddress address)
     {
         if (address.AddressFamily != AddressFamily.InterNetwork)

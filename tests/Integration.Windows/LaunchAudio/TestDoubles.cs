@@ -5,7 +5,6 @@ using DeviceControl.Core.Actions;
 
 namespace DeviceControl.Integration.Windows.LaunchAudio;
 
-/// <summary>Disposable scratch directory for paths that must exist or must not.</summary>
 internal sealed class TempWorkspace : IDisposable
 {
     public TempWorkspace()
@@ -54,23 +53,19 @@ internal sealed class TempWorkspace : IDisposable
     }
 }
 
-/// <summary>The exact start information a handler handed to the launcher.</summary>
 internal sealed record CapturedLaunch
 {
     public required string FileName { get; init; }
 
     public required bool UseShellExecute { get; init; }
 
-    /// <summary>The single command-line string. Must always be empty.</summary>
     public required string CommandLine { get; init; }
 
     public required IReadOnlyList<string> ArgumentList { get; init; }
 
-    /// <summary>The working directory the child would start in; empty means the platform default.</summary>
     public required string WorkingDirectory { get; init; }
 }
 
-/// <summary>Records launches instead of starting processes.</summary>
 internal sealed class FakeProcessLauncher : IProcessLauncher
 {
     public List<CapturedLaunch> Launches { get; } = new();
@@ -92,7 +87,6 @@ internal sealed class FakeProcessLauncher : IProcessLauncher
     }
 }
 
-/// <summary>Records stop/play calls and returns a configurable outcome.</summary>
 internal sealed class FakeAudioPlayer : IAudioPlayer
 {
     public List<string> Calls { get; } = new();

@@ -5,10 +5,6 @@ using Xunit;
 
 namespace DeviceControl.Integration.Windows.Recovery;
 
-/// <summary>
-/// How a privileged action's device changes reach the state file: the disabled device is
-/// recorded so a later restore can enable it, and an enable clears the record.
-/// </summary>
 public sealed class RecoveryDeviceRecordTests
 {
     private const string CameraA = @"USB\VID_0001&PID_0001\A";

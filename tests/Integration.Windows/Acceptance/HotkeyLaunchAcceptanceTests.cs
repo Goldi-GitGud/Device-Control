@@ -6,11 +6,6 @@ using Xunit;
 
 namespace DeviceControl.Integration.Windows.Acceptance;
 
-/// <summary>
-/// M1 exit criterion: one bound hotkey launches an application, proven end to end
-/// (raw input provider -> AppHost dispatch -> real launch handler) without synthetic
-/// system keystrokes.
-/// </summary>
 [Collection(AcceptanceCollection.Name)]
 public sealed class HotkeyLaunchAcceptanceTests
 {

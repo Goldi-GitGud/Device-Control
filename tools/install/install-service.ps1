@@ -207,19 +207,21 @@ try {
 
     # 6. Create or reconfigure the service registration.
     $exists = (Get-ServiceState) -ne 'Absent'
-    $quotedExe = '"' + $script:ServiceExe + '"'
+    # Escape embedded quotes around ServiceExe so CommandLineToArgvW/sc.exe preserves literal quotes
+    # in lpBinaryPathName when paths contain spaces (mitigates unquoted service path CWE-428).
+    $quotedBinPath = '"\"' + $script:ServiceExe + '\""'
     $quotedDisplay = '"' + $script:ServiceDisplayName + '"'
 
     if (-not $exists) {
         Write-Safety `
-            -Command ("sc.exe create " + $script:ServiceName + " type= own binPath= " + $quotedExe + " obj= LocalSystem start= auto DisplayName= " + $quotedDisplay) `
+            -Command ("sc.exe create " + $script:ServiceName + " type= own binPath= " + $quotedBinPath + " obj= LocalSystem start= auto DisplayName= " + $quotedDisplay) `
             -Effect "Registers the service to run as LocalSystem and start automatically at boot." `
             -Reversible "yes - uninstall-service.ps1 deletes it" `
             -Recovery ("sc.exe delete " + $script:ServiceName)
 
         $create = Invoke-Native 'sc.exe' @(
             'create', $script:ServiceName, 'type=', 'own',
-            'binPath=', $quotedExe, 'obj=', 'LocalSystem', 'start=', 'auto',
+            'binPath=', $quotedBinPath, 'obj=', 'LocalSystem', 'start=', 'auto',
             'DisplayName=', $quotedDisplay
         )
         if ($create.ExitCode -ne 0) {
@@ -228,14 +230,14 @@ try {
     }
     else {
         Write-Safety `
-            -Command ("sc.exe config " + $script:ServiceName + " binPath= " + $quotedExe + " obj= LocalSystem start= auto DisplayName= " + $quotedDisplay) `
+            -Command ("sc.exe config " + $script:ServiceName + " binPath= " + $quotedBinPath + " obj= LocalSystem start= auto DisplayName= " + $quotedDisplay) `
             -Effect "Repairs an existing registration instead of failing: same binary path, account, start mode, and display name." `
             -Reversible "yes - uninstall-service.ps1 deletes it" `
             -Recovery ("sc.exe delete " + $script:ServiceName)
 
         $config = Invoke-Native 'sc.exe' @(
             'config', $script:ServiceName,
-            'binPath=', $quotedExe, 'obj=', 'LocalSystem', 'start=', 'auto',
+            'binPath=', $quotedBinPath, 'obj=', 'LocalSystem', 'start=', 'auto',
             'DisplayName=', $quotedDisplay
         )
         if ($config.ExitCode -ne 0) {
@@ -297,6 +299,11 @@ try {
 
     if ($qc.Output -notmatch 'START_TYPE\s*:\s*2\s+AUTO_START') {
         throw ("sc.exe qc did not report AUTO_START." + [Environment]::NewLine + $qc.Output)
+    }
+
+    $expectedQuotedBinary = '"' + $script:ServiceExe + '"'
+    if ($qc.Output -notmatch ('BINARY_PATH_NAME\s*:\s*' + [regex]::Escape($expectedQuotedBinary))) {
+        throw ("sc.exe qc did not report a quoted BINARY_PATH_NAME (" + $expectedQuotedBinary + ")." + [Environment]::NewLine + $qc.Output)
     }
 
     $qfailure = Invoke-Native 'sc.exe' @('qfailure', $script:ServiceName)

@@ -7,10 +7,6 @@ using DeviceControl.Core.Status;
 
 namespace DeviceControl.App.Windows.Ui.Devices;
 
-/// <summary>
-/// Read-only settings page displaying detected hardware across all five v1 device families,
-/// missing/disabled-by-hardware warnings, and live verified status from <see cref="ActionStatusTracker"/>.
-/// </summary>
 public sealed class HardwarePage : SettingsPageBase
 {
     private readonly ISettingsHostServices services;
@@ -32,10 +28,6 @@ public sealed class HardwarePage : SettingsPageBase
     private bool hasCompletedProbe;
     private bool disposed;
 
-    /// <summary>
-    /// Initializes the read-only hardware inventory page around <paramref name="services"/> and an
-    /// optional <paramref name="probe"/> seam (defaulting to <see cref="WindowsHardwareInventoryProbe"/>).
-    /// </summary>
     public HardwarePage(ISettingsHostServices services, IHardwareInventoryProbe? probe = null)
     {
         ArgumentNullException.ThrowIfNull(services);
@@ -194,40 +186,32 @@ public sealed class HardwarePage : SettingsPageBase
         this.services.StatusTracker.Changed += OnStatusTrackerChanged;
     }
 
-    /// <inheritdoc />
     public override string PageId => "hardware";
 
-    /// <inheritdoc />
     public override string Title => "Hardware";
 
-    /// <inheritdoc />
     public override int SortOrder => 40;
 
-    /// <summary>True while an asynchronous hardware probe is currently in flight.</summary>
     public bool IsRefreshing => isRefreshing;
 
-    /// <inheritdoc />
     public override void LoadFromConfig(ConfigDocument document)
     {
         ArgumentNullException.ThrowIfNull(document);
         ExecuteLoad(static () => { });
     }
 
-    /// <inheritdoc />
     public override ConfigDocument ApplyToConfig(ConfigDocument document)
     {
         ArgumentNullException.ThrowIfNull(document);
         return document;
     }
 
-    /// <inheritdoc />
     public override void OnNavigatedTo()
     {
         base.OnNavigatedTo();
         _ = RefreshAsync();
     }
 
-    /// <inheritdoc />
     public override void OnNavigatedFrom()
     {
         var wasRefreshing = isRefreshing;
@@ -246,9 +230,6 @@ public sealed class HardwarePage : SettingsPageBase
         base.OnNavigatedFrom();
     }
 
-    /// <summary>
-    /// Cancels any prior in-flight probe and asynchronously probes all five v1 device families off the UI thread.
-    /// </summary>
     public Task RefreshAsync()
     {
         if (IsDisposed || Disposing || disposed)
@@ -261,7 +242,6 @@ public sealed class HardwarePage : SettingsPageBase
         return ExecuteRefreshAsync(localCts, generation);
     }
 
-    /// <inheritdoc />
     protected override void OnHandleCreated(EventArgs e)
     {
         base.OnHandleCreated(e);
@@ -271,7 +251,6 @@ public sealed class HardwarePage : SettingsPageBase
         }
     }
 
-    /// <inheritdoc />
     protected override void Dispose(bool disposing)
     {
         if (disposing && !disposed)

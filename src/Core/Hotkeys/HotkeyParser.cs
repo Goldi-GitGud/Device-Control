@@ -2,19 +2,13 @@ using System.Diagnostics.CodeAnalysis;
 
 namespace DeviceControl.Core.Hotkeys;
 
-/// <summary>
-/// Parses configuration hotkey strings such as <c>Ctrl+Alt+M</c>, <c>Ctrl+Alt+Shift+P</c>,
-/// <c>F13</c>, or <c>Win+Shift+F24</c>. Parsing is case-insensitive and token-order-insensitive.
-/// </summary>
 public static class HotkeyParser
 {
-    /// <summary>Maximum length accepted for a hotkey string, matching the configuration validator.</summary>
     public const int MaxHotkeyLength = 64;
 
     private const string RuleErrorSuffix =
         "must include a modifier (Ctrl, Alt, Shift or Win) or use an F13-F24 key";
 
-    /// <summary>Parses <paramref name="text"/>, returning false with a readable <paramref name="error"/> on failure.</summary>
     public static bool TryParse(
         string? text,
         out HotkeyCombo combo,
@@ -79,7 +73,9 @@ public static class HotkeyParser
                 continue;
             }
 
-            error = $"hotkey '{trimmed}' contains an unknown key name '{token}'";
+            error = HotkeyTokens.TryGetModifierTypoHint(token, out var suggestedModifier)
+                ? $"hotkey '{trimmed}' contains an unknown key name '{token}' (use '{suggestedModifier}' for the modifier)"
+                : $"hotkey '{trimmed}' contains an unknown key name '{token}'";
             return false;
         }
 
@@ -101,13 +97,11 @@ public static class HotkeyParser
         return true;
     }
 
-    /// <summary>Parses <paramref name="text"/> and returns either the combo or an error message.</summary>
     public static HotkeyParseResult TryParse(string? text) =>
         TryParse(text, out var combo, out var error)
             ? HotkeyParseResult.Success(combo)
             : HotkeyParseResult.Failure(error);
 
-    /// <summary>Parses <paramref name="text"/> or throws <see cref="FormatException"/> with the parse error.</summary>
     public static HotkeyCombo Parse(string text)
     {
         if (!TryParse(text, out var combo, out var error))
@@ -118,9 +112,6 @@ public static class HotkeyParser
         return combo;
     }
 
-    /// <summary>
-    /// Checks the PLAN validation rule for an already-built combo.
-    /// </summary>
     public static bool IsValid(HotkeyCombo combo, [NotNullWhen(false)] out string? error)
     {
         const HotkeyModifiers known =

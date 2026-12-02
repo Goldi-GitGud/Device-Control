@@ -9,15 +9,59 @@ public sealed class ConfigActionCatalogTests
     [Fact]
     public void BuiltInIds_AreUniqueAndComplete()
     {
-        Assert.Equal(17, ConfigActionCatalog.BuiltInActionIds.Count);
+        Assert.Equal(23, ConfigActionCatalog.BuiltInActionIds.Count);
         Assert.Equal(
             ConfigActionCatalog.BuiltInActionIds.Count,
             new HashSet<string>(ConfigActionCatalog.BuiltInActionIds, StringComparer.Ordinal).Count);
         Assert.Equal(15, ConfigActionCatalog.DeviceActionIds.Count);
+        Assert.Equal(3, ConfigActionCatalog.ScreenActionIds.Count);
+        Assert.Equal(3, ConfigActionCatalog.ObsActionIds.Count);
         Assert.Contains(ConfigActionCatalog.PanicAll, ConfigActionCatalog.BuiltInActionIds);
         Assert.Contains(ConfigActionCatalog.PanicRestore, ConfigActionCatalog.BuiltInActionIds);
+        Assert.Contains(ConfigActionCatalog.ScreenOff, ConfigActionCatalog.BuiltInActionIds);
+        Assert.Contains(ConfigActionCatalog.ScreenOn, ConfigActionCatalog.BuiltInActionIds);
+        Assert.Contains(ConfigActionCatalog.ScreenToggle, ConfigActionCatalog.BuiltInActionIds);
+        Assert.Contains(ConfigActionCatalog.ObsPrivacyOff, ConfigActionCatalog.BuiltInActionIds);
+        Assert.Contains(ConfigActionCatalog.ObsPrivacyOn, ConfigActionCatalog.BuiltInActionIds);
+        Assert.Contains(ConfigActionCatalog.ObsPrivacyToggle, ConfigActionCatalog.BuiltInActionIds);
         Assert.DoesNotContain(ConfigActionCatalog.PanicAll, ConfigActionCatalog.DeviceActionIds);
         Assert.DoesNotContain(ConfigActionCatalog.PanicRestore, ConfigActionCatalog.DeviceActionIds);
+        Assert.DoesNotContain(ConfigActionCatalog.ScreenOff, ConfigActionCatalog.DeviceActionIds);
+        Assert.DoesNotContain(ConfigActionCatalog.ObsPrivacyOff, ConfigActionCatalog.DeviceActionIds);
+    }
+
+    [Fact]
+    public void ScreenActions_AreBuiltInAndRecognizedByIsScreenAction_ButNotDeviceOrPanicActions()
+    {
+        foreach (var id in ConfigActionCatalog.ScreenActionIds)
+        {
+            Assert.True(ConfigActionCatalog.IsBuiltIn(id), id);
+            Assert.True(ConfigActionCatalog.IsScreenAction(id), id);
+            Assert.False(ConfigActionCatalog.IsObsAction(id), id);
+            Assert.False(ConfigActionCatalog.IsDeviceAction(id), id);
+            Assert.False(ConfigActionCatalog.IsPanicAction(id), id);
+        }
+
+        Assert.False(ConfigActionCatalog.IsScreenAction("SCREEN.OFF"));
+        Assert.False(ConfigActionCatalog.IsScreenAction("mic.off"));
+        Assert.False(ConfigActionCatalog.IsScreenAction(null));
+    }
+
+    [Fact]
+    public void ObsActions_AreBuiltInAndRecognizedByIsObsAction_ButNotDeviceScreenOrPanicActions()
+    {
+        foreach (var id in ConfigActionCatalog.ObsActionIds)
+        {
+            Assert.True(ConfigActionCatalog.IsBuiltIn(id), id);
+            Assert.True(ConfigActionCatalog.IsObsAction(id), id);
+            Assert.False(ConfigActionCatalog.IsScreenAction(id), id);
+            Assert.False(ConfigActionCatalog.IsDeviceAction(id), id);
+            Assert.False(ConfigActionCatalog.IsPanicAction(id), id);
+        }
+
+        Assert.False(ConfigActionCatalog.IsObsAction("OBS.PRIVACY.OFF"));
+        Assert.False(ConfigActionCatalog.IsObsAction("screen.off"));
+        Assert.False(ConfigActionCatalog.IsObsAction(null));
     }
 
     [Fact]

@@ -5,10 +5,6 @@ using Xunit;
 
 namespace DeviceControl.Integration.Windows.Mic;
 
-/// <summary>
-/// The provider registers the whole mic family once, and a configuration reload reuses the same
-/// handler so the off-state guard has a single owner.
-/// </summary>
 public sealed class MicActionHandlerProviderTests
 {
     [Fact]

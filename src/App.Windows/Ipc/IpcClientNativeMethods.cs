@@ -5,10 +5,6 @@ using Microsoft.Win32.SafeHandles;
 
 namespace DeviceControl.App.Windows.Ipc;
 
-/// <summary>
-/// Win32 security queries used by <see cref="IpcClient"/> to verify the connected pipe server
-/// is owned by a privileged system account before sending any request.
-/// </summary>
 internal static class IpcClientNativeMethods
 {
     private const uint SeKernelObject = 6;
@@ -28,7 +24,6 @@ internal static class IpcClientNativeMethods
     [DllImport("kernel32.dll", SetLastError = true)]
     internal static extern IntPtr LocalFree(IntPtr handle);
 
-    /// <summary>Reads the owner SID of a connected named-pipe handle.</summary>
     internal static SecurityIdentifier? ReadPipeOwnerSid(SafePipeHandle handle)
     {
         ArgumentNullException.ThrowIfNull(handle);
@@ -61,10 +56,6 @@ internal static class IpcClientNativeMethods
         }
     }
 
-    /// <summary>
-    /// True only when <paramref name="sid"/> is <c>NT AUTHORITY\SYSTEM</c> or
-    /// <c>BUILTIN\Administrators</c> (the default owner when LocalSystem creates a kernel object).
-    /// </summary>
     internal static bool IsPrivilegedServerSid(SecurityIdentifier? sid) =>
         sid is not null
         && (sid.IsWellKnown(WellKnownSidType.LocalSystemSid)

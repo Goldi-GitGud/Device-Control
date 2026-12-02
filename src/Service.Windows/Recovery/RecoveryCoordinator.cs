@@ -4,41 +4,15 @@ using DeviceControl.Service.Windows.State;
 
 namespace DeviceControl.Service.Windows.Recovery;
 
-/// <summary>
-/// The service's side of recovery: it records what the app changed, proves the app is alive,
-/// and puts everything back when the app stops, crashes, or the machine reboots.
-/// </summary>
-/// <remarks>
-/// <para>
-/// <b>One owner of the decision.</b> The app reports intent (<c>record</c>) and liveness
-/// (<c>heartbeat</c>); this class decides when a record becomes abandoned. Nothing the app says
-/// can make the service skip a restore, and a caller that stops talking cannot keep hardware
-/// changed forever.
-/// </para>
-/// <para>
-/// <b>Restore is the existing engine.</b> Every path — clean exit, watchdog, boot grace, new app
-/// instance, manual — calls <see cref="RestoreEngine.RestoreAllAsync"/>, so there is one restore
-/// implementation and one set of outcome rules. Clean exit is therefore a request to restore,
-/// not a second, weaker code path.
-/// </para>
-/// <para>
-/// <b>Only the coordinator mutates its view.</b> Requests, heartbeats and the watchdog share one
-/// gate, so a record that arrives while a restore is running is ordered before or after the pass
-/// rather than interleaved with it. The store has its own gate for the file itself.
-/// </para>
-/// <para>
-/// <b>An unusable state file is never overwritten.</b> A newer schema or an unreadable file makes
-/// every record fail with a message and leaves restore refused; the coordinator reports the
-/// condition instead of pretending the record was stored.
-/// </para>
-/// </remarks>
-public sealed class RecoveryCoordinator : IDeviceChangeRecorder
+public sealed class RecoveryCoordinator : IDeviceChangeRecorder, IDisposable
 {
     private readonly StateStore _store;
     private readonly RestoreEngine _engine;
     private readonly ILogger _logger;
     private readonly RecoveryOptions _options;
+    private readonly IClientProcessWatcher _processWatcher;
     private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly SemaphoreSlim _wakeSignal = new(0, 1);
     private readonly object _viewGate = new();
 
     private DateTimeOffset _startedAtUtc;
@@ -49,30 +23,31 @@ public sealed class RecoveryCoordinator : IDeviceChangeRecorder
     private int _pendingCount;
     private Guid _stateInstanceId = Guid.Empty;
     private Guid _ownerInstanceId = Guid.Empty;
+    private IClientProcessWatch? _clientWatch;
+    private Guid _watchedInstanceId = Guid.Empty;
+    private uint? _watchedProcessId;
+    private bool _watchedProcessExited;
+    private uint? _exitedProcessId;
+    private bool _disposed;
     private string? _refusal;
     private string? _lastRefusalLog;
 
-    /// <summary>Creates a coordinator over one store and one restore engine.</summary>
-    /// <param name="store">The state file owner.</param>
-    /// <param name="engine">The restore pass shared by every recovery path.</param>
-    /// <param name="logger">The service log.</param>
-    /// <param name="options">Timing policy; defaults to the production values.</param>
     public RecoveryCoordinator(
         StateStore store,
         RestoreEngine engine,
         ILogger logger,
-        RecoveryOptions? options = null)
+        RecoveryOptions? options = null,
+        IClientProcessWatcher? processWatcher = null)
     {
         _store = store ?? throw new ArgumentNullException(nameof(store));
         _engine = engine ?? throw new ArgumentNullException(nameof(engine));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _options = options ?? RecoveryOptions.Default;
+        _processWatcher = processWatcher ?? WindowsClientProcessWatcher.Instance;
     }
 
-    /// <summary>The timing policy this coordinator runs with.</summary>
     public RecoveryOptions Options => _options;
 
-    /// <summary>What the service currently has recorded, for the app's status display.</summary>
     public RecoverySnapshot Snapshot()
     {
         lock (_viewGate)
@@ -86,10 +61,6 @@ public sealed class RecoveryCoordinator : IDeviceChangeRecorder
         }
     }
 
-    /// <summary>
-    /// Reads the state file once and arms the boot grace period. Called before the service
-    /// reports running, so a crash immediately afterwards cannot lose the record.
-    /// </summary>
     public async ValueTask InitializeAsync(CancellationToken cancellationToken = default)
     {
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -134,17 +105,11 @@ public sealed class RecoveryCoordinator : IDeviceChangeRecorder
         }
     }
 
-    /// <summary>
-    /// Handles one <c>heartbeat</c>: proves the app is alive, and restores immediately when a
-    /// different app instance arrives with records left by its predecessor.
-    /// </summary>
-    /// <param name="payload">The app instance that is alive.</param>
-    /// <param name="caller">Resolved pipe caller, for the log.</param>
-    /// <param name="cancellationToken">Request budget.</param>
     public async ValueTask<RecoverySnapshot> HeartbeatAsync(
         IpcHeartbeatPayload payload,
         string caller,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        uint? callerProcessId = null)
     {
         ArgumentNullException.ThrowIfNull(payload);
         ArgumentException.ThrowIfNullOrWhiteSpace(caller);
@@ -188,6 +153,11 @@ public sealed class RecoveryCoordinator : IDeviceChangeRecorder
                 await BindOwnerAsync(payload.AppInstanceId, cancellationToken).ConfigureAwait(false);
             }
 
+            if (callerProcessId is { } processId && processId != 0)
+            {
+                WatchClientProcess(payload.AppInstanceId, processId);
+            }
+
             _logger.Debug("Recovery heartbeat from " + caller + ".", "recovery.heartbeat");
             return Snapshot();
         }
@@ -197,12 +167,6 @@ public sealed class RecoveryCoordinator : IDeviceChangeRecorder
         }
     }
 
-    /// <summary>
-    /// Handles one <c>record</c>: stores or removes one mechanism entry.
-    /// </summary>
-    /// <param name="payload">The mechanism, prior state and whether recovery must act on it.</param>
-    /// <param name="caller">Resolved pipe caller, for the audit log.</param>
-    /// <param name="cancellationToken">Request budget.</param>
     public async ValueTask<RecoveryChangeResult> RecordAsync(
         IpcRecordPayload payload,
         string caller,
@@ -336,25 +300,6 @@ public sealed class RecoveryCoordinator : IDeviceChangeRecorder
         }
     }
 
-    /// <summary>
-    /// Handles one privileged action's device changes: stores the devices it disabled and clears
-    /// the records for the devices it enabled.
-    /// </summary>
-    /// <param name="disabled">Devices disabled by the service, with their prior state.</param>
-    /// <param name="reenabled">Instance ids the service enabled.</param>
-    /// <param name="caller">Resolved pipe caller, for the audit log.</param>
-    /// <param name="cancellationToken">Request budget.</param>
-    /// <remarks>
-    /// <para>
-    /// <b>Both directions in one write.</b> A toggle can disable one camera and enable another;
-    /// splitting that into two updates would leave a window in which the file disagrees with the
-    /// hardware.
-    /// </para>
-    /// <para>
-    /// <b>Same owner rule as <c>record</c>.</b> The entry names the live app session, so a later
-    /// heartbeat does not treat the service's own change as an abandoned predecessor's.
-    /// </para>
-    /// </remarks>
     public async ValueTask<RecoveryChangeResult> RecordDevicesAsync(
         IReadOnlyList<StateDeviceEntry> disabled,
         IReadOnlyList<string> reenabled,
@@ -468,7 +413,6 @@ public sealed class RecoveryCoordinator : IDeviceChangeRecorder
         }
     }
 
-    /// <inheritdoc />
     async ValueTask<DeviceRecordOutcome> IDeviceChangeRecorder.RecordAsync(
         DeviceChangeSet changes,
         string caller,
@@ -488,10 +432,6 @@ public sealed class RecoveryCoordinator : IDeviceChangeRecorder
             : DeviceRecordOutcome.Refused(result.Failure ?? "the state file could not be written");
     }
 
-    /// <summary>
-    /// Structural checks the store cannot make: a device entry must name a real node and a
-    /// well-formed class, and one action cannot both disable and enable the same instance.
-    /// </summary>
     private static string? ValidateDeviceChanges(
         IReadOnlyList<StateDeviceEntry> disabled,
         IReadOnlyList<string> reenabled)
@@ -543,12 +483,6 @@ public sealed class RecoveryCoordinator : IDeviceChangeRecorder
         return null;
     }
 
-    /// <summary>
-    /// Runs one restore pass for every recorded entry. Used by the manual command and by every
-    /// automatic path, so there is exactly one restore implementation.
-    /// </summary>
-    /// <param name="reason">Stable reason for the log, for example <c>manual</c>.</param>
-    /// <param name="cancellationToken">Budget for the whole pass.</param>
     public async ValueTask<RestoreReport> RestoreAllAsync(
         string reason,
         CancellationToken cancellationToken)
@@ -567,10 +501,6 @@ public sealed class RecoveryCoordinator : IDeviceChangeRecorder
         }
     }
 
-    /// <summary>
-    /// Evaluates the watchdog once. Exposed so a test can drive time instead of sleeping.
-    /// </summary>
-    /// <param name="cancellationToken">Cancellation between entries.</param>
     public async ValueTask TickAsync(CancellationToken cancellationToken = default)
     {
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -586,6 +516,8 @@ public sealed class RecoveryCoordinator : IDeviceChangeRecorder
             DateTimeOffset deadline;
             DateTimeOffset lastContact;
             string? refusal;
+            bool processExited;
+            uint? exitedProcessId;
 
             lock (_viewGate)
             {
@@ -596,10 +528,22 @@ public sealed class RecoveryCoordinator : IDeviceChangeRecorder
                 deadline = contacted
                     ? lastContact + _options.WatchdogTimeout
                     : _startedAtUtc + _options.BootGrace;
+                processExited = _watchedProcessExited;
+                exitedProcessId = _exitedProcessId;
             }
 
             if (pending == 0)
             {
+                if (processExited)
+                {
+                    DetachClientWatch()?.Dispose();
+                    _logger.Debug(
+                        "Recovery: client process "
+                            + (exitedProcessId is { } pid ? pid.ToString() : "unknown")
+                            + " exited with no pending changes.",
+                        "recovery.client_exited_clean");
+                }
+
                 if (refusal is not null)
                 {
                     LogRefusalOnce(refusal);
@@ -622,7 +566,7 @@ public sealed class RecoveryCoordinator : IDeviceChangeRecorder
                     return;
                 }
             }
-            else if (now < deadline)
+            else if (!processExited && now < deadline)
             {
                 return;
             }
@@ -634,14 +578,30 @@ public sealed class RecoveryCoordinator : IDeviceChangeRecorder
 
             var reason = retrying
                 ? (refusal is not null ? "refusal-retry" : "retry")
-                : contacted ? "watchdog-timeout" : "boot-grace-expired";
+                : processExited
+                    ? "client-process-exited"
+                    : contacted ? "watchdog-timeout" : "boot-grace-expired";
 
             if (retrying)
             {
+                if (processExited)
+                {
+                    DetachClientWatch()?.Dispose();
+                }
+
                 _logger.Warning(
                     "Recovery: retrying " + pending + " change(s) after "
                         + (refusal is not null ? "a refused restore." : "an incomplete restore."),
                     "recovery.retry");
+            }
+            else if (processExited)
+            {
+                DetachClientWatch()?.Dispose();
+                _logger.Warning(
+                    "Recovery: client process "
+                        + (exitedProcessId is { } pid ? pid.ToString() : "unknown")
+                        + " exited with " + pending + " change(s) recorded; restoring (" + reason + ").",
+                    "recovery.client_exited");
             }
             else
             {
@@ -661,12 +621,6 @@ public sealed class RecoveryCoordinator : IDeviceChangeRecorder
         }
     }
 
-    /// <summary>
-    /// The background loop: evaluates the watchdog on the poll interval until stopped. A failure
-    /// inside one tick is logged and the loop continues; recovery must not die with the first
-    /// broken restorer.
-    /// </summary>
-    /// <param name="cancellationToken">Cancelled when the service stops.</param>
     public async Task RunAsync(CancellationToken cancellationToken)
     {
         while (!cancellationToken.IsCancellationRequested)
@@ -687,14 +641,50 @@ public sealed class RecoveryCoordinator : IDeviceChangeRecorder
                     "recovery.tick_failed");
             }
 
-            try
-            {
-                await Task.Delay(_options.PollInterval, _options.TimeProvider, cancellationToken)
-                    .ConfigureAwait(false);
-            }
-            catch (OperationCanceledException)
+            if (cancellationToken.IsCancellationRequested)
             {
                 return;
+            }
+
+            using var waitCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            Task? delayTask = null;
+            Task? wakeTask = null;
+            try
+            {
+                delayTask = Task.Delay(_options.PollInterval, _options.TimeProvider, waitCts.Token);
+                wakeTask = _wakeSignal.WaitAsync(waitCts.Token);
+                await Task.WhenAny(delayTask, wakeTask).ConfigureAwait(false);
+            }
+            catch (ObjectDisposedException)
+            {
+                return;
+            }
+            finally
+            {
+                waitCts.Cancel();
+                if (delayTask is not null && wakeTask is not null)
+                {
+                    try
+                    {
+                        await Task.WhenAll(delayTask, wakeTask).ConfigureAwait(false);
+                    }
+                    catch (OperationCanceledException)
+                    {
+                    }
+                    catch (ObjectDisposedException)
+                    {
+                    }
+                }
+                else if (delayTask is not null)
+                {
+                    try
+                    {
+                        await delayTask.ConfigureAwait(false);
+                    }
+                    catch (OperationCanceledException)
+                    {
+                    }
+                }
             }
         }
     }
@@ -849,47 +839,179 @@ public sealed class RecoveryCoordinator : IDeviceChangeRecorder
             "Recovery cannot act on the state file: " + refusal, "recovery.state_refused");
     }
 
+    private void WatchClientProcess(Guid appInstanceId, uint processId)
+    {
+        IClientProcessWatch? previous = null;
+        lock (_viewGate)
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            if (_clientWatch is not null
+                && !_watchedProcessExited
+                && _watchedInstanceId == appInstanceId
+                && _watchedProcessId == processId)
+            {
+                return;
+            }
+
+            previous = _clientWatch;
+            _clientWatch = null;
+            _watchedInstanceId = appInstanceId;
+            _watchedProcessId = processId;
+            _watchedProcessExited = false;
+            _exitedProcessId = null;
+        }
+
+        // Wait-handle unregistration waits on callbacks, which acquire _viewGate; dispose outside the lock.
+        previous?.Dispose();
+
+        IClientProcessWatch? watch = null;
+        string? watchError = null;
+        try
+        {
+            watch = _processWatcher.TryWatch(processId, () => OnWatchedProcessExited(appInstanceId, processId));
+        }
+        catch (Exception exception)
+        {
+            watchError = exception.Message;
+        }
+
+        if (watch is null)
+        {
+            lock (_viewGate)
+            {
+                if (_watchedInstanceId == appInstanceId && _watchedProcessId == processId)
+                {
+                    _watchedProcessId = null;
+                    _watchedProcessExited = false;
+                    _exitedProcessId = null;
+                }
+            }
+
+            var detail = watchError is null
+                ? "Recovery could not open client process " + processId
+                    + " for exit monitoring; relying on heartbeat watchdog."
+                : "Recovery could not watch client process " + processId + ": " + watchError;
+            _logger.Warning(detail, "recovery.process_watch_failed");
+            return;
+        }
+
+        bool disposeNewWatch = false;
+        lock (_viewGate)
+        {
+            if (_disposed || _watchedInstanceId != appInstanceId || _watchedProcessId != processId)
+            {
+                disposeNewWatch = true;
+            }
+            else
+            {
+                _clientWatch = watch;
+            }
+        }
+
+        if (disposeNewWatch)
+        {
+            watch.Dispose();
+            return;
+        }
+
+        _logger.Debug(
+            "Recovery monitoring client process " + processId + " for exit.",
+            "recovery.process_watched");
+    }
+
+    private void OnWatchedProcessExited(Guid instanceId, uint processId)
+    {
+        lock (_viewGate)
+        {
+            if (_disposed || _watchedInstanceId != instanceId || _watchedProcessId != processId)
+            {
+                return;
+            }
+
+            _watchedProcessExited = true;
+            _exitedProcessId = processId;
+        }
+
+        try
+        {
+            if (_wakeSignal.CurrentCount == 0)
+            {
+                _wakeSignal.Release();
+            }
+        }
+        catch (SemaphoreFullException)
+        {
+        }
+        catch (ObjectDisposedException)
+        {
+        }
+    }
+
+    private IClientProcessWatch? DetachClientWatch()
+    {
+        lock (_viewGate)
+        {
+            var existing = _clientWatch;
+            _clientWatch = null;
+            _watchedProcessId = null;
+            _watchedProcessExited = false;
+            _exitedProcessId = null;
+            return existing;
+        }
+    }
+
+    public void Dispose()
+    {
+        IClientProcessWatch? watch;
+        lock (_viewGate)
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            _disposed = true;
+            watch = _clientWatch;
+            _clientWatch = null;
+            _watchedProcessId = null;
+            _watchedProcessExited = false;
+            _exitedProcessId = null;
+        }
+
+        watch?.Dispose();
+        _wakeSignal.Dispose();
+    }
+
     private static int CountEntries(StateDocument document) =>
         document.Devices.Count + document.Mechanisms.Count + document.FirewallRules.Count;
 }
 
-/// <summary>What the service currently has recorded, as the app may display it.</summary>
 public sealed record RecoverySnapshot
 {
-    /// <summary>True when at least one entry is recorded.</summary>
     public required bool RestorePending { get; init; }
 
-    /// <summary>Number of entries waiting to be restored.</summary>
     public required int PendingCount { get; init; }
 
-    /// <summary>False when the state file must not be read or written by this build.</summary>
     public required bool StateUsable { get; init; }
 }
 
-/// <summary>The outcome of one <c>record</c> request.</summary>
 public sealed record RecoveryChangeResult
 {
-    /// <summary>True when the state file now reflects the request.</summary>
     public required bool Succeeded { get; init; }
 
-    /// <summary>What is recorded after the request.</summary>
     public required RecoverySnapshot Snapshot { get; init; }
 
-    /// <summary>Why the request was refused, or null.</summary>
     public string? Failure { get; init; }
 
-    /// <summary>
-    /// True when the payload itself was not acceptable (a malformed mechanism key), as opposed
-    /// to a state file that could not be written. The router maps the first to
-    /// <see cref="IpcErrorCode.Malformed"/> and the second to <see cref="IpcErrorCode.Internal"/>.
-    /// </summary>
     public bool InvalidRequest { get; init; }
 
-    /// <summary>The change was stored or cleared.</summary>
     public static RecoveryChangeResult Changed(RecoverySnapshot snapshot) =>
         new() { Succeeded = true, Snapshot = snapshot };
 
-    /// <summary>The change was not stored; the caller must not assume recovery is armed.</summary>
     public static RecoveryChangeResult Refused(
         string failure,
         RecoverySnapshot snapshot,

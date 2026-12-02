@@ -4,22 +4,13 @@ using System.Text.Json.Serialization;
 
 namespace DeviceControl.App.Windows.Ui.Theme;
 
-/// <summary>
-/// Outcome of loading a <see cref="UiTheme"/> from disk.
-/// </summary>
 public sealed record UiThemeLoadResult(
     UiTheme Theme,
     bool LoadedFromFile,
     string? Warning);
 
-/// <summary>
-/// Reads and atomically persists <c>theme.json</c> using <see cref="System.Text.Json"/>.
-/// </summary>
 public static class UiThemeStore
 {
-    /// <summary>
-    /// Maximum allowed size of a persisted <c>theme.json</c> file in bytes (256 KB).
-    /// </summary>
     public const int MaxThemeFileBytes = 256 * 1024;
 
     private static readonly JsonSerializerOptions JsonOptions = new()
@@ -34,10 +25,6 @@ public static class UiThemeStore
 
     private static readonly UTF8Encoding Utf8NoBom = new(encoderShouldEmitUTF8Identifier: false);
 
-    /// <summary>
-    /// Loads the theme at <paramref name="themePath"/>, falling back to <see cref="UiTheme.SystemDefault"/>
-    /// with a descriptive <see cref="UiThemeLoadResult.Warning"/> when the file is missing, malformed, or invalid.
-    /// </summary>
     public static UiThemeLoadResult LoadOrDefault(string themePath)
     {
         if (string.IsNullOrWhiteSpace(themePath))
@@ -108,6 +95,22 @@ public static class UiThemeStore
                 Warning: $"Theme file '{themePath}' specifies an unknown preset; using System default theme.");
         }
 
+        if (dto.CurtainImageScaleMode is { } scaleMode && !Enum.IsDefined(scaleMode))
+        {
+            return new UiThemeLoadResult(
+                UiTheme.SystemDefault,
+                LoadedFromFile: false,
+                Warning: $"Theme file '{themePath}' specifies an unknown curtain image scale mode; using System default theme.");
+        }
+
+        if (dto.CurtainMonitorScope is { } monitorScope && !Enum.IsDefined(monitorScope))
+        {
+            return new UiThemeLoadResult(
+                UiTheme.SystemDefault,
+                LoadedFromFile: false,
+                Warning: $"Theme file '{themePath}' specifies an unknown curtain monitor scope; using System default theme.");
+        }
+
         var baseTheme = UiTheme.ForPreset(preset);
         var merged = baseTheme with
         {
@@ -127,6 +130,9 @@ public static class UiThemeStore
             ErrorText = dto.ErrorText ?? baseTheme.ErrorText,
             FontFamily = dto.FontFamily,
             FontSize = dto.FontSize,
+            CurtainImagePath = dto.CurtainImagePath,
+            CurtainImageScaleMode = dto.CurtainImageScaleMode ?? baseTheme.CurtainImageScaleMode,
+            CurtainMonitorScope = dto.CurtainMonitorScope ?? baseTheme.CurtainMonitorScope,
         };
 
         var errors = UiThemeColors.Validate(merged);
@@ -144,10 +150,6 @@ public static class UiThemeStore
             Warning: null);
     }
 
-    /// <summary>
-    /// Validates, normalizes, and atomically writes <paramref name="theme"/> to <paramref name="themePath"/>,
-    /// creating the parent directory when necessary.
-    /// </summary>
     public static void Save(string themePath, UiTheme theme)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(themePath);
@@ -262,5 +264,8 @@ public static class UiThemeStore
         public string? ErrorText { get; set; }
         public string? FontFamily { get; set; }
         public float? FontSize { get; set; }
+        public string? CurtainImagePath { get; set; }
+        public CurtainImageScaleMode? CurtainImageScaleMode { get; set; }
+        public CurtainMonitorScope? CurtainMonitorScope { get; set; }
     }
 }

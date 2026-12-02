@@ -2,45 +2,14 @@ using DeviceControl.Core.Actions;
 
 namespace DeviceControl.App.Windows.Actions.Bluetooth;
 
-/// <summary>
-/// The Bluetooth cut: turn every Bluetooth radio off, on, or over, then read the state back.
-/// </summary>
-/// <remarks>
-/// <para>
-/// <b>Mechanism.</b> <c>radio-state</c>, the L1 mechanism selected for Bluetooth (decision 10).
-/// The app performs the cut and the service restores it; the M3-2 gate proved that the service,
-/// running as LocalSystem in session 0, can do both through the same WinRT API.
-/// </para>
-/// <para>
-/// <b>Never toggle a radio the platform will not let us read or change.</b> A radio held by a
-/// hardware or policy switch <see cref="BluetoothRadioPower.Disabled"/> or reporting
-/// <see cref="BluetoothRadioPower.Unknown"/> is reported as failed for "on" and is never written
-/// to. Reporting "off" for such a radio is honest only because it does not radiate: the verified
-/// state says <c>disabled</c>, and the recovery reporter does not record a change when the state
-/// did not move.
-/// </para>
-/// <para>
-/// <b>Acknowledgement is not the change.</b> One item is produced per radio; an item succeeds
-/// only when a fresh enumeration reports the requested state within the controller's bounded
-/// wait. There is no silent fallback and no success claim for a late or failed readback.
-/// </para>
-/// <para>
-/// <b>Toggle means "off unless everything is off".</b> Panic and a tray toggle both expect a
-/// second press to reverse the first, so the target is <c>off</c> as soon as any radio is on.
-/// </para>
-/// </remarks>
 public sealed class BluetoothActionHandler : IActionHandler, IDisposable
 {
-    /// <summary>The stable mechanism label reported to the dispatcher and the tray.</summary>
     public const string MechanismName = "radio-state";
 
-    /// <summary>The off action registered by <see cref="BluetoothActionHandlerProvider"/>.</summary>
     public const string OffActionId = "bluetooth.off";
 
-    /// <summary>The on action registered by <see cref="BluetoothActionHandlerProvider"/>.</summary>
     public const string OnActionId = "bluetooth.on";
 
-    /// <summary>The toggle action registered by <see cref="BluetoothActionHandlerProvider"/>.</summary>
     public const string ToggleActionId = "bluetooth.toggle";
 
     private readonly IBluetoothRadioController controller;
@@ -48,9 +17,6 @@ public sealed class BluetoothActionHandler : IActionHandler, IDisposable
     private readonly SemaphoreSlim gate = new(1, 1);
     private int disposed;
 
-    /// <summary>Creates the handler.</summary>
-    /// <param name="controller">Radio operations; defaults to the real WinRT implementation.</param>
-    /// <param name="diagnostics">Sink for radio notes that are not action failures.</param>
     public BluetoothActionHandler(
         IBluetoothRadioController? controller = null,
         Action<string>? diagnostics = null)
@@ -59,10 +25,8 @@ public sealed class BluetoothActionHandler : IActionHandler, IDisposable
         this.diagnostics = diagnostics;
     }
 
-    /// <inheritdoc />
     public string Mechanism => MechanismName;
 
-    /// <inheritdoc />
     public async ValueTask<ActionHandlerResult> ExecuteAsync(
         ActionContext context,
         CancellationToken cancellationToken)
@@ -88,7 +52,6 @@ public sealed class BluetoothActionHandler : IActionHandler, IDisposable
         }
     }
 
-    /// <inheritdoc />
     public void Dispose()
     {
         if (Interlocked.Exchange(ref disposed, 1) != 0)

@@ -344,4 +344,66 @@ public sealed class RawInputHotkeyProviderTests
         provider.ProcessRawInputBuffer(TestRawInput.Keyboard(TestRawInput.VkAlt, 0x38, keyDown: true));
         keyboard.Hold(TestRawInput.VkControl, TestRawInput.VkAlt);
     }
+
+    [Fact]
+    public void Pressed_DistinguishesNumpadKeysFromTopRowDigits()
+    {
+        var keyboard = new TestPhysicalKeyboard();
+        using var provider = TestHotkeyProvider.Create(keyboard);
+        var events = new List<HotkeyPressedEventArgs>();
+        provider.Pressed += (_, args) => events.Add(args);
+        provider.SetBindings(new[]
+        {
+            new HotkeyBinding(HotkeyParser.Parse("Ctrl+Alt+1"), "audio.digit"),
+            new HotkeyBinding(HotkeyParser.Parse("Ctrl+Alt+Num1"), "audio.numpad"),
+            new HotkeyBinding(HotkeyParser.Parse("Ctrl+Alt+NumAdd"), "screen.toggle"),
+        });
+
+        PressCtrlAlt(provider, keyboard);
+        Assert.True(provider.ProcessRawInputBuffer(TestRawInput.Keyboard(TestRawInput.VkNumpad1, 0x4F, keyDown: true)));
+        Assert.True(provider.ProcessRawInputBuffer(TestRawInput.Keyboard(TestRawInput.VkNumAdd, 0x4E, keyDown: true)));
+        Assert.True(provider.ProcessRawInputBuffer(TestRawInput.Keyboard(TestRawInput.VkDigit1, 0x02, keyDown: true)));
+
+        Assert.Equal(3, events.Count);
+        Assert.Equal("audio.numpad", events[0].ActionId);
+        Assert.Equal(HotkeyKey.Num1, events[0].Combo.Key);
+        Assert.Equal("screen.toggle", events[1].ActionId);
+        Assert.Equal(HotkeyKey.NumAdd, events[1].Combo.Key);
+        Assert.Equal("audio.digit", events[2].ActionId);
+        Assert.Equal(HotkeyKey.Digit1, events[2].Combo.Key);
+    }
+
+    [Fact]
+    public void Pressed_LogsSubscriberExceptionAndContinuesDeliveringSubsequentHotkeys()
+    {
+        var keyboard = new TestPhysicalKeyboard();
+        var logs = new List<string>();
+        using var provider = TestHotkeyProvider.Create(keyboard, diagnostics: logs.Add);
+        var delivered = new List<string>();
+
+        provider.Pressed += (_, args) =>
+        {
+            if (args.ActionId == "mic.toggle")
+            {
+                throw new InvalidOperationException("simulated subscriber failure");
+            }
+
+            delivered.Add(args.ActionId ?? string.Empty);
+        };
+
+        provider.SetBindings(new[]
+        {
+            new HotkeyBinding(HotkeyParser.Parse("Ctrl+Alt+M"), "mic.toggle"),
+            new HotkeyBinding(HotkeyParser.Parse("Ctrl+Alt+C"), "camera.toggle"),
+        });
+
+        PressCtrlAlt(provider, keyboard);
+        Assert.True(provider.ProcessRawInputBuffer(TestRawInput.Keyboard(TestRawInput.VkM, 0x32, keyDown: true)));
+        Assert.True(provider.ProcessRawInputBuffer(TestRawInput.Keyboard(TestRawInput.VkC, 0x2E, keyDown: true)));
+
+        var diagnostic = Assert.Single(logs);
+        Assert.Contains("mic.toggle", diagnostic, StringComparison.Ordinal);
+        Assert.Contains("simulated subscriber failure", diagnostic, StringComparison.Ordinal);
+        Assert.Equal(new[] { "camera.toggle" }, delivered);
+    }
 }

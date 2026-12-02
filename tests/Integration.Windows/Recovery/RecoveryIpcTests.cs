@@ -3,15 +3,12 @@ using DeviceControl.App.Windows.Ipc;
 using DeviceControl.Core.Ipc;
 using DeviceControl.Integration.Windows.Ipc;
 using DeviceControl.Integration.Windows.State;
+using DeviceControl.Service.Windows.Recovery;
 using Xunit;
 using RecordingLogger = DeviceControl.Integration.Windows.State.RecordingLogger;
 
 namespace DeviceControl.Integration.Windows.Recovery;
 
-/// <summary>
-/// The recovery operations over the real pipe: strict payloads, typed refusals, and the honest
-/// answer the tray and the CLI read.
-/// </summary>
 public sealed class RecoveryIpcTests
 {
     private static IpcClient NewClient(RunningIpcServer server) =>
@@ -146,5 +143,27 @@ public sealed class RecoveryIpcTests
         Assert.Contains(
             server.Logger.Entries,
             entry => entry.Event == "ipc.request.unavailable");
+    }
+
+    [Fact]
+    public async Task Heartbeat_PassesCallerProcessIdToRecoveryCoordinator()
+    {
+        var watcher = new FakeClientProcessWatcher();
+        using var harness = new RecoveryHarness(processWatcher: watcher);
+        await harness.Coordinator.InitializeAsync();
+
+        await using var server = await RunningIpcServer.StartAsync(
+            recovery: () => harness.Coordinator);
+        await using var client = NewClient(server);
+
+        var payload = JsonSerializer.SerializeToElement(
+            new IpcHeartbeatPayload { AppInstanceId = Guid.NewGuid() },
+            IpcJson.Options);
+
+        var response = await client.RequestAsync(IpcOperations.Heartbeat, payload, CancellationToken.None);
+
+        Assert.True(response.IsSuccess, response.FailureMessage);
+        var watch = Assert.Single(watcher.CreatedWatches);
+        Assert.Equal((uint)Environment.ProcessId, watch.ProcessId);
     }
 }

@@ -4,13 +4,6 @@ using DeviceControl.Core.Audio;
 
 namespace DeviceControl.Integration.Windows.Mic;
 
-/// <summary>
-/// One capture endpoint whose mute state and failure modes the test controls.
-/// </summary>
-/// <remarks>
-/// <see cref="Dispose"/> does not invalidate the fake: the real source returns fresh handles on
-/// every scan, so a test can hold a reference to observe state after the handler released it.
-/// </remarks>
 internal sealed class FakeCaptureEndpoint : ICaptureEndpoint
 {
     private bool muted;
@@ -54,19 +47,12 @@ internal sealed class FakeCaptureEndpoint : ICaptureEndpoint
         }
     }
 
-    /// <summary>Throws from <see cref="IsMuted"/>.</summary>
     public bool FailRead { get; set; }
 
-    /// <summary>Throws from <see cref="SetMuted"/>.</summary>
     public bool FailSet { get; set; }
 
-    /// <summary>Accepts <see cref="SetMuted"/> but leaves the state unchanged, to model a bad readback.</summary>
     public bool IgnoreSet { get; set; }
 
-    /// <summary>
-    /// Readbacks that still report the old value after an accepted write. Models the Bluetooth
-    /// hands-free endpoint that made M2-6 report a partial failure for a mute that had worked.
-    /// </summary>
     public int StaleReadsAfterSet { get; set; }
 
     public int ReadCalls { get; private set; }
@@ -95,7 +81,6 @@ internal sealed class FakeCaptureEndpoint : ICaptureEndpoint
 
     public void Dispose() => DisposeCount++;
 
-    /// <summary>Changes the state without recording a set call (a control-panel change).</summary>
     public void ForceState(bool value)
     {
         muted = value;
@@ -104,7 +89,6 @@ internal sealed class FakeCaptureEndpoint : ICaptureEndpoint
     }
 }
 
-/// <summary>Hands back the configured endpoints on every scan.</summary>
 internal sealed class FakeCaptureEndpointSource : ICaptureEndpointSource
 {
     public List<FakeCaptureEndpoint> Endpoints { get; } = new();
@@ -125,10 +109,6 @@ internal sealed class FakeCaptureEndpointSource : ICaptureEndpointSource
     }
 }
 
-/// <summary>
-/// A capture stream over one endpoint. It is silent exactly when the endpoint is muted, which is
-/// the property the M0 functional check measured for existing and new streams.
-/// </summary>
 internal sealed class FakeCaptureStream
 {
     private readonly FakeCaptureEndpoint endpoint;
@@ -138,7 +118,6 @@ internal sealed class FakeCaptureStream
     public bool IsSilenced => endpoint.IsMuted;
 }
 
-/// <summary>Collects diagnostics so a test can prove a guard failure was not silent.</summary>
 internal sealed class RecordingDiagnostics
 {
     private readonly object gate = new();
@@ -167,7 +146,6 @@ internal sealed class RecordingDiagnostics
         Messages.Any(message => message.Contains(text, StringComparison.OrdinalIgnoreCase));
 }
 
-/// <summary>Builds the action context a dispatcher would supply.</summary>
 internal static class MicContexts
 {
     public static ActionContext For(string actionId) => new()

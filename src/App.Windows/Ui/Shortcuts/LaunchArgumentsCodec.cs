@@ -2,10 +2,6 @@ using System.Text;
 
 namespace DeviceControl.App.Windows.Ui.Shortcuts;
 
-/// <summary>
-/// Lossless formatter and parser for <see cref="Core.Models.ConfigAction.Arguments"/>
-/// inside a single-line WinForms text box.
-/// </summary>
 internal static class LaunchArgumentsCodec
 {
     internal static string Format(IReadOnlyList<string>? arguments)

@@ -1,27 +1,13 @@
 namespace DeviceControl.App.Windows.Startup;
 
-/// <summary>
-/// Parsed command line. <c>--config &lt;path&gt;</c>, <c>--shutdown</c> and <c>--restore</c> are
-/// understood; anything else is ignored so Explorer's autostart command stays valid.
-/// </summary>
-/// <remarks>
-/// <c>--shutdown</c> and <c>--restore</c> are one-shot commands that never create a tray. When
-/// both are present, shutdown wins: stopping the app is the more immediate request, and the app
-/// performs its own clean-exit restore on the way out.
-/// </remarks>
 public sealed record CommandLineOptions(
     string ConfigPath,
     string? Error,
     bool ShutdownRequested,
     bool RestoreRequested = false)
 {
-    /// <summary>Short form used at startup when only the config path matters.</summary>
     public static CommandLineOptions Default => new(AppPaths.DefaultConfigPath, null, false);
 
-    /// <summary>
-    /// Parses <paramref name="args"/>. A malformed <c>--config</c> produces
-    /// <see cref="Error"/> and falls back to <see cref="AppPaths.DefaultConfigPath"/>.
-    /// </summary>
     public static CommandLineOptions Parse(IReadOnlyList<string> args)
     {
         ArgumentNullException.ThrowIfNull(args);

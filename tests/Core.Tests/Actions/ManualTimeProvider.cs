@@ -1,9 +1,5 @@
 namespace DeviceControl.Core.Tests.Actions;
 
-/// <summary>
-/// Deterministic clock for dispatcher tests. Timestamps advance only when <see cref="Advance"/>
-/// is called; timers are driven by the same advance instead of real time.
-/// </summary>
 internal sealed class ManualTimeProvider : TimeProvider
 {
     private readonly object _gate = new();

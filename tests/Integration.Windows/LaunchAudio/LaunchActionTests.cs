@@ -7,11 +7,6 @@ using Xunit;
 
 namespace DeviceControl.Integration.Windows.LaunchAudio;
 
-/// <summary>
-/// Launch action behaviour: verbatim argument lists for executables and <c>.ps1</c> scripts via
-/// pinned <c>powershell.exe</c>, shell-open for documents and folders, and clear failures for paths
-/// this build does not support.
-/// </summary>
 public sealed class LaunchActionTests : IDisposable
 {
     private readonly TempWorkspace workspace = new();
@@ -536,6 +531,101 @@ public sealed class LaunchActionTests : IDisposable
         catch (ArgumentException)
         {
             Assert.Fail("cmd.exe exited before its exit code could be observed; the vector test is inconclusive.");
+        }
+    }
+
+    [Fact]
+    public async Task UncTarget_SlowProbeTimesOut_ReturnsFailedPromptlyWithoutLaunching()
+    {
+        using var unblockProbe = new ManualResetEventSlim(false);
+        using var probeStarted = new ManualResetEventSlim(false);
+        var launcher = new FakeProcessLauncher();
+        var handler = new LaunchActionHandler(
+            @"\\slow-server\share\tool.exe",
+            arguments: null,
+            launcher,
+            targetExistsProbe: (_, _) =>
+            {
+                probeStarted.Set();
+                unblockProbe.Wait(TimeSpan.FromSeconds(5));
+                return true;
+            },
+            uncPreflightTimeout: TimeSpan.FromMilliseconds(120));
+
+        try
+        {
+            var stopwatch = Stopwatch.StartNew();
+            var result = await handler.ExecuteAsync(ActionContexts.For("launch.unc"), CancellationToken.None);
+            stopwatch.Stop();
+
+            Assert.True(probeStarted.IsSet);
+            Assert.Equal(ActionStatus.Failed, result.Status);
+            Assert.Contains("timed out", result.Message, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains("network share", result.Message, StringComparison.OrdinalIgnoreCase);
+            Assert.Empty(launcher.Launches);
+            Assert.True(stopwatch.Elapsed < TimeSpan.FromSeconds(2), $"Expected quick timeout, took {stopwatch.Elapsed}.");
+        }
+        finally
+        {
+            unblockProbe.Set();
+        }
+    }
+
+    [Fact]
+    public async Task UncTarget_ReachableWithinTimeout_ProceedsToLaunch()
+    {
+        var launcher = new FakeProcessLauncher();
+        var probedPath = string.Empty;
+        var handler = new LaunchActionHandler(
+            @"\\fileserver\tools\runner.exe",
+            new[] { "--silent" },
+            launcher,
+            targetExistsProbe: (path, requireFile) =>
+            {
+                probedPath = path;
+                return requireFile;
+            },
+            uncPreflightTimeout: TimeSpan.FromSeconds(2));
+
+        var result = await handler.ExecuteAsync(ActionContexts.For("launch.unc"), CancellationToken.None);
+
+        Assert.Equal(ActionStatus.Ok, result.Status);
+        Assert.Equal(@"\\fileserver\tools\runner.exe", probedPath);
+        var launch = Assert.Single(launcher.Launches);
+        Assert.Equal(@"\\fileserver\tools\runner.exe", launch.FileName);
+    }
+
+    [Fact]
+    public async Task UncTarget_CallerCancelled_PropagatesOperationCanceledException()
+    {
+        using var unblockProbe = new ManualResetEventSlim(false);
+        using var probeStarted = new ManualResetEventSlim(false);
+        using var cts = new CancellationTokenSource();
+        var launcher = new FakeProcessLauncher();
+        var handler = new LaunchActionHandler(
+            @"\\slow-server\share\tool.exe",
+            arguments: null,
+            launcher,
+            targetExistsProbe: (_, _) =>
+            {
+                probeStarted.Set();
+                unblockProbe.Wait(TimeSpan.FromSeconds(5));
+                return true;
+            },
+            uncPreflightTimeout: TimeSpan.FromSeconds(10));
+
+        try
+        {
+            var execution = handler.ExecuteAsync(ActionContexts.For("launch.unc"), cts.Token).AsTask();
+            Assert.True(probeStarted.Wait(TimeSpan.FromSeconds(2)));
+            cts.Cancel();
+
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => execution);
+            Assert.Empty(launcher.Launches);
+        }
+        finally
+        {
+            unblockProbe.Set();
         }
     }
 

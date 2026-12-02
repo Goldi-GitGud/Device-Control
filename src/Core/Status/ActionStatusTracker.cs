@@ -6,17 +6,12 @@ using DeviceControl.Core.Models;
 
 namespace DeviceControl.Core.Status;
 
-/// <summary>
-/// Thread-safe <see cref="IActionObserver"/> that tracks verified device-family states strictly
-/// from post-action readback, never from requested intent.
-/// </summary>
 public sealed class ActionStatusTracker : IActionObserver
 {
     private readonly object _gate = new();
     private readonly Dictionary<ConfigDeviceKind, DeviceFamilyStatus> _families;
     private ActionStatusSnapshot _snapshot;
 
-    /// <summary>Initializes a tracker with all five v1 device families set to <see cref="VerifiedActionState.Unknown"/>.</summary>
     public ActionStatusTracker()
     {
         _families = new Dictionary<ConfigDeviceKind, DeviceFamilyStatus>(ActionStatusSnapshot.V1Families.Count);
@@ -28,13 +23,8 @@ public sealed class ActionStatusTracker : IActionObserver
         _snapshot = ActionStatusSnapshot.Empty;
     }
 
-    /// <summary>
-    /// Raised after a non-suppressed action completion updates the snapshot.
-    /// Invoked outside the internal lock so subscribers may safely read the tracker.
-    /// </summary>
     public event Action<ActionStatusSnapshot>? Changed;
 
-    /// <summary>Returns the current immutable status snapshot.</summary>
     public ActionStatusSnapshot GetSnapshot()
     {
         lock (_gate)
@@ -43,7 +33,6 @@ public sealed class ActionStatusTracker : IActionObserver
         }
     }
 
-    /// <summary>Returns the current verified status for <paramref name="family"/>.</summary>
     public DeviceFamilyStatus GetFamily(ConfigDeviceKind family)
     {
         lock (_gate)
@@ -57,7 +46,6 @@ public sealed class ActionStatusTracker : IActionObserver
         }
     }
 
-    /// <inheritdoc />
     public void OnCompleted(ActionCompleted completed)
     {
         ArgumentNullException.ThrowIfNull(completed);
@@ -114,11 +102,6 @@ public sealed class ActionStatusTracker : IActionObserver
         Changed?.Invoke(updatedSnapshot);
     }
 
-    /// <summary>
-    /// Synchronizes family states after a recovery restore pass. Only a fully completed restore
-    /// transitions <see cref="VerifiedActionState.Off"/> families back to <see cref="VerifiedActionState.On"/>
-    /// and clears <see cref="ActionStatus.Failed"/>/<see cref="ActionStatus.Partial"/> statuses.
-    /// </summary>
     public void RecordRestoreCompleted(
         bool completedFully,
         string? message = null,
@@ -183,10 +166,6 @@ public sealed class ActionStatusTracker : IActionObserver
         }
     }
 
-    /// <summary>
-    /// Derives <see cref="VerifiedActionState"/> strictly from outcome status and readback text.
-    /// Failed, partial, or contract-violating results never produce <see cref="VerifiedActionState.Off"/>.
-    /// </summary>
     internal static VerifiedActionState DeriveState(ActionResult result)
     {
         var parsed = ParseVerifiedLabel(result.VerifiedState);

@@ -4,11 +4,6 @@ using DeviceControl.Core.Hotkeys;
 
 namespace DeviceControl.Integration.Windows.Tray;
 
-/// <summary>
-/// In-memory hotkey provider: records bindings and lifecycle calls and lets a test raise a
-/// press without touching raw input or a message loop. It also plays the conflict checker so
-/// reload can be exercised through the same instance the product uses.
-/// </summary>
 internal sealed class FakeHotkeyProvider : IHotkeyProvider, IHotkeyConflictChecker
 {
     public event EventHandler<HotkeyPressedEventArgs>? Pressed;
@@ -23,10 +18,8 @@ internal sealed class FakeHotkeyProvider : IHotkeyProvider, IHotkeyConflictCheck
 
     public bool ThrowOnStart { get; set; }
 
-    /// <summary>Conflicts reported by <see cref="Check"/>.</summary>
     public IReadOnlyList<HotkeyConflict> Conflicts { get; set; } = Array.Empty<HotkeyConflict>();
 
-    /// <summary>Combos handed to the last conflict check.</summary>
     public IReadOnlyList<HotkeyCombo> CheckedCombos { get; private set; } = Array.Empty<HotkeyCombo>();
 
     private int checkCount;
@@ -63,13 +56,11 @@ internal sealed class FakeHotkeyProvider : IHotkeyProvider, IHotkeyConflictCheck
         Pressed?.Invoke(this, new HotkeyPressedEventArgs(combo, actionId));
 }
 
-/// <summary>Notification sink that records everything instead of showing a balloon.</summary>
 internal sealed class RecordingNotificationSink : INotificationSink
 {
     private readonly object gate = new();
     private readonly List<(string Title, string Message)> messages = new();
 
-    /// <summary>A snapshot of the recorded messages; safe to read from the test thread.</summary>
     public IReadOnlyList<(string Title, string Message)> Messages
     {
         get
@@ -94,7 +85,6 @@ internal sealed class RecordingNotificationSink : INotificationSink
         Messages.Select(message => message.Title + ": " + message.Message));
 }
 
-/// <summary>Thread-safe diagnostics capture for assertions on TrayDiagnostics-style lines.</summary>
 internal sealed class RecordingDiagnostics
 {
     private readonly object gate = new();
@@ -122,7 +112,6 @@ internal sealed class RecordingDiagnostics
     }
 }
 
-/// <summary>Action handler that records its context and returns a fixed result.</summary>
 internal sealed class RecordingActionHandler : IActionHandler
 {
     private readonly ActionHandlerResult result;

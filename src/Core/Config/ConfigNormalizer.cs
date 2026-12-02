@@ -2,11 +2,6 @@ using DeviceControl.Core.Models;
 
 namespace DeviceControl.Core.Config;
 
-/// <summary>
-/// Applies the schema defaults that cannot be expressed by a property initializer
-/// alone (device actions always carry an explicit <c>auto</c> selector) and trims
-/// the one field where surrounding whitespace is harmless (the hotkey string).
-/// </summary>
 internal static class ConfigNormalizer
 {
     public static ConfigDocument Normalize(ConfigDocument config)

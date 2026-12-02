@@ -2,32 +2,30 @@ using DeviceControl.Core.Models;
 
 namespace DeviceControl.Core.Config;
 
-/// <summary>
-/// The frozen catalog of built-in semantic action ids and helpers for splitting
-/// them into a device family plus verb.
-/// <para>
-/// Ids are semantic and OS-neutral. They are never derived from Windows device
-/// instance ids, registry keys, or enum values.
-/// </para>
-/// </summary>
 public static class ConfigActionCatalog
 {
-    /// <summary>Device picker value meaning "let the platform pick the default device".</summary>
     public const string AutoDevice = "auto";
 
-    /// <summary>Id of the panic-all action.</summary>
     public const string PanicAll = "panic.all";
 
-    /// <summary>Id of the panic-restore (unpanic) action.</summary>
     public const string PanicRestore = "panic.restore";
 
-    /// <summary>Maximum length of a device name selector.</summary>
+    public const string ScreenOff = "screen.off";
+
+    public const string ScreenOn = "screen.on";
+
+    public const string ScreenToggle = "screen.toggle";
+
+    public const string ObsPrivacyOff = "obs.privacy.off";
+
+    public const string ObsPrivacyOn = "obs.privacy.on";
+
+    public const string ObsPrivacyToggle = "obs.privacy.toggle";
+
     public const int MaxDeviceNameLength = 128;
 
-    /// <summary>Maximum length of a user-defined action id.</summary>
     public const int MaxActionIdLength = 64;
 
-    /// <summary>Every built-in device action id, in canonical order.</summary>
     public static IReadOnlyList<string> DeviceActionIds { get; } = Array.AsReadOnly(
         new[]
         {
@@ -48,7 +46,22 @@ public static class ConfigActionCatalog
             "ethernet.toggle",
         });
 
-    /// <summary>Every built-in id, including <see cref="PanicAll"/> and <see cref="PanicRestore"/>.</summary>
+    public static IReadOnlyList<string> ScreenActionIds { get; } = Array.AsReadOnly(
+        new[]
+        {
+            ScreenOff,
+            ScreenOn,
+            ScreenToggle,
+        });
+
+    public static IReadOnlyList<string> ObsActionIds { get; } = Array.AsReadOnly(
+        new[]
+        {
+            ObsPrivacyOff,
+            ObsPrivacyOn,
+            ObsPrivacyToggle,
+        });
+
     public static IReadOnlyList<string> BuiltInActionIds { get; } = Array.AsReadOnly(
         new[]
         {
@@ -67,28 +80,33 @@ public static class ConfigActionCatalog
             "ethernet.off",
             "ethernet.on",
             "ethernet.toggle",
+            ScreenOff,
+            ScreenOn,
+            ScreenToggle,
+            ObsPrivacyOff,
+            ObsPrivacyOn,
+            ObsPrivacyToggle,
             PanicAll,
             PanicRestore,
         });
 
     private static readonly HashSet<string> DeviceActionIdSet = new(DeviceActionIds, StringComparer.Ordinal);
+    private static readonly HashSet<string> ScreenActionIdSet = new(ScreenActionIds, StringComparer.Ordinal);
+    private static readonly HashSet<string> ObsActionIdSet = new(ObsActionIds, StringComparer.Ordinal);
     private static readonly HashSet<string> BuiltInActionIdSet = new(BuiltInActionIds, StringComparer.Ordinal);
 
-    /// <summary>True when <paramref name="id"/> is one of the built-in ids.</summary>
     public static bool IsBuiltIn(string? id) => id is not null && BuiltInActionIdSet.Contains(id);
 
-    /// <summary>True when <paramref name="id"/> is a built-in device action id.</summary>
     public static bool IsDeviceAction(string? id) => id is not null && DeviceActionIdSet.Contains(id);
 
-    /// <summary>True when <paramref name="id"/> is a built-in panic action id.</summary>
+    public static bool IsScreenAction(string? id) => id is not null && ScreenActionIdSet.Contains(id);
+
+    public static bool IsObsAction(string? id) => id is not null && ObsActionIdSet.Contains(id);
+
     public static bool IsPanicAction(string? id) =>
         string.Equals(id, PanicAll, StringComparison.Ordinal)
         || string.Equals(id, PanicRestore, StringComparison.Ordinal);
 
-    /// <summary>
-    /// Splits a device action id into its device family and verb.
-    /// Returns false for <c>panic.all</c>, user ids, and malformed ids.
-    /// </summary>
     public static bool TryParseDeviceAction(string? id, out ConfigDeviceKind device, out ConfigActionVerb verb)
     {
         device = default;
@@ -115,15 +133,12 @@ public static class ConfigActionCatalog
         return DeviceActionIdSet.Contains(id);
     }
 
-    /// <summary>Builds a canonical device action id, for example <c>mic.off</c>.</summary>
     public static string DeviceActionId(ConfigDeviceKind device, ConfigActionVerb verb) =>
         DeviceName(device) + "." + VerbName(verb);
 
-    /// <summary>The <c>.off</c> action id for a panic category, for example <c>camera.off</c>.</summary>
     public static string OffActionId(ConfigPanicCategory category) =>
         DeviceActionId(ToDeviceKind(category), ConfigActionVerb.Off);
 
-    /// <summary>Maps a panic category to its device family.</summary>
     public static ConfigDeviceKind ToDeviceKind(ConfigPanicCategory category) =>
         category switch
         {

@@ -3,10 +3,6 @@ using System.Text;
 
 namespace DeviceControl.App.Windows.Ui.Devices;
 
-/// <summary>
-/// Read-only Win32 SetupAPI and CfgMgr32 bindings used by
-/// <see cref="WindowsHardwareInventoryProbe"/>.
-/// </summary>
 internal static class HardwareNativeMethods
 {
     internal static readonly Guid GuidDevClassCamera = new("ca3e7ab9-b4c3-4ae6-8251-579ef933890f");

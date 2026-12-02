@@ -3,11 +3,6 @@ using Xunit;
 
 namespace DeviceControl.Core.Tests.Audio;
 
-/// <summary>
-/// The set-and-verify contract shared by the app's mic action, its off-state guard, and the
-/// service's restorer: a lagging readback is waited for, a request that never becomes visible is
-/// reported as unverified, and no failure is ever dressed up as success.
-/// </summary>
 public sealed class CaptureEndpointMuteTests
 {
     [Fact]
@@ -182,11 +177,6 @@ public sealed class CaptureEndpointMuteTests
             reissueAfter: reissueAfter ?? CaptureEndpointMute.DefaultReissueAfter,
             wait: waits is null ? _ => { } : waits.Add);
 
-    /// <summary>
-    /// One endpoint whose lag and failures the test controls. A write records the target and keeps
-    /// reporting the old value for <see cref="StaleReadsAfterSet"/> reads, which is exactly what the
-    /// Bluetooth hands-free endpoint did on the reference host.
-    /// </summary>
     private sealed class ScriptedEndpoint : ICaptureEndpoint
     {
         private bool muted;

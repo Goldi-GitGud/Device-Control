@@ -4,25 +4,11 @@ using DeviceControl.Core.Models;
 
 namespace DeviceControl.Core.Config;
 
-/// <summary>
-/// Saves configuration atomically and keeps one backup of the previous file.
-/// <para>
-/// The new document is validated before anything touches disk. It is then written to
-/// a temporary file in the destination directory and flushed to disk; only after that
-/// is the destination replaced. When a previous file exists, <c>File.Replace</c> moves
-/// it to <c>&lt;name&gt;.bak</c> as part of the replacement.
-/// </para>
-/// </summary>
 public static class ConfigWriter
 {
     private const string BackupExtension = ".bak";
     private const string DocumentPath = "$";
 
-    /// <summary>
-    /// Writes <paramref name="config"/> to <paramref name="path"/>.
-    /// Missing parent directories are created. Invalid documents are rejected without
-    /// touching an existing file or its backup.
-    /// </summary>
     public static ConfigSaveResult Save(string path, ConfigDocument config)
     {
         if (string.IsNullOrWhiteSpace(path))
@@ -128,12 +114,6 @@ public static class ConfigWriter
         }
     }
 
-    /// <summary>
-    /// Replaces <paramref name="fullPath"/> and moves the previous version to
-    /// <paramref name="backupPath"/>. A read-only backup — for example one the user marked
-    /// read-only after copying it — would otherwise block every future save, so the
-    /// attribute is cleared and the replace is retried once.
-    /// </summary>
     private static void ReplaceWithBackup(string temporaryPath, string fullPath, string backupPath)
     {
         ClearReadOnly(backupPath);

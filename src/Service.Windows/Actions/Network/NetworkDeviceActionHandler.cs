@@ -6,30 +6,8 @@ using DeviceControl.Service.Windows.State;
 
 namespace DeviceControl.Service.Windows.Actions.Network;
 
-/// <summary>
-/// Privileged L2 handler for physical WiFi (<c>wifi.*</c>) and Ethernet (<c>ethernet.*</c>)
-/// adapters.
-/// </summary>
-/// <remarks>
-/// <para>
-/// <b>Never cuts both families at once.</b> Each invocation handles exactly one family (WiFi or
-/// Ethernet) and uses an independent per-family <see cref="SemaphoreSlim"/> gate so
-/// <c>wifi.off</c> and <c>ethernet.off</c> can execute concurrently without racing.
-/// </para>
-/// <para>
-/// <b>Record before change.</b> Prior state is written to <c>state.json</c> before disabling any
-/// adapter; if recording fails, the hardware cut is refused.
-/// </para>
-/// <para>
-/// <b>Sole-active-connection warn-and-proceed.</b> If disabling the target family cuts the
-/// machine's only active network connection, the handler logs at Warning
-/// (<c>network.sole_connection_cut</c>), surfaces a clear warning in both <c>Message</c> and
-/// <c>Detail</c>, and still performs the recorded cut so <c>panic.all</c> is never blocked.
-/// </para>
-/// </remarks>
 public sealed class NetworkDeviceActionHandler
 {
-    /// <summary>The stable mechanism label reported to the service log and the tray.</summary>
     public const string MechanismName = "device-disable";
 
     private const string SoleConnectionCutWarning =
@@ -44,7 +22,6 @@ public sealed class NetworkDeviceActionHandler
     private readonly SemaphoreSlim _wifiGate = new(1, 1);
     private readonly SemaphoreSlim _ethernetGate = new(1, 1);
 
-    /// <summary>Creates the handler over the adapter controller and state recorder.</summary>
     public NetworkDeviceActionHandler(
         INetworkAdapterController controller,
         IDeviceChangeRecorder recorder,
@@ -55,12 +32,10 @@ public sealed class NetworkDeviceActionHandler
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
     }
 
-    /// <summary>True when <paramref name="actionId"/> belongs to <c>wifi.*</c> or <c>ethernet.*</c>.</summary>
     public static bool Handles(string? actionId) =>
         ConfigActionCatalog.TryParseDeviceAction(actionId, out var device, out _)
         && device is ConfigDeviceKind.Wifi or ConfigDeviceKind.Ethernet;
 
-    /// <summary>Applies one WiFi or Ethernet action and returns what was read back.</summary>
     public async ValueTask<ActionHandlerResult> ExecuteAsync(
         ActionCommand command,
         CancellationToken cancellationToken)

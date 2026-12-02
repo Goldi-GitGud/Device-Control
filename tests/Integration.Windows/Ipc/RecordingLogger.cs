@@ -2,9 +2,6 @@ using DeviceControl.Core.Logging;
 
 namespace DeviceControl.Integration.Windows.Ipc;
 
-/// <summary>
-/// Captures structured entries so a test can assert that a refusal was logged.
-/// </summary>
 internal sealed class RecordingLogger : ILogger
 {
     private readonly List<LogEntry> _entries = [];

@@ -4,10 +4,6 @@ using Xunit;
 
 namespace DeviceControl.Integration.Windows.State;
 
-/// <summary>
-/// Exercises the state file on a real disk: atomicity, corruption, quarantine and the refusal
-/// to overwrite a file this build cannot read.
-/// </summary>
 public sealed class StateStoreTests
 {
     private const string Timestamp = "2026-10-31T09:12:44.1234567+00:00";

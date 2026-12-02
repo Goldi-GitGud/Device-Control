@@ -6,10 +6,6 @@ using RecordingLogger = DeviceControl.Integration.Windows.Ipc.RecordingLogger;
 
 namespace DeviceControl.Integration.Windows.Camera;
 
-/// <summary>
-/// The service's action registry: which families it owns, what it logs, and how it refuses an
-/// id that reached it through a composition error.
-/// </summary>
 public sealed class DeviceActionExecutorTests
 {
     private const string CameraA = @"USB\VID_0001&PID_0001\A";

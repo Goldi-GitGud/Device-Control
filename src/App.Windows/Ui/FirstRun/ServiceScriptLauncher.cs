@@ -5,89 +5,51 @@ using System.Security.Principal;
 
 namespace DeviceControl.App.Windows.Ui.FirstRun;
 
-/// <summary>
-/// Supported elevated service maintenance operations invoked from the settings UI.
-/// </summary>
 public enum ServiceManagementOperation
 {
-    /// <summary>Repairs directory ACLs and service registration for the installed service.</summary>
     Repair = 0,
 
-    /// <summary>Stops and removes the service registration without forcing state deletion.</summary>
     Uninstall = 1,
 }
 
-/// <summary>
-/// Outcome of attempting to start an elevated PowerShell maintenance script.
-/// </summary>
 public enum ElevatedLaunchResult
 {
-    /// <summary>The elevated process was started after user UAC consent.</summary>
     Started = 0,
 
-    /// <summary>The user dismissed or cancelled the UAC elevation prompt.</summary>
     CancelledByUser = 1,
 
-    /// <summary>The script or launch parameters failed security validation before execution.</summary>
     Rejected = 2,
 
-    /// <summary>Starting the elevated process failed with an unexpected error.</summary>
     Failed = 3,
 }
 
-/// <summary>
-/// Validated process start specification for running an admin-owned maintenance script.
-/// </summary>
 public sealed record ElevatedScriptLaunchSpec
 {
-    /// <summary>Service management operation represented by this launch spec.</summary>
     public ServiceManagementOperation Operation { get; init; }
 
-    /// <summary>Full path to the Windows PowerShell executable.</summary>
     public string ExecutablePath { get; init; } = string.Empty;
 
-    /// <summary>Validated full path to the staged script.</summary>
     public string ScriptPath { get; init; } = string.Empty;
 
-    /// <summary>Command-line arguments passed to Windows PowerShell.</summary>
     public string Arguments { get; init; } = string.Empty;
 
-    /// <summary>Must be true to allow shell UAC elevation via <see cref="Verb"/>.</summary>
     public bool UseShellExecute { get; init; } = true;
 
-    /// <summary>Shell verb used for UAC elevation (<c>runas</c>).</summary>
     public string Verb { get; init; } = "runas";
 
-    /// <summary>Working directory for the elevated process.</summary>
     public string WorkingDirectory { get; init; } = string.Empty;
 }
 
-/// <summary>
-/// Verifies that a script and its containing directory are admin-owned and non-writable by standard users.
-/// </summary>
 public interface IPathSecurityChecker
 {
-    /// <summary>
-    /// Returns true when <paramref name="scriptPath"/> inside <paramref name="trustedScriptsDirectory"/>
-    /// exists, is not a reparse point, and denies write/control permissions to non-admin principals.
-    /// </summary>
     bool VerifyAdminOwned(string scriptPath, string trustedScriptsDirectory, out string reason);
 }
 
-/// <summary>
-/// Launches an already-validated elevated script specification via UAC.
-/// </summary>
 public interface IElevatedProcessLauncher
 {
-    /// <summary>
-    /// Starts the elevated process described by <paramref name="spec"/>.
-    /// </summary>
     ElevatedLaunchResult Launch(ElevatedScriptLaunchSpec spec, out string? errorMessage);
 }
 
-/// <summary>
-/// Windows filesystem attribute and ACL verifier ensuring scripts cannot be modified by standard users.
-/// </summary>
 public sealed class WindowsPathSecurityChecker : IPathSecurityChecker
 {
     private const int GenericWriteMask = 0x40000000;
@@ -119,7 +81,6 @@ public sealed class WindowsPathSecurityChecker : IPathSecurityChecker
         "S-1-5-4",      // NT AUTHORITY\INTERACTIVE
     };
 
-    /// <inheritdoc />
     public bool VerifyAdminOwned(string scriptPath, string trustedScriptsDirectory, out string reason)
     {
         if (string.IsNullOrWhiteSpace(trustedScriptsDirectory))
@@ -422,23 +383,15 @@ public sealed class WindowsPathSecurityChecker : IPathSecurityChecker
     }
 }
 
-/// <summary>
-/// Validates staged service script paths and builds allowlisted UAC launch specifications.
-/// </summary>
 public sealed class ServiceScriptValidator
 {
-    /// <summary>Filename of the allowlisted service repair/install script.</summary>
     public const string InstallScriptFileName = "install-service.ps1";
 
-    /// <summary>Filename of the allowlisted service uninstall script.</summary>
     public const string UninstallScriptFileName = "uninstall-service.ps1";
 
     private readonly IPathSecurityChecker securityChecker;
     private readonly string trustedScriptsDirectory;
 
-    /// <summary>
-    /// Initializes a validator using <paramref name="securityChecker"/> and <paramref name="trustedScriptsDirectory"/>.
-    /// </summary>
     public ServiceScriptValidator(
         IPathSecurityChecker? securityChecker = null,
         string? trustedScriptsDirectory = null)
@@ -449,18 +402,12 @@ public sealed class ServiceScriptValidator
             : trustedScriptsDirectory;
     }
 
-    /// <summary>
-    /// Default admin-owned scripts directory under Program Files (<c>%ProgramFiles%\DeviceControl\install</c>).
-    /// </summary>
     public static string DefaultTrustedScriptsDirectory =>
         Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
             "DeviceControl",
             "install");
 
-    /// <summary>
-    /// Full path to the 64-bit Windows PowerShell executable under System32.
-    /// </summary>
     public static string PowerShellExecutablePath =>
         Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.Windows),
@@ -469,13 +416,8 @@ public sealed class ServiceScriptValidator
             "v1.0",
             "powershell.exe");
 
-    /// <summary>Configured trusted directory expected to hold staged scripts.</summary>
     public string TrustedScriptsDirectory => trustedScriptsDirectory;
 
-    /// <summary>
-    /// Builds and validates a launch specification for <paramref name="operation"/> inside
-    /// <see cref="TrustedScriptsDirectory"/>.
-    /// </summary>
     public bool TryBuildSpec(
         ServiceManagementOperation operation,
         out ElevatedScriptLaunchSpec? spec,
@@ -498,10 +440,6 @@ public sealed class ServiceScriptValidator
         return TryValidateAndBuildSpec(operation, candidatePath, out spec, out reason);
     }
 
-    /// <summary>
-    /// Validates <paramref name="scriptPath"/> against allowlist, traversal, user-writable root,
-    /// and admin-owned ACL rules before building an <see cref="ElevatedScriptLaunchSpec"/>.
-    /// </summary>
     public bool TryValidateAndBuildSpec(
         ServiceManagementOperation operation,
         string scriptPath,
@@ -760,24 +698,17 @@ public sealed class ServiceScriptValidator
     }
 }
 
-/// <summary>
-/// Launches validated service scripts using Windows shell UAC elevation (<c>runas</c>).
-/// </summary>
 public sealed class WindowsElevatedProcessLauncher : IElevatedProcessLauncher
 {
     private const int ErrorCancelled = 1223;
 
     private readonly ServiceScriptValidator validator;
 
-    /// <summary>
-    /// Initializes the launcher using <paramref name="validator"/> to verify specs before execution.
-    /// </summary>
     public WindowsElevatedProcessLauncher(ServiceScriptValidator? validator = null)
     {
         this.validator = validator ?? new ServiceScriptValidator();
     }
 
-    /// <inheritdoc />
     public ElevatedLaunchResult Launch(ElevatedScriptLaunchSpec spec, out string? errorMessage)
     {
         ArgumentNullException.ThrowIfNull(spec);

@@ -2,12 +2,6 @@ using System.Runtime.InteropServices;
 
 namespace DeviceControl.Service.Windows.Hosting;
 
-/// <summary>
-/// Raw Win32 service-control bindings. No <c>System.ServiceProcess</c> types and no
-/// packages are used; the service lifecycle is driven directly by
-/// <c>StartServiceCtrlDispatcherW</c>, <c>RegisterServiceCtrlHandlerExW</c>, and
-/// <c>SetServiceStatus</c>.
-/// </summary>
 internal static class ServiceNativeMethods
 {
     internal const uint ServiceWin32OwnProcess = 0x00000010;
@@ -31,7 +25,6 @@ internal static class ServiceNativeMethods
     internal const uint ErrorCallNotImplemented = 120;
     internal const uint NoError = 0;
 
-    /// <summary>Service status structure passed to <c>SetServiceStatus</c>.</summary>
     [StructLayout(LayoutKind.Sequential)]
     internal struct ServiceStatus
     {
@@ -44,7 +37,6 @@ internal static class ServiceNativeMethods
         public uint WaitHint;
     }
 
-    /// <summary>One row of the table passed to <c>StartServiceCtrlDispatcherW</c>.</summary>
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
     internal struct ServiceTableEntry
     {
@@ -54,11 +46,9 @@ internal static class ServiceNativeMethods
         public IntPtr ServiceProc;
     }
 
-    /// <summary>Managed form of the service main function registered in the dispatch table.</summary>
     [UnmanagedFunctionPointer(CallingConvention.Winapi)]
     internal delegate void ServiceMainFunction(uint argumentCount, IntPtr arguments);
 
-    /// <summary>Managed form of the extended control handler.</summary>
     [UnmanagedFunctionPointer(CallingConvention.Winapi)]
     internal delegate uint ServiceControlHandlerEx(
         uint control,

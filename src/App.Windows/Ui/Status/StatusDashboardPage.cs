@@ -8,10 +8,6 @@ using DeviceControl.Core.Status;
 
 namespace DeviceControl.App.Windows.Ui.Status;
 
-/// <summary>
-/// Live device-status dashboard displaying verified post-action readback for every v1 device
-/// family and providing manual device, panic, and recovery-restore triggers.
-/// </summary>
 public sealed class StatusDashboardPage : SettingsPageBase
 {
     private readonly ISettingsHostServices services;
@@ -32,10 +28,6 @@ public sealed class StatusDashboardPage : SettingsPageBase
     private bool isBusy;
     private bool isDisposingPage;
 
-    /// <summary>
-    /// Initializes the status dashboard around <paramref name="services"/>, subscribes to live
-    /// <see cref="ActionStatusTracker.Changed"/> updates, and renders the current snapshot.
-    /// </summary>
     public StatusDashboardPage(ISettingsHostServices services)
     {
         ArgumentNullException.ThrowIfNull(services);
@@ -113,8 +105,8 @@ public sealed class StatusDashboardPage : SettingsPageBase
         panicAllButton = new Button
         {
             Name = "panicAllButton",
-            Text = "Panic All",
-            AccessibleName = "Panic All",
+            Text = "Lockdown All",
+            AccessibleName = "Lockdown All",
             AutoSize = true,
             MinimumSize = new Size(96, 28),
             TabIndex = tabIndex++,
@@ -127,8 +119,8 @@ public sealed class StatusDashboardPage : SettingsPageBase
         restoreAllButton = new Button
         {
             Name = "restoreAllButton",
-            Text = "Unpanic / Restore All",
-            AccessibleName = "Unpanic / Restore All",
+            Text = "End Lockdown / Restore All",
+            AccessibleName = "End Lockdown / Restore All",
             AutoSize = true,
             MinimumSize = new Size(148, 28),
             TabIndex = tabIndex++,
@@ -140,7 +132,7 @@ public sealed class StatusDashboardPage : SettingsPageBase
         lastPanicLabel = new Label
         {
             Name = "lastPanicLabel",
-            AccessibleName = "Last panic summary",
+            AccessibleName = "Last lockdown summary",
             AutoSize = true,
             ForeColor = SystemColors.GrayText,
             Margin = new Padding(0, 6, 0, 4),
@@ -218,36 +210,26 @@ public sealed class StatusDashboardPage : SettingsPageBase
         RenderSnapshot(this.services.StatusTracker.GetSnapshot());
     }
 
-    /// <inheritdoc />
     public override string PageId => "status";
 
-    /// <inheritdoc />
     public override string Title => "Status";
 
-    /// <inheritdoc />
     public override int SortOrder => 10;
 
-    /// <summary>Current message displayed in the dashboard status strip.</summary>
     public string StatusMessage => statusStripLabel.Text ?? string.Empty;
 
-    /// <inheritdoc />
     public override void LoadFromConfig(ConfigDocument document)
     {
         ArgumentNullException.ThrowIfNull(document);
         ExecuteLoad(() => RenderSnapshot(services.StatusTracker.GetSnapshot()));
     }
 
-    /// <inheritdoc />
     public override ConfigDocument ApplyToConfig(ConfigDocument document)
     {
         ArgumentNullException.ThrowIfNull(document);
         return document;
     }
 
-    /// <summary>
-    /// Executes a semantic device or panic action through <see cref="ISettingsHostServices.RunActionAsync"/>,
-    /// managing busy state, cancellation, and error surfacing without inferring local device state.
-    /// </summary>
     public async Task ExecuteActionAsync(string actionId)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(actionId);
@@ -292,10 +274,6 @@ public sealed class StatusDashboardPage : SettingsPageBase
         }
     }
 
-    /// <summary>
-    /// Triggers a host recovery restore pass via <see cref="ISettingsHostServices.RestoreAllAsync"/>
-    /// and displays <see cref="Recovery.RecoveryRestoreOutcome.Describe"/> in the status strip.
-    /// </summary>
     public async Task ExecuteRestoreAllAsync()
     {
         if (isBusy || IsPageUnavailable())
@@ -338,7 +316,6 @@ public sealed class StatusDashboardPage : SettingsPageBase
         }
     }
 
-    /// <inheritdoc />
     protected override void OnHandleCreated(EventArgs e)
     {
         base.OnHandleCreated(e);
@@ -349,7 +326,6 @@ public sealed class StatusDashboardPage : SettingsPageBase
         }
     }
 
-    /// <inheritdoc />
     protected override void Dispose(bool disposing)
     {
         if (disposing)
@@ -634,7 +610,7 @@ public sealed class StatusDashboardPage : SettingsPageBase
 
             if (snapshot.LastPanic is { } lastPanic)
             {
-                lastPanicLabel.Text = $"Last panic: {FormatActionResultSummary(lastPanic.ActionId, lastPanic.Result)}";
+                lastPanicLabel.Text = $"Last lockdown: {FormatActionResultSummary(lastPanic.ActionId, lastPanic.Result)}";
                 lastPanicLabel.Visible = true;
             }
             else

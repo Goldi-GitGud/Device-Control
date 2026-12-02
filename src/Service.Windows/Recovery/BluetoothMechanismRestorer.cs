@@ -3,49 +3,21 @@ using DeviceControl.Service.Windows.State;
 
 namespace DeviceControl.Service.Windows.Recovery;
 
-/// <summary>
-/// Puts the Bluetooth radio back: the service-side half of decision 10.
-/// </summary>
-/// <remarks>
-/// <para>
-/// The app performs the cut (decision 7); this restorer performs the undo. The M3-2 gate proved
-/// that the same WinRT radio API works from LocalSystem in session 0, so the two sides cannot
-/// disagree about which mechanism they changed.
-/// </para>
-/// <para>
-/// <b>Every radio, then readback.</b> The record is aggregate: <c>on</c> means at least one radio
-/// was on before the cut, so every radio is put back on. An accepted write is not success; the
-/// radio must read back as the requested state. A radio that still disagrees leaves the entry
-/// recorded and the pass reports <see cref="RestoreAttemptKind.Failed"/>.
-/// </para>
-/// <para>
-/// <b>No radio is not a failure.</b> If no Bluetooth radio is present, the target the record
-/// guarded is gone, so the entry is dropped instead of being retried forever. A radio held off by
-/// a hardware or policy switch is different: the record is kept, because this build could not
-/// put it back.
-/// </para>
-/// </remarks>
 public sealed class BluetoothMechanismRestorer : IMechanismRestorer
 {
-    /// <summary>Reason reported when the recorded prior state is not a radio value this build knows.</summary>
     public const string UnknownPriorState = "unknown-bluetooth-prior-state";
 
-    /// <summary>Reason reported when the platform reports no Bluetooth radio.</summary>
     public const string NoRadio = "no-bluetooth-radio";
 
     private readonly IBluetoothRadioController _controller;
 
-    /// <summary>Creates the restorer.</summary>
-    /// <param name="controller">Radio operations; defaults to the real WinRT implementation.</param>
     public BluetoothMechanismRestorer(IBluetoothRadioController? controller = null)
     {
         _controller = controller ?? new WindowsBluetoothRadioController();
     }
 
-    /// <inheritdoc />
     public string Mechanism => StateVocabulary.Bluetooth;
 
-    /// <inheritdoc />
     public async ValueTask<RestoreAttempt> RestoreAsync(
         StateMechanismEntry entry,
         CancellationToken cancellationToken)

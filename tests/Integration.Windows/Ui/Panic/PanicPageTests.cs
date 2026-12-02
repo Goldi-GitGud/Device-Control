@@ -22,7 +22,7 @@ public sealed class PanicPageTests
             using var page = new PanicPage(services);
 
             Assert.Equal("panic", page.PageId);
-            Assert.Equal("Panic", page.Title);
+            Assert.Equal("Lockdown", page.Title);
             Assert.Equal(30, page.SortOrder);
             Assert.Equal(AutoScaleMode.Dpi, page.AutoScaleMode);
             Assert.Equal(DockStyle.Fill, page.Dock);
@@ -66,7 +66,7 @@ public sealed class PanicPageTests
             Assert.Equal(ConfigPanic.DefaultIncludes, page.SelectedCategories);
 
             var warningBanner = FindBanner(page, "Connectivity warning banner");
-            var emptyNote = FindBanner(page, "Empty panic selection note");
+            var emptyNote = FindBanner(page, "Empty lockdown selection note");
             Assert.True(warningBanner.Visible);
             Assert.False(emptyNote.Visible);
             Assert.Equal(SystemColors.Info, warningBanner.BackColor);
@@ -102,7 +102,7 @@ public sealed class PanicPageTests
 
             var warningBanner = FindBanner(page, "Connectivity warning banner");
             var warningMessage = FindLabel(page, "Connectivity warning message");
-            var emptyNote = FindBanner(page, "Empty panic selection note");
+            var emptyNote = FindBanner(page, "Empty lockdown selection note");
             var wifiCheckBox = FindCheckBox(page, ConfigPanicCategory.Wifi);
             var ethernetCheckBox = FindCheckBox(page, ConfigPanicCategory.Ethernet);
 
@@ -154,8 +154,8 @@ public sealed class PanicPageTests
             page.LoadFromConfig(baseDocument);
 
             var warningBanner = FindBanner(page, "Connectivity warning banner");
-            var emptyNote = FindBanner(page, "Empty panic selection note");
-            var emptyNoteLabel = FindLabel(page, "Empty panic selection message");
+            var emptyNote = FindBanner(page, "Empty lockdown selection note");
+            var emptyNoteLabel = FindLabel(page, "Empty lockdown selection message");
 
             foreach (var category in Enum.GetValues<ConfigPanicCategory>())
             {
@@ -204,7 +204,7 @@ public sealed class PanicPageTests
             using var page = new PanicPage(services);
             var resetButton = FindButton(page, "Reset to Defaults");
             var warningBanner = FindBanner(page, "Connectivity warning banner");
-            var emptyNote = FindBanner(page, "Empty panic selection note");
+            var emptyNote = FindBanner(page, "Empty lockdown selection note");
 
             // Case 1: Baseline is non-default subset; editing then resetting sets dirty cleanly once.
             page.LoadFromConfig(new ConfigDocument

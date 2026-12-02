@@ -5,15 +5,6 @@ using Xunit;
 
 namespace DeviceControl.Integration.Windows.Ipc;
 
-/// <summary>
-/// Exercises the identity half of the D8 check against live processes.
-/// </summary>
-/// <remarks>
-/// These assertions assume the test host runs in an interactive session as a normal user.
-/// That is also a premise of <see cref="IpcServerWorkerTests"/>: the server refuses a
-/// non-interactive caller, so a non-interactive test host would fail there first and more
-/// loudly.
-/// </remarks>
 public sealed class PipeCallerResolverTests
 {
     [Fact]

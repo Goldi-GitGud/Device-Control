@@ -7,10 +7,6 @@ using Xunit;
 
 namespace DeviceControl.Integration.Windows.LaunchAudio;
 
-/// <summary>
-/// The M1-6 registration seam: discovery must find both providers and each must register its
-/// own action type under the configured action id.
-/// </summary>
 public sealed class ActionProviderRegistrationTests
 {
     [Fact]

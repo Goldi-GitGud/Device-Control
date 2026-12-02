@@ -2,19 +2,11 @@ using DeviceControl.Service.Windows.State;
 
 namespace DeviceControl.Service.Windows.Actions.Network;
 
-/// <summary>
-/// Enables physical WiFi or Ethernet adapters the service disabled, reads back the PnP node,
-/// and verifies link/route/DNS recovery.
-/// </summary>
 public sealed class NetworkDeviceRestorer : IDeviceRestorer
 {
     private readonly INetworkAdapterController _controller;
     private readonly NetworkAdapterFamily _family;
 
-    /// <summary>
-    /// Creates a restorer for <see cref="StateVocabulary.Wifi"/> or
-    /// <see cref="StateVocabulary.Ethernet"/>.
-    /// </summary>
     public NetworkDeviceRestorer(INetworkAdapterController controller, string deviceClass)
     {
         _controller = controller ?? throw new ArgumentNullException(nameof(controller));
@@ -39,18 +31,14 @@ public sealed class NetworkDeviceRestorer : IDeviceRestorer
         }
     }
 
-    /// <summary>Creates a restorer registered for <see cref="StateVocabulary.Wifi"/>.</summary>
     public static NetworkDeviceRestorer ForWifi(INetworkAdapterController controller) =>
         new(controller, StateVocabulary.Wifi);
 
-    /// <summary>Creates a restorer registered for <see cref="StateVocabulary.Ethernet"/>.</summary>
     public static NetworkDeviceRestorer ForEthernet(INetworkAdapterController controller) =>
         new(controller, StateVocabulary.Ethernet);
 
-    /// <inheritdoc />
     public string DeviceClass { get; }
 
-    /// <inheritdoc />
     public async ValueTask<RestoreAttempt> RestoreAsync(
         StateDeviceEntry entry,
         CancellationToken cancellationToken)

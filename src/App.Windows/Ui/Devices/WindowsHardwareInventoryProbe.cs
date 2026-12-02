@@ -11,12 +11,6 @@ using DeviceControl.Core.Status;
 
 namespace DeviceControl.App.Windows.Ui.Devices;
 
-/// <summary>
-/// Read-only, non-privileged Windows hardware inventory probe covering all five v1 families
-/// (<see cref="ConfigDeviceKind.Microphone"/>, <see cref="ConfigDeviceKind.Camera"/>,
-/// <see cref="ConfigDeviceKind.Bluetooth"/>, <see cref="ConfigDeviceKind.Wifi"/>, and
-/// <see cref="ConfigDeviceKind.Ethernet"/>) off the UI thread with zero IPC or device mutations.
-/// </summary>
 [SupportedOSPlatform("windows")]
 public sealed class WindowsHardwareInventoryProbe : IHardwareInventoryProbe
 {
@@ -30,7 +24,6 @@ public sealed class WindowsHardwareInventoryProbe : IHardwareInventoryProbe
     private readonly Func<CancellationToken, HardwareFamilyInventory> ethernetProbe;
     private readonly Func<DateTimeOffset> utcNow;
 
-    /// <summary>Creates the standard read-only Windows hardware probe.</summary>
     public WindowsHardwareInventoryProbe()
         : this(
             ProbeMicrophoneCore,
@@ -58,7 +51,6 @@ public sealed class WindowsHardwareInventoryProbe : IHardwareInventoryProbe
         this.utcNow = utcNow ?? (static () => DateTimeOffset.UtcNow);
     }
 
-    /// <inheritdoc />
     public async Task<HardwareInventorySnapshot> ProbeAsync(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();

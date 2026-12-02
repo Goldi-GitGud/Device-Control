@@ -1,11 +1,7 @@
 namespace DeviceControl.App.Windows.Ui.Logs;
 
-/// <summary>
-/// Applies <see cref="LogFilterCriteria"/> to loaded log entries.
-/// </summary>
 public static class LogFilter
 {
-    /// <summary>Returns all entries in <paramref name="entries"/> matching <paramref name="criteria"/>.</summary>
     public static IReadOnlyList<LoadedLogEntry> Apply(
         IEnumerable<LoadedLogEntry> entries,
         LogFilterCriteria? criteria)
@@ -24,7 +20,6 @@ public static class LogFilter
         return Array.AsReadOnly(list.ToArray());
     }
 
-    /// <summary>Returns true when <paramref name="item"/> satisfies all non-empty constraints in <paramref name="criteria"/>.</summary>
     public static bool Matches(LoadedLogEntry item, LogFilterCriteria? criteria)
     {
         ArgumentNullException.ThrowIfNull(item);

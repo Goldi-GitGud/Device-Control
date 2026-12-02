@@ -9,10 +9,6 @@ using Xunit;
 
 namespace DeviceControl.Integration.Windows.Ipc;
 
-/// <summary>
-/// Drives <see cref="IpcClient"/> against a real service worker, a real pipe that never
-/// answers, and a clock the test controls.
-/// </summary>
 public sealed class IpcClientTests
 {
     private static string UniquePipeName() => "DeviceControl.test." + Guid.NewGuid().ToString("N");

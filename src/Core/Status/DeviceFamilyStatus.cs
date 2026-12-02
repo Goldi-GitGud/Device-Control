@@ -3,9 +3,6 @@ using DeviceControl.Core.Models;
 
 namespace DeviceControl.Core.Status;
 
-/// <summary>
-/// Immutable verified-status record for one v1 device family.
-/// </summary>
 public sealed record DeviceFamilyStatus(
     ConfigDeviceKind Family,
     VerifiedActionState State = VerifiedActionState.Unknown,
@@ -18,6 +15,5 @@ public sealed record DeviceFamilyStatus(
     TimeSpan? LastDuration = null,
     DateTimeOffset? UpdatedAt = null)
 {
-    /// <summary>Creates an unverified initial status entry for <paramref name="family"/>.</summary>
     public static DeviceFamilyStatus Unknown(ConfigDeviceKind family) => new(family);
 }

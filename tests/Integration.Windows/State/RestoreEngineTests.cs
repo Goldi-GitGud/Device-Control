@@ -5,10 +5,6 @@ using Xunit;
 
 namespace DeviceControl.Integration.Windows.State;
 
-/// <summary>
-/// Drives the restore engine through partial, stale and impossible state: a missing file, a
-/// mechanism nobody supports yet, a device that has gone away and a restorer that throws.
-/// </summary>
 public sealed class RestoreEngineTests
 {
     private const string AppId = "9f1c2b7e-4a55-4c2e-9a1f-6d3f0c2b8e11";

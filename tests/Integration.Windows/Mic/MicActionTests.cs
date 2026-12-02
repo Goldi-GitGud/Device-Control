@@ -6,11 +6,6 @@ using Xunit;
 
 namespace DeviceControl.Integration.Windows.Mic;
 
-/// <summary>
-/// The mic cut at the handler boundary: every active capture endpoint is muted and read back,
-/// an already-open stream and a stream opened later are both silenced, the off-state guard
-/// mutes endpoints that appear later, and every failure is reported instead of being hidden.
-/// </summary>
 public sealed class MicActionTests
 {
     private readonly FakeCaptureEndpointSource source = new();
@@ -542,10 +537,6 @@ public sealed class MicActionTests
         }
     }
 
-    /// <summary>
-    /// The default test helper: no real waiting, one immediate readback. Tests that exercise the
-    /// wait build their own <see cref="CaptureEndpointMute"/> with short timings.
-    /// </summary>
     private static readonly CaptureEndpointMute NoWait = new(
         verifyTimeout: TimeSpan.Zero,
         pollInterval: TimeSpan.FromMilliseconds(1),

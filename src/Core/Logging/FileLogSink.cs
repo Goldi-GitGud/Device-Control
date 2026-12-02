@@ -2,32 +2,10 @@ using System.Text;
 
 namespace DeviceControl.Core.Logging;
 
-/// <summary>
-/// Appends JSON Lines to a per-process file with size-based rotation.
-/// </summary>
-/// <remarks>
-/// <para>
-/// The sink is thread-safe: one lock covers writing, rotation, and disposal, so concurrent
-/// entries never interleave inside a line. Every line is flushed before the call returns.
-/// </para>
-/// <para>
-/// Rotation renames the full file to <c>&lt;name&gt;.1</c>, shifts older archives up, and
-/// deletes the archive with the highest suffix. With
-/// <see cref="DefaultMaxRotatedFiles"/> five archives (<c>.1</c> through <c>.5</c>) are kept
-/// next to the current file.
-/// </para>
-/// <para>
-/// Logging must never break the application. An unwritable directory, a locked file, or a
-/// failed rename records <see cref="LastError"/> and increments <see cref="FailedWriteCount"/>
-/// instead of throwing. A later write retries opening the file.
-/// </para>
-/// </remarks>
 public sealed class FileLogSink : ILogSink
 {
-    /// <summary>Default rotation threshold: 5 MB.</summary>
     public const long DefaultMaxFileBytes = 5 * 1024 * 1024;
 
-    /// <summary>Default number of rotated files kept next to the current file.</summary>
     public const int DefaultMaxRotatedFiles = 5;
 
     private readonly string _directory;
@@ -42,14 +20,6 @@ public sealed class FileLogSink : ILogSink
     private int _failedWrites;
     private bool _disposed;
 
-    /// <summary>
-    /// Creates a sink for <paramref name="fileName"/> under <paramref name="directory"/>.
-    /// The directory is created on the first write; construction touches no disk.
-    /// </summary>
-    /// <param name="directory">Log directory, for example <c>%LOCALAPPDATA%\DeviceControl\logs</c>.</param>
-    /// <param name="fileName">File name, conventionally <c>app-&lt;pid&gt;.log</c>.</param>
-    /// <param name="maxFileBytes">Rotate when the current file would exceed this size.</param>
-    /// <param name="maxRotatedFiles">Number of <c>.1</c>...<c>.N</c> archives to keep. Zero truncates instead.</param>
     public FileLogSink(
         string directory,
         string fileName,
@@ -75,13 +45,10 @@ public sealed class FileLogSink : ILogSink
         _maxRotatedFiles = maxRotatedFiles;
     }
 
-    /// <summary>The directory this sink writes into.</summary>
     public string DirectoryPath => _directory;
 
-    /// <summary>Full path of the current (non-rotated) file.</summary>
     public string FilePath => Path.Combine(_directory, _fileName);
 
-    /// <summary>The last I/O failure, or null when the sink is healthy.</summary>
     public string? LastError
     {
         get
@@ -93,17 +60,14 @@ public sealed class FileLogSink : ILogSink
         }
     }
 
-    /// <summary>Number of writes that could not be persisted.</summary>
     public int FailedWriteCount => Volatile.Read(ref _failedWrites);
 
-    /// <inheritdoc />
     public void Write(LogEntry entry)
     {
         ArgumentNullException.ThrowIfNull(entry);
         WriteLine(LogJson.Serialize(entry));
     }
 
-    /// <inheritdoc />
     public void Flush()
     {
         lock (_gate)
@@ -112,7 +76,6 @@ public sealed class FileLogSink : ILogSink
         }
     }
 
-    /// <inheritdoc />
     public void Dispose()
     {
         lock (_gate)

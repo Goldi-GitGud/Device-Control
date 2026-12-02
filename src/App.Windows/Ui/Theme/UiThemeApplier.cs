@@ -4,10 +4,6 @@ using System.Runtime.InteropServices;
 
 namespace DeviceControl.App.Windows.Ui.Theme;
 
-/// <summary>
-/// Applies <see cref="UiTheme"/> palettes, typography, and Windows 10/11 dark title bars
-/// across WinForms control hierarchies while preserving baseline state and avoiding GDI leaks.
-/// </summary>
 public static class UiThemeApplier
 {
     private const int DwmwaUseImmersiveDarkMode = 20;
@@ -18,11 +14,6 @@ public static class UiThemeApplier
     private static readonly ConditionalWeakTable<Control, object> ColorUnmanagedControls = new();
     private static long applySequence;
 
-    /// <summary>
-    /// Applies <paramref name="theme"/> to <paramref name="root"/> and all descendant controls.
-    /// Captures original baseline properties on first application so switching back to
-    /// <see cref="UiThemePreset.System"/> restores native colors, styles, and fonts cleanly.
-    /// </summary>
     public static void Apply(Control root, UiTheme theme)
     {
         ArgumentNullException.ThrowIfNull(root);
@@ -55,10 +46,6 @@ public static class UiThemeApplier
             skipColor: ColorUnmanagedControls.TryGetValue(root, out _));
     }
 
-    /// <summary>
-    /// Captures baselines for newly created controls under <paramref name="subtreeRoot"/> and applies
-    /// the current theme of its active themed root, tracking any owned fonts on that root.
-    /// </summary>
     public static void RefreshDynamicSubtree(Control subtreeRoot)
     {
         ArgumentNullException.ThrowIfNull(subtreeRoot);
@@ -83,10 +70,6 @@ public static class UiThemeApplier
             skipColor: IsColorUnmanaged(subtreeRoot, root));
     }
 
-    /// <summary>
-    /// Updates a control's baseline system background and foreground colors and immediately applies
-    /// the active theme palette colors when hosted under a non-System themed root.
-    /// </summary>
     public static void UpdateSemanticColors(Control control, Color systemBackColor, Color systemForeColor)
     {
         ArgumentNullException.ThrowIfNull(control);
@@ -103,10 +86,6 @@ public static class UiThemeApplier
         ApplyUpdatedSemanticColors(control, baseline, systemBackColor, systemForeColor);
     }
 
-    /// <summary>
-    /// Updates a control's baseline system foreground color and immediately applies
-    /// the active theme palette colors when hosted under a non-System themed root.
-    /// </summary>
     public static void UpdateSemanticForeColor(Control control, Color systemForeColor)
     {
         ArgumentNullException.ThrowIfNull(control);

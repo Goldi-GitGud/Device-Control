@@ -33,6 +33,14 @@ public sealed class HotkeyCaptureTests
         Assert.Equal(new HotkeyCombo(HotkeyModifiers.Control | HotkeyModifiers.Alt, HotkeyKey.M), ctrlAltM.Combo);
         Assert.Equal("Ctrl+Alt+M", ctrlAltM.DisplayText);
 
+        var ctrlAltNum1 = HotkeyCaptureDecoder.ProcessKeyDown(
+            Keys.Control | Keys.Alt | Keys.NumPad1,
+            isRecording: true);
+
+        Assert.Equal(HotkeyCaptureOutcomeKind.Captured, ctrlAltNum1.Kind);
+        Assert.Equal(new HotkeyCombo(HotkeyModifiers.Control | HotkeyModifiers.Alt, HotkeyKey.Num1), ctrlAltNum1.Combo);
+        Assert.Equal("Ctrl+Alt+Num1", ctrlAltNum1.DisplayText);
+
         var winShiftF24 = HotkeyCaptureDecoder.ProcessKeyDown(
             Keys.Shift | Keys.F24,
             isRecording: true,

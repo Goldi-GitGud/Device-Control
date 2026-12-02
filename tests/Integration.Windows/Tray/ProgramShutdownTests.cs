@@ -5,10 +5,6 @@ using Xunit;
 
 namespace DeviceControl.Integration.Windows.Tray;
 
-/// <summary>
-/// F3: <c>--shutdown</c> must wait for the running instance to release its guard, and must
-/// distinguish "no instance" (2) from "did not exit in time" (1) from a clean shutdown (0).
-/// </summary>
 public sealed class ProgramShutdownTests
 {
     [Fact]

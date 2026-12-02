@@ -9,10 +9,6 @@ using Xunit;
 
 namespace DeviceControl.Integration.Windows.Recovery;
 
-/// <summary>
-/// The worker the catalog discovers: it publishes one coordinator, counts what is on disk, and
-/// stops without restoring, because a service stop is a reboot or an update, not an app exit.
-/// </summary>
 public sealed class RecoveryWorkerTests
 {
     private static ServiceWorkerContext Context(ServicePaths paths, RecordingLogger logger) =>

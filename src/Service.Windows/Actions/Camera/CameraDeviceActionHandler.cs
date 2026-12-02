@@ -6,37 +6,8 @@ using DeviceControl.Service.Windows.State;
 
 namespace DeviceControl.Service.Windows.Actions.Camera;
 
-/// <summary>
-/// The camera cut at L2: disable every present camera device, read it back, and record what was
-/// changed so the service can enable it again.
-/// </summary>
-/// <remarks>
-/// <para>
-/// <b>Mechanism.</b> <c>device-disable</c>, the L2 mechanism selected for the camera (PLAN §5/§6,
-/// decision 14). The camera privacy consent store (L1) was proven ineffective on build 26200, so
-/// there is no fallback: a refused device change is reported as a failure.
-/// </para>
-/// <para>
-/// <b>Readback decides, not the exit code.</b> <c>pnputil</c> accepting a command only means the
-/// request was parsed. Every device is re-read through CfgMgr32, and a device that does not reach
-/// the requested state is a failed item with the last readback in its detail.
-/// </para>
-/// <para>
-/// <b>Only real changes are recorded, and the record comes first.</b> A camera already in the
-/// requested state is left alone and not recorded: restoring it later would be a change the user
-/// did not make. A camera that must be disabled is written to the state file <i>before</i> the
-/// device change, so a stop or an expired budget between the two calls cannot leave a disabled
-/// camera with no undo; the entry is cleared when the readback shows the camera is enabled again.
-/// </para>
-/// <para>
-/// <b>An unrecordable disable is not attempted.</b> If the state file refuses the record, the
-/// camera is left untouched and reported as failed. The one rule this action must never break is
-/// that after the app or service stops, everything it changed is restored.
-/// </para>
-/// </remarks>
 public sealed class CameraDeviceActionHandler
 {
-    /// <summary>The stable mechanism label reported to the service log and the tray.</summary>
     public const string MechanismName = "device-disable";
 
     private readonly ICameraDeviceController _controller;
@@ -44,7 +15,6 @@ public sealed class CameraDeviceActionHandler
     private readonly ILogger _logger;
     private readonly SemaphoreSlim _operationGate = new(1, 1);
 
-    /// <summary>Creates the handler over the OS controller and the state recorder.</summary>
     public CameraDeviceActionHandler(
         ICameraDeviceController controller,
         IDeviceChangeRecorder recorder,
@@ -55,12 +25,10 @@ public sealed class CameraDeviceActionHandler
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
     }
 
-    /// <summary>True when <paramref name="actionId"/> belongs to the camera family.</summary>
     public static bool Handles(string? actionId) =>
         ConfigActionCatalog.TryParseDeviceAction(actionId, out var device, out _)
         && device == ConfigDeviceKind.Camera;
 
-    /// <summary>Applies one camera action and returns what was read back.</summary>
     public async ValueTask<ActionHandlerResult> ExecuteAsync(
         ActionCommand command,
         CancellationToken cancellationToken)
@@ -309,14 +277,6 @@ public sealed class CameraDeviceActionHandler
             recordFailure);
     }
 
-    /// <summary>
-    /// Toggle turns every camera off when any camera is on, and on when none is on.
-    /// </summary>
-    /// <remarks>
-    /// A camera whose state is unknown does not decide the direction: an unknown node is not
-    /// evidence that a camera is in use. Once the direction is known, an unknown node is handled
-    /// by the per-device rules (disable is refused, enable is attempted and read back).
-    /// </remarks>
     private static bool? ResolveToggle(
         IReadOnlyList<(CameraDevice Device, CameraDeviceState State)> observed)
     {
@@ -333,14 +293,6 @@ public sealed class CameraDeviceActionHandler
         return null;
     }
 
-    /// <summary>
-    /// Writes the record for a camera that is about to be disabled, and returns null on success
-    /// or the reason it was refused.
-    /// </summary>
-    /// <remarks>
-    /// Called before the device change: a record that cannot be written means the change must not
-    /// be made, because nothing would put the camera back.
-    /// </remarks>
     private async ValueTask<string?> RecordAsync(
         DeviceChangeSet changes,
         ActionCommand command,
@@ -377,15 +329,6 @@ public sealed class CameraDeviceActionHandler
         }
     }
 
-    /// <summary>
-    /// Removes the recovery record for a camera that is enabled again, so a later restore does
-    /// not have to re-check it.
-    /// </summary>
-    /// <remarks>
-    /// A failed clear is not a hardware failure: the record names a camera that is enabled, and
-    /// the restorer reads the node, sees <c>Enabled</c>, and drops the entry without changing
-    /// anything. It is still reported so the state file does not fail silently.
-    /// </remarks>
     private async ValueTask<bool> ClearRecordAsync(
         string instanceId,
         ActionCommand command,

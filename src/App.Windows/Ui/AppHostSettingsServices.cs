@@ -9,9 +9,6 @@ using DeviceControl.Core.Status;
 
 namespace DeviceControl.App.Windows.Ui;
 
-/// <summary>
-/// Production <see cref="ISettingsHostServices"/> implementation backed by <see cref="AppHost"/>.
-/// </summary>
 public sealed class AppHostSettingsServices : ISettingsHostServices
 {
     private readonly AppHost host;
@@ -20,9 +17,6 @@ public sealed class AppHostSettingsServices : ISettingsHostServices
     private readonly string appLogDirectory;
     private readonly string serviceLogDirectory;
 
-    /// <summary>
-    /// Initializes host services around an active <see cref="AppHost"/> instance.
-    /// </summary>
     public AppHostSettingsServices(
         AppHost host,
         Func<string, string, CancellationToken, Task<ActionResult>> runActionAsync,
@@ -43,28 +37,20 @@ public sealed class AppHostSettingsServices : ISettingsHostServices
             "logs");
     }
 
-    /// <inheritdoc />
     public string ConfigPath => host.ConfigPath;
 
-    /// <inheritdoc />
     public string AppLogDirectory => appLogDirectory;
 
-    /// <inheritdoc />
     public string ServiceLogDirectory => serviceLogDirectory;
 
-    /// <inheritdoc />
     public ActionStatusTracker StatusTracker => host.StatusTracker;
 
-    /// <inheritdoc />
     public IHotkeyConflictChecker ConflictChecker => conflictChecker;
 
-    /// <inheritdoc />
     public ConfigLoadResult LoadConfig() => ConfigLoader.LoadFile(host.ConfigPath);
 
-    /// <inheritdoc />
     public ConfigLoadResult ValidateConfig(ConfigDocument draft) => SettingsDocumentValidation.Validate(draft);
 
-    /// <inheritdoc />
     public SettingsSaveOutcome SaveAndReload(ConfigDocument draft)
     {
         ArgumentNullException.ThrowIfNull(draft);
@@ -86,14 +72,12 @@ public sealed class AppHostSettingsServices : ISettingsHostServices
         return SettingsSaveOutcome.Succeeded(reload);
     }
 
-    /// <inheritdoc />
     public Task<ActionResult> RunActionAsync(
         string actionId,
         string trigger,
         CancellationToken cancellationToken) =>
         runActionAsync(actionId, trigger, cancellationToken);
 
-    /// <inheritdoc />
     public ValueTask<RecoveryRestoreOutcome> RestoreAllAsync(CancellationToken cancellationToken) =>
         host.RestoreAllAsync(cancellationToken);
 

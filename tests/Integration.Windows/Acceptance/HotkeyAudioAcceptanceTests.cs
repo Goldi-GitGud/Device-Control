@@ -6,11 +6,6 @@ using Xunit;
 
 namespace DeviceControl.Integration.Windows.Acceptance;
 
-/// <summary>
-/// M1 exit criterion: one bound hotkey plays a sound. The audio device is replaced by a
-/// recording double so the acceptance run is silent, but the handler, the dispatcher and
-/// the raw input provider are the real ones.
-/// </summary>
 [Collection(AcceptanceCollection.Name)]
 public sealed class HotkeyAudioAcceptanceTests
 {

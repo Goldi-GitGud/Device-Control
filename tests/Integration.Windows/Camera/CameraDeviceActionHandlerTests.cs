@@ -7,10 +7,6 @@ using RecordingLogger = DeviceControl.Integration.Windows.Ipc.RecordingLogger;
 
 namespace DeviceControl.Integration.Windows.Camera;
 
-/// <summary>
-/// The camera action: what it changes, what it refuses, and what it records. The controller is
-/// scripted, so these tests never disable a real camera.
-/// </summary>
 public sealed class CameraDeviceActionHandlerTests
 {
     private const string CameraA = @"USB\VID_0001&PID_0001\A";

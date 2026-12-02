@@ -316,10 +316,12 @@ public sealed class ShortcutsPageTests
             Assert.Equal("Preview / Test", previewButton.Text);
             Assert.Contains("does not simulate pressing the shortcut key", previewButton.AccessibleDescription, StringComparison.Ordinal);
 
-            // Browse filter includes *.ps1 alongside *.exe.
+            // Browse filter includes *.ps1 alongside *.exe and expanded audio extensions.
             var launchFilter = ShortcutsPage.GetBrowseFileFilter(isLaunch: true);
             Assert.Contains("*.exe;*.ps1", launchFilter, StringComparison.Ordinal);
             Assert.Contains("PowerShell Scripts (*.ps1)|*.ps1", launchFilter, StringComparison.Ordinal);
+            var audioFilter = ShortcutsPage.GetBrowseFileFilter(isLaunch: false);
+            Assert.Contains("*.wav;*.mp3;*.m4a;*.aac;*.wma;*.flac", audioFilter, StringComparison.Ordinal);
 
             // Row 0 selected: Add disabled (duplicate), Update enabled when action changes.
             Assert.Equal("Ctrl+Alt+M", captureBox.HotkeyText);

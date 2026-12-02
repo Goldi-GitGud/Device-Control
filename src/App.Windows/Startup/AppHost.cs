@@ -1,8 +1,10 @@
 using DeviceControl.App.Windows.Actions;
+using DeviceControl.App.Windows.Actions.Audio;
 using DeviceControl.App.Windows.Actions.Bluetooth;
 using DeviceControl.App.Windows.Actions.Camera;
 using DeviceControl.App.Windows.Actions.Mic;
 using DeviceControl.App.Windows.Actions.Network;
+using DeviceControl.App.Windows.Actions.Screen;
 using DeviceControl.App.Windows.Ipc;
 using DeviceControl.App.Windows.Logging;
 using DeviceControl.App.Windows.Recovery;
@@ -18,63 +20,20 @@ using DeviceControl.Core.Status;
 
 namespace DeviceControl.App.Windows.Startup;
 
-/// <summary>
-/// The application controller: owns the configuration lifecycle, the hotkey bindings, the
-/// action handler registry, and the dispatcher subscription. It has no WinForms types, so
-/// reload and shutdown behaviour can be tested without a tray icon or message loop.
-/// </summary>
-/// <remarks>
-/// <para>
-/// <b>Handler registration seam:</b> call <see cref="RegisterHandlers"/> for direct
-/// registrations, or add an <see cref="IActionHandlerProvider"/> implementation and pass it
-/// in. Providers are re-run against the new document after every successful reload, so
-/// launch/audio handlers (M1-6) never need to be wired into <c>Program</c>.
-/// </para>
-/// <para>
-/// Any configured action without a registered handler is dispatched to
-/// <see cref="UnavailableActionHandler"/>, which returns Failed with
-/// "not available in this build (M3)". Nothing reports fake success.
-/// </para>
-/// <para>
-/// <b>Registry ownership:</b> every configuration is applied to a fresh
-/// <see cref="ActionHandlerRegistry"/> that is published only when the whole configuration
-/// has been applied, so a reload can never expose a half-cleared registry. The registry does
-/// not own its handlers and this class does not dispose them: a handler that is replaced by a
-/// reload keeps running for requests already in flight and is left to the garbage collector,
-/// exactly as before the swap was introduced.
-/// </para>
-/// </remarks>
 public sealed class AppHost : IDisposable
 {
-    /// <summary>The trigger label used for hotkey-driven requests.</summary>
     public const string HotkeyTrigger = "hotkey";
 
-    /// <summary>The trigger label used for member requests fanned out by <c>panic.all</c>.</summary>
     public const string PanicTrigger = "panic";
 
-    /// <summary>The trigger label used for UI-driven requests from the settings shell.</summary>
     public const string UiTrigger = "ui";
 
-    /// <summary>The build label used by the unavailable-action placeholder.</summary>
-    /// <remarks>
-    /// Kept equal to <see cref="UnavailableActionHandler.DefaultBuildLabel"/>; a test asserts
-    /// that the tray note and this label name the same build, because they drifted once
-    /// (M1 message in an M3 build) and confused a real run.
-    /// </remarks>
     public const string UnavailableBuildLabel = "M3";
 
-    /// <summary>How long a reload waits for an already running reload before refusing.</summary>
     public static readonly TimeSpan ReloadWaitTimeout = TimeSpan.FromSeconds(5);
 
-    /// <summary>
-    /// Hard cap for the clean-exit restore. It covers flushing queued records and one restore
-    /// pass; a service that cannot answer within it must not keep the app alive.
-    /// </summary>
     public static readonly TimeSpan RecoveryShutdownTimeout = TimeSpan.FromSeconds(35);
 
-    /// <summary>
-    /// Hard cap for a manual/hotkey <c>panic.restore</c> pass.
-    /// </summary>
     public static readonly TimeSpan PanicRestoreTimeout = TimeSpan.FromSeconds(35);
 
     private const int ErrorHotkeyAlreadyRegistered = 1409;
@@ -100,6 +59,7 @@ public sealed class AppHost : IDisposable
     private readonly object reloadGate = new();
 
     private ActionHandlerRegistry registry = new();
+    private PrivacyCurtainActionHandler? screenHandler;
     private AppLog? log;
     private IDisposable? logSubscription;
     private AppRecoveryReporter? recovery;
@@ -114,23 +74,8 @@ public sealed class AppHost : IDisposable
     private bool started;
     private int disposed;
 
-    /// <summary>
-    /// Builds the host.
-    /// </summary>
-    /// <param name="configPath">Configuration file to load and reload.</param>
-    /// <param name="hotkeys">Hotkey provider; started only when the configuration is valid.</param>
-    /// <param name="dispatcher">Action dispatcher that executes handler requests.</param>
-    /// <param name="notifications">Sink for startup, reload, and action notifications.</param>
-    /// <param name="autostart">Autostart registration. Null disables autostart handling (tests).</param>
-    /// <param name="executablePath">Executable quoted into the HKCU Run value.</param>
-    /// <param name="handlerProviders">Providers re-run for every loaded configuration.</param>
-    /// <param name="instanceGuard">Guard released on shutdown, so a restart can re-acquire it.</param>
-    /// <param name="diagnostics">Diagnostics sink; defaults to <see cref="TrayDiagnostics"/>.</param>
-    /// <param name="enableRecovery">
-    /// When true, the host starts the recovery reporter once logging exists, so the service
-    /// records every change and a clean exit restores it. The tray enables it; tests default to
-    /// false so they never talk to a real service.
-    /// </param>
+    public event Action<bool>? PrivacyCurtainChanged;
+
     public AppHost(
         string configPath,
         IHotkeyProvider hotkeys,
@@ -166,16 +111,14 @@ public sealed class AppHost : IDisposable
         panicRestoreHandler = new PanicRestoreActionHandler(RestoreAllAsync);
     }
 
-    /// <summary>The configuration path this host reloads.</summary>
     public string ConfigPath => configPath;
 
-    /// <summary>The active configuration, or null when the last load failed.</summary>
     public ConfigDocument? Config => Volatile.Read(ref config);
 
-    /// <summary>Verified status tracker updated from every non-suppressed action completion.</summary>
     public ActionStatusTracker StatusTracker => statusTracker;
 
-    /// <summary>The handler registry, for inspection after registration.</summary>
+    public bool IsPrivacyCurtainActive => Volatile.Read(ref screenHandler)?.IsActive ?? false;
+
     public ActionHandlerRegistry Handlers
     {
         get
@@ -187,16 +130,8 @@ public sealed class AppHost : IDisposable
         }
     }
 
-    /// <summary>
-    /// A test seam: receives one call per shutdown step, in order, so a test can prove the
-    /// instance guard is released last. Never used by production code.
-    /// </summary>
     internal Action<string>? ShutdownTrace { get; set; }
 
-    /// <summary>
-    /// Registers handlers directly. Registrations are replayed after every reload, so they
-    /// survive configuration changes.
-    /// </summary>
     public void RegisterHandlers(Action<ActionHandlerRegistry> configure)
     {
         ArgumentNullException.ThrowIfNull(configure);
@@ -212,10 +147,6 @@ public sealed class AppHost : IDisposable
         }
     }
 
-    /// <summary>
-    /// Loads the configuration, wires the dispatcher, and starts hotkeys when the file is
-    /// valid. An invalid file is reported and leaves hotkeys stopped; it never crashes.
-    /// </summary>
     public ConfigReloadResult Start()
     {
         ThrowIfDisposed();
@@ -253,12 +184,6 @@ public sealed class AppHost : IDisposable
         }
     }
 
-    /// <summary>
-    /// Reloads the configuration. On any failure the previous bindings and the running
-    /// hotkey provider stay untouched; on success the binding set and the handler registry
-    /// are swapped atomically. Concurrent reloads are serialised; a reload that cannot get
-    /// the gate within <see cref="ReloadWaitTimeout"/> is refused instead of blocking.
-    /// </summary>
     public ConfigReloadResult Reload()
     {
         ThrowIfDisposed();
@@ -296,12 +221,6 @@ public sealed class AppHost : IDisposable
         }
     }
 
-    /// <summary>
-    /// Replaces the configuration file with the built-in default, reloads it, and reports the
-    /// outcome in one notification. The previous file is kept as a timestamped backup even
-    /// when it was invalid, so this is also the way back from a config the user broke. Used by
-    /// the tray "Restore default config" item; the service is not involved.
-    /// </summary>
     public ConfigReloadResult RestoreDefaultConfig()
     {
         ThrowIfDisposed();
@@ -345,12 +264,11 @@ public sealed class AppHost : IDisposable
         }
     }
 
-    /// <summary>
-    /// A snapshot for the tray status text.
-    /// </summary>
     public TrayStatusSnapshot Snapshot()
     {
-        var statusSummary = ActionStatusFormatter.FormatTraySummary(statusTracker.GetSnapshot());
+        var statusSummary = ActionStatusFormatter.FormatTraySummary(
+            statusTracker.GetSnapshot(),
+            IsPrivacyCurtainActive);
 
         lock (gate)
         {
@@ -365,16 +283,11 @@ public sealed class AppHost : IDisposable
         }
     }
 
-    /// <summary>
-    /// Manual restore from the tray: asks the service to put everything back and, when the
-    /// service cannot be reached, lets the reporter undo the microphone locally.
-    /// </summary>
-    /// <param name="cancellationToken">Caller budget.</param>
-    /// <returns>The honest outcome, including entries that stayed recorded.</returns>
     public async ValueTask<RecoveryRestoreOutcome> RestoreAllAsync(CancellationToken cancellationToken)
     {
         ThrowIfDisposed();
         DisarmMicGuard();
+        DismissPrivacyCurtain();
 
         var reporter = Volatile.Read(ref recovery);
         if (reporter is null)
@@ -392,10 +305,6 @@ public sealed class AppHost : IDisposable
         return outcome;
     }
 
-    /// <summary>
-    /// Enqueues a semantic action through <see cref="ActionDispatcher"/> using the active
-    /// handler registry and returns the execution task.
-    /// </summary>
     public Task<ActionResult> RunActionAsync(
         string actionId,
         string trigger,
@@ -409,16 +318,6 @@ public sealed class AppHost : IDisposable
         return dispatcher.EnqueueAsync(request, cancellationToken);
     }
 
-    /// <summary>
-    /// Stops hotkeys, drops the dispatcher subscription, flushes and closes the log, and
-    /// releases the instance guard last so a restart only proceeds once this instance is
-    /// fully quiesced. Safe to call more than once.
-    /// </summary>
-    /// <remarks>
-    /// The tray icon is owned by <c>TrayApplicationContext</c> and is disposed before this
-    /// method runs, so the effective order is icon, log, guard. Releasing the guard earlier
-    /// would let a new instance start while this one is still writing its final log line.
-    /// </remarks>
     public void Shutdown()
     {
         if (Interlocked.Exchange(ref disposed, 1) != 0)
@@ -451,6 +350,8 @@ public sealed class AppHost : IDisposable
 
         StopRecovery();
         DisarmMicGuard();
+        DismissAndDisposePrivacyCurtain();
+        DisposeAudioProviders();
 
         try
         {
@@ -519,13 +420,8 @@ public sealed class AppHost : IDisposable
         TraceShutdown("guard-released");
     }
 
-    /// <inheritdoc />
     public void Dispose() => Shutdown();
 
-    /// <summary>
-    /// The layer a configured action belongs to: device actions are L2 device work,
-    /// everything else (launch, audio) happens in the user session.
-    /// </summary>
     public static ActionLayer LayerFor(string actionId)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(actionId);
@@ -536,11 +432,6 @@ public sealed class AppHost : IDisposable
         return isDevice ? ActionLayer.L2Device : ActionLayer.UserSession;
     }
 
-    /// <summary>
-    /// The dispatcher serialization key. Device actions share one key per device family so
-    /// <c>mic.off</c> and <c>mic.on</c> can never run concurrently; other actions use their
-    /// own id.
-    /// </summary>
     public static string DeviceKeyFor(string actionId)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(actionId);
@@ -556,6 +447,16 @@ public sealed class AppHost : IDisposable
                 ConfigDeviceKind.Ethernet => "ethernet",
                 _ => actionId,
             };
+        }
+
+        if (ConfigActionCatalog.IsScreenAction(actionId))
+        {
+            return "screen";
+        }
+
+        if (ConfigActionCatalog.IsObsAction(actionId))
+        {
+            return "obs";
         }
 
         return ConfigActionCatalog.IsPanicAction(actionId)
@@ -678,10 +579,6 @@ public sealed class AppHost : IDisposable
             DescribeReloadOutcome(result, snapshot, "Configuration reloaded"));
     }
 
-    /// <summary>
-    /// Prefixes the reload outcome with what was written and where the previous file went, so
-    /// the user learns both in the one balloon the tray shows.
-    /// </summary>
     private void NotifyRestoreOutcome(ConfigReloadResult result, string? backupPath)
     {
         var snapshot = Snapshot();
@@ -822,10 +719,6 @@ public sealed class AppHost : IDisposable
         }
     }
 
-    /// <summary>
-    /// Starts the recovery link after logging exists. Failure to start the reporter is not fatal:
-    /// the tray keeps working, and the service's boot restore still covers recorded changes.
-    /// </summary>
     private void StartRecovery()
     {
         if (!enableRecovery || log is null || Volatile.Read(ref recovery) is not null)
@@ -858,7 +751,7 @@ public sealed class AppHost : IDisposable
                     : UndoMicrophoneLocally(),
                 client: client);
 
-            // Camera and network L2 run in session 0. Dedicated per-family on-demand
+            // Camera and network hardware cuts run in session 0. Dedicated per-family on-demand
             // non-persistent IpcClient instances let camera, WiFi, and Ethernet run
             // concurrently during panic.all without serializing behind each other or blocking
             // heartbeats, and close immediately after each request so they never hold idle
@@ -935,11 +828,6 @@ public sealed class AppHost : IDisposable
         }
     }
 
-    /// <summary>
-    /// Clean-exit restore: asks the service to put everything back, leaving the last-resort
-    /// local undo to the reporter when the service cannot be reached. Blocking is deliberate:
-    /// this runs once, after the icon is gone, and the process may not exit before it is done.
-    /// </summary>
     private void StopRecovery()
     {
         var reporter = Interlocked.Exchange(ref recovery, null);
@@ -1015,7 +903,6 @@ public sealed class AppHost : IDisposable
         }
     }
 
-    /// <summary>Disarms the mic off-state guard if a <see cref="MicActionHandler"/> is registered.</summary>
     private void DisarmMicGuard()
     {
         IActionHandler? handler;
@@ -1030,17 +917,10 @@ public sealed class AppHost : IDisposable
         }
     }
 
-    /// <summary>Unmutes the microphone in this session without publishing a completion.</summary>
     private bool UndoMicrophoneLocally() => UndoLocally(MicActionHandler.OnActionId);
 
-    /// <summary>Turns the Bluetooth radio back on in this session without publishing a completion.</summary>
     private bool UndoBluetoothLocally() => UndoLocally(BluetoothActionHandler.OnActionId);
 
-    /// <summary>
-    /// Runs one undo through the registered handler, without the dispatcher, so exit does not
-    /// publish a completion event or a tray notification. Returns true when the prior state is
-    /// back.
-    /// </summary>
     private bool UndoLocally(string actionId)
     {
         IActionHandler? handler;
@@ -1197,8 +1077,86 @@ public sealed class AppHost : IDisposable
             }
         }
 
+        fresh.TryResolve(PrivacyCurtainActionHandler.OffActionId, out var resolvedOff);
+        TrackPrivacyCurtainHandler(resolvedOff as PrivacyCurtainActionHandler);
+
         return new HandlerRebuild(fresh, degraded);
     }
+
+    private void TrackPrivacyCurtainHandler(PrivacyCurtainActionHandler? next)
+    {
+        var previous = Volatile.Read(ref screenHandler);
+        if (ReferenceEquals(previous, next))
+        {
+            return;
+        }
+
+        if (previous is not null)
+        {
+            previous.ActiveChanged -= OnScreenHandlerActiveChanged;
+        }
+
+        Volatile.Write(ref screenHandler, next);
+        if (next is not null)
+        {
+            next.ActiveChanged += OnScreenHandlerActiveChanged;
+        }
+    }
+
+    private void DismissPrivacyCurtain()
+    {
+        var handler = Volatile.Read(ref screenHandler);
+        handler?.DismissQuietly();
+    }
+
+    private void DismissAndDisposePrivacyCurtain()
+    {
+        var handler = Interlocked.Exchange(ref screenHandler, null);
+        if (handler is null)
+        {
+            return;
+        }
+
+        try
+        {
+            handler.ActiveChanged -= OnScreenHandlerActiveChanged;
+        }
+        catch (Exception)
+        {
+        }
+
+        try
+        {
+            handler.DismissQuietly();
+        }
+        catch (Exception)
+        {
+        }
+
+        try
+        {
+            handler.Dispose();
+        }
+        catch (Exception)
+        {
+        }
+    }
+
+    private void DisposeAudioProviders()
+    {
+        foreach (var provider in handlerProviders.OfType<AudioActionHandlerProvider>())
+        {
+            try
+            {
+                provider.Dispose();
+            }
+            catch (Exception)
+            {
+            }
+        }
+    }
+
+    private void OnScreenHandlerActiveChanged(bool active) => PrivacyCurtainChanged?.Invoke(active);
 
     private void ReportHandlerFailure(string source, Exception exception)
     {

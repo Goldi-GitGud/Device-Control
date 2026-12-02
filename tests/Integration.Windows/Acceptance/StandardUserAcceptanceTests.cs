@@ -4,9 +4,6 @@ using Xunit;
 
 namespace DeviceControl.Integration.Windows.Acceptance;
 
-/// <summary>
-/// M1 exit criterion: the app runs as a standard user, with no admin rights and no service.
-/// </summary>
 [Collection(AcceptanceCollection.Name)]
 public sealed class StandardUserAcceptanceTests
 {

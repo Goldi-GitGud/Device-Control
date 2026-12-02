@@ -4,16 +4,10 @@ using DeviceControl.Core.Models;
 
 namespace DeviceControl.Core.Panic;
 
-/// <summary>
-/// Composite handler for <see cref="ConfigActionCatalog.PanicAll"/> that fans out each configured
-/// device family's <c>.off</c> action in parallel under a bounded global timeout.
-/// </summary>
 public sealed class PanicActionHandler : IActionHandler
 {
-    /// <summary>Stable mechanism identifier reported in action outcomes and logs.</summary>
     public const string MechanismName = "panic-composite";
 
-    /// <summary>Semantic action identifier handled by this orchestrator.</summary>
     public const string ActionId = ConfigActionCatalog.PanicAll;
 
     private static readonly TimeSpan CancellationSettleWindow = TimeSpan.FromMilliseconds(20);
@@ -22,17 +16,6 @@ public sealed class PanicActionHandler : IActionHandler
     private readonly Func<string, string, CancellationToken, Task<ActionResult>> _executeMemberAsync;
     private readonly TimeSpan _globalTimeout;
 
-    /// <summary>
-    /// Creates a panic-all orchestrator.
-    /// </summary>
-    /// <param name="panicConfigProvider">Reads the live <see cref="ConfigPanic"/> membership on each run.</param>
-    /// <param name="executeMemberAsync">
-    /// Executes one member <c>.off</c> action (<c>(memberActionId, trigger, cancellationToken)</c>),
-    /// typically by dispatching it through <see cref="ActionDispatcher"/> on that family's own device key.
-    /// </param>
-    /// <param name="globalTimeout">
-    /// Overall timeout budget for the parallel fan-out. Defaults to <see cref="ActionDispatcherOptions.PanicTimeout"/> (15 s).
-    /// </param>
     public PanicActionHandler(
         Func<ConfigPanic> panicConfigProvider,
         Func<string, string, CancellationToken, Task<ActionResult>> executeMemberAsync,
@@ -49,10 +32,8 @@ public sealed class PanicActionHandler : IActionHandler
         _globalTimeout = resolvedTimeout;
     }
 
-    /// <inheritdoc />
     public string Mechanism => MechanismName;
 
-    /// <inheritdoc />
     public async ValueTask<ActionHandlerResult> ExecuteAsync(
         ActionContext context,
         CancellationToken cancellationToken)
@@ -353,20 +334,20 @@ public sealed class PanicActionHandler : IActionHandler
         string message;
         if (issueParts.Count == 0)
         {
-            message = $"Panic cut verified: {okCount}/{total} off.";
+            message = $"Lockdown verified: {okCount}/{total} off.";
         }
         else if (okCount == 0 && partialCount == 0)
         {
             message = timedOut
-                ? $"Panic cut timed out after {FormatTimeout(_globalTimeout)}: 0/{total} off ({string.Join(", ", issueParts)})."
-                : $"Panic cut failed: 0/{total} off ({string.Join(", ", issueParts)}).";
+                ? $"Lockdown timed out after {FormatTimeout(_globalTimeout)}: 0/{total} off ({string.Join(", ", issueParts)})."
+                : $"Lockdown failed: 0/{total} off ({string.Join(", ", issueParts)}).";
         }
         else
         {
             var issuesLabel = string.Join(", ", issueIds!);
             message = timedOut
-                ? $"Panic cut timed out after {FormatTimeout(_globalTimeout)}: {okCount}/{total} off ({string.Join(", ", issueParts)}: {issuesLabel})."
-                : $"Panic cut partial: {okCount}/{total} off ({string.Join(", ", issueParts)}: {issuesLabel}).";
+                ? $"Lockdown timed out after {FormatTimeout(_globalTimeout)}: {okCount}/{total} off ({string.Join(", ", issueParts)}: {issuesLabel})."
+                : $"Lockdown partial: {okCount}/{total} off ({string.Join(", ", issueParts)}: {issuesLabel}).";
         }
 
         var detail = string.Join("; ", items.Select(FormatItemDetail));
@@ -379,7 +360,7 @@ public sealed class PanicActionHandler : IActionHandler
             ItemId = memberActionId,
             Status = ActionStatus.Failed,
             Message = $"Timed out after {FormatTimeout(_globalTimeout)}.",
-            Detail = detail ?? $"Member '{memberActionId}' did not finish within the {FormatTimeout(_globalTimeout)} panic budget.",
+            Detail = detail ?? $"Member '{memberActionId}' did not finish within the {FormatTimeout(_globalTimeout)} lockdown budget.",
         };
 
     private static string ResolveFailureMessage(string memberActionId, ActionResult result)

@@ -2,7 +2,6 @@ using Xunit;
 
 namespace DeviceControl.Integration.Windows.Tray;
 
-/// <summary>F12: the recording sink is written from dispatcher threads and read by tests.</summary>
 public sealed class RecordingNotificationSinkTests
 {
     [Fact]

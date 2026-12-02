@@ -1,14 +1,5 @@
 namespace DeviceControl.App.Windows.Startup;
 
-/// <summary>
-/// Per-user single-instance guard built on a named mutex plus two named events.
-/// <para>
-/// The mutex decides who owns the tray. The activation event lets a second start tell the
-/// running instance to say "already running"; the shutdown event lets a caller ask the
-/// running instance to exit cleanly. Names are per-user and never use the
-/// <c>Global\</c> namespace, so instances in other sessions are not affected.
-/// </para>
-/// </summary>
 public sealed class SingleInstanceGuard : IDisposable
 {
     private readonly string mutexName;
@@ -20,10 +11,6 @@ public sealed class SingleInstanceGuard : IDisposable
     private EventWaitHandle? shutdown;
     private int disposed;
 
-    /// <summary>
-    /// Creates a guard. <paramref name="name"/> overrides the default per-user name;
-    /// tests use a unique value so they can never collide with a real instance.
-    /// </summary>
     public SingleInstanceGuard(string? name = null)
     {
         var baseName = string.IsNullOrWhiteSpace(name) ? AppPaths.SingleInstanceName : name;
@@ -32,25 +19,12 @@ public sealed class SingleInstanceGuard : IDisposable
         shutdownName = baseName + ".Shutdown";
     }
 
-    /// <summary>True when this guard created and holds the mutex.</summary>
     public bool IsAcquired => Volatile.Read(ref mutex) is not null;
 
-    /// <summary>
-    /// Handle a running instance can wait on to learn that another start happened.
-    /// Null until <see cref="TryAcquire"/> succeeds.
-    /// </summary>
     public WaitHandle? SignalHandle => Volatile.Read(ref signal);
 
-    /// <summary>
-    /// Handle a running instance can wait on to learn that a clean shutdown was requested.
-    /// Null until <see cref="TryAcquire"/> succeeds.
-    /// </summary>
     public WaitHandle? ShutdownHandle => Volatile.Read(ref shutdown);
 
-    /// <summary>
-    /// Tries to become the running instance. Returns false when another instance already
-    /// holds the mutex; no event handles are created in that case.
-    /// </summary>
     public bool TryAcquire()
     {
         ThrowIfDisposed();
@@ -84,29 +58,10 @@ public sealed class SingleInstanceGuard : IDisposable
         return true;
     }
 
-    /// <summary>
-    /// Tells the running instance that a second start happened. Returns false when no
-    /// running instance is listening.
-    /// </summary>
     public bool SignalRunningInstance() => SetNamedEvent(signalName);
 
-    /// <summary>
-    /// Asks the running instance to exit cleanly. Returns false when no running
-    /// instance is listening.
-    /// </summary>
     public bool SignalShutdown() => SetNamedEvent(shutdownName);
 
-    /// <summary>
-    /// Waits, bounded by <paramref name="timeout"/>, until no instance owns the single-instance
-    /// mutex. Used by <c>--shutdown</c> so a following start does not race a dying instance.
-    /// </summary>
-    /// <remarks>
-    /// The running instance owns the mutex but never calls <c>ReleaseMutex</c>; it releases it
-    /// by closing the handle during shutdown, which destroys the named object once the last
-    /// handle closes. This method therefore probes for the named object rather than trying to
-    /// acquire it, so the probe never steals the name from a starting instance.
-    /// </remarks>
-    /// <returns>True when the mutex is gone; false when it is still owned at the deadline.</returns>
     public bool WaitUntilReleased(TimeSpan timeout)
     {
         ThrowIfDisposed();
@@ -152,7 +107,6 @@ public sealed class SingleInstanceGuard : IDisposable
         }
     }
 
-    /// <inheritdoc />
     public void Dispose()
     {
         if (Interlocked.Exchange(ref disposed, 1) != 0)

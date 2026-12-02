@@ -7,23 +7,10 @@ using DeviceControl.Core.Actions;
 
 namespace DeviceControl.App.Windows;
 
-/// <summary>
-/// Application entry point and composition root.
-/// <para>
-/// Order matters: the single-instance guard runs before any UI, then the tray context is
-/// built, then the WinForms message loop runs. Every failure path notifies (or records a
-/// diagnostic) and exits instead of hanging.
-/// </para>
-/// </summary>
 internal static class Program
 {
-    /// <summary>How long <c>--shutdown</c> waits for the running instance to release its guard.</summary>
     internal static readonly TimeSpan ShutdownWait = TimeSpan.FromSeconds(5);
 
-    /// <summary>
-    /// How long <c>--restore</c> may spend connecting and restoring. A restore pass can take
-    /// longer than an ordinary request, so this is a little above the restore request budget.
-    /// </summary>
     internal static readonly TimeSpan RestoreWait = TimeSpan.FromSeconds(35);
 
     [STAThread]
@@ -68,8 +55,6 @@ internal static class Program
         TrayApplicationContext? context = null;
         try
         {
-            // M1-6 (and later) contribute handlers by implementing IActionHandlerProvider;
-            // discovery means no edit to this file is needed for new actions.
             var providers = HandlerProviderDiscovery.Discover(
                 typeof(Program).Assembly,
                 TrayDiagnostics.Write);
@@ -95,14 +80,6 @@ internal static class Program
         }
     }
 
-    /// <summary>
-    /// Runs one manual restore through the service and maps the honest outcome to an exit code.
-    /// </summary>
-    /// <remarks>
-    /// Exit codes: 0 when everything was restored, 1 when the service answered but something was
-    /// skipped, failed, or left recorded, 2 when the service could not be reached. Never creates a
-    /// tray and never throws.
-    /// </remarks>
     internal static int RequestRestore(TimeSpan timeout)
     {
         try
@@ -137,16 +114,6 @@ internal static class Program
         }
     }
 
-    /// <summary>
-    /// Signals the running instance to shut down and waits (bounded by
-    /// <paramref name="timeout"/>) until its single-instance mutex is gone, so a start that
-    /// follows this call cannot race the dying instance.
-    /// </summary>
-    /// <remarks>
-    /// Exit codes: 0 when the instance was signalled and released its guard in time, 1 when
-    /// the wait timed out, 2 when no running instance was listening (nothing to wait for).
-    /// Never creates a tray and never throws.
-    /// </remarks>
     internal static int RequestShutdown(SingleInstanceGuard guard, TimeSpan timeout)
     {
         ArgumentNullException.ThrowIfNull(guard);

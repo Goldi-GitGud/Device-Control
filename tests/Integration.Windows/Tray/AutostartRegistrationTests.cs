@@ -4,11 +4,6 @@ using Xunit;
 
 namespace DeviceControl.Integration.Windows.Tray;
 
-/// <summary>
-/// Every test here uses a throwaway subkey under
-/// <c>HKCU\Software\DeviceControl.Tests\...</c> and deletes it afterwards. The real Run key
-/// is never read or written.
-/// </summary>
 public sealed class AutostartRegistrationTests
 {
     [Fact]

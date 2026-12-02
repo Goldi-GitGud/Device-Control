@@ -4,11 +4,6 @@ using Xunit;
 
 namespace DeviceControl.Integration.Windows.Recovery;
 
-/// <summary>
-/// The app-side mapping from a completed action to "the service must undo this". It reads the
-/// per-item prior state, never the requested action, so a repeat that changed nothing does not
-/// record a change.
-/// </summary>
 public sealed class AppRecoveryMappingTests
 {
     private static ActionCompleted Completed(

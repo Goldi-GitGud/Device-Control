@@ -1,9 +1,5 @@
 namespace DeviceControl.App.Windows.Tray;
 
-/// <summary>
-/// The facts the tray uses to describe itself. Kept as plain data so status text can be
-/// tested without creating a tray icon.
-/// </summary>
 public readonly record struct TrayStatusSnapshot(
     bool ConfigValid,
     int TriggerCount,
@@ -13,24 +9,16 @@ public readonly record struct TrayStatusSnapshot(
     int DegradedHandlerCount = 0,
     string? DeviceStatusSummary = null)
 {
-    /// <summary>The state before configuration is loaded: nothing is running.</summary>
     public static TrayStatusSnapshot Empty { get; } = new(false, 0, false, 0);
 }
 
-/// <summary>
-/// Honest status text for the tray menu and tooltip. It names the device actions this build
-/// actually has, so a stale binary or a missing handler is not mistaken for a working one.
-/// </summary>
 public static class TrayStatus
 {
-    /// <summary>The note every status carries: what works, and the build it belongs to.</summary>
     public const string DeviceActionsNote =
-        "Device actions (M3): mic, camera, Bluetooth, WiFi, Ethernet, panic.";
+        "Device actions (M3): mic, camera, Bluetooth, WiFi, Ethernet, Lockdown, Privacy Curtain.";
 
-    /// <summary>Maximum length the Windows tray tooltip accepts.</summary>
     public const int TooltipMaxLength = 63;
 
-    /// <summary>Describes the current state in one line.</summary>
     public static string Describe(TrayStatusSnapshot snapshot)
     {
         string state;
@@ -83,7 +71,6 @@ public static class TrayStatus
         return text;
     }
 
-    /// <summary>Describes the state for the tray tooltip, truncated to the platform limit.</summary>
     public static string Tooltip(TrayStatusSnapshot snapshot)
     {
         if (snapshot.ConfigValid

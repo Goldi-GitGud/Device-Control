@@ -2,35 +2,17 @@ using DeviceControl.Service.Windows.State;
 
 namespace DeviceControl.Service.Windows.Actions.Camera;
 
-/// <summary>
-/// Enables camera devices the service disabled, and reads the node back before reporting
-/// success.
-/// </summary>
-/// <remarks>
-/// <para>
-/// Registered for the <c>camera</c> device class, so every camera entry the service writes is
-/// undone by the same mechanism that changed it.
-/// </para>
-/// <para>
-/// <b>A missing device is resolved, not failed.</b> A camera unplugged while it was disabled can
-/// never be enabled again; its entry is dropped with a skip so restore does not retry it forever.
-/// A device that is still present but unreadable is kept: that is a failure, not a resolution.
-/// </para>
-/// </remarks>
 public sealed class CameraDeviceRestorer : IDeviceRestorer
 {
     private readonly ICameraDeviceController _controller;
 
-    /// <summary>Creates the restorer over the camera device controller.</summary>
     public CameraDeviceRestorer(ICameraDeviceController controller)
     {
         _controller = controller ?? throw new ArgumentNullException(nameof(controller));
     }
 
-    /// <inheritdoc />
     public string DeviceClass => StateVocabulary.Camera;
 
-    /// <inheritdoc />
     public async ValueTask<RestoreAttempt> RestoreAsync(
         StateDeviceEntry entry,
         CancellationToken cancellationToken)

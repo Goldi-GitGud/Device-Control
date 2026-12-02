@@ -4,28 +4,6 @@ using DeviceControl.Core.Logging;
 
 namespace DeviceControl.Service.Windows.State;
 
-/// <summary>
-/// Owns <c>state.json</c>: reads it, writes it atomically, and refuses to destroy one it cannot
-/// read.
-/// </summary>
-/// <remarks>
-/// <para>
-/// <b>One writer.</b> Every public operation takes the same gate, so two action completions
-/// cannot interleave a read-modify-write and lose an entry. The gate is a semaphore rather
-/// than a lock because an update callback may await a restorer.
-/// </para>
-/// <para>
-/// <b>Atomic.</b> A save writes <c>state.json.tmp</c> with write-through, flushes it to disk,
-/// then replaces the target in one metadata operation. A reader sees the old file or the new
-/// one, never a truncated mix.
-/// </para>
-/// <para>
-/// <b>Fail closed.</b> A file that cannot be understood is moved aside as
-/// <c>state.corrupt-&lt;UTC&gt;.json</c> and the caller continues with an empty document. A file
-/// from a newer schema version, or one that cannot be read at all, is left alone and every
-/// write is refused: this build has no right to overwrite a record it cannot interpret.
-/// </para>
-/// </remarks>
 public sealed class StateStore
 {
     private const int MaximumInstanceIdLength = 512;
@@ -36,11 +14,6 @@ public sealed class StateStore
     private readonly TimeProvider _time;
     private readonly string _filePath;
 
-    /// <summary>Creates a store for one state file.</summary>
-    /// <param name="filePath">Absolute path, normally <c>ServicePaths.StateFilePath</c>.</param>
-    /// <param name="logger">The service log.</param>
-    /// <param name="timeProvider">Clock used for the write stamp; defaults to the system clock.</param>
-    /// <exception cref="ArgumentException"><paramref name="filePath"/> is null, empty or whitespace.</exception>
     public StateStore(string filePath, ILogger logger, TimeProvider? timeProvider = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(filePath);
@@ -49,14 +22,8 @@ public sealed class StateStore
         _time = timeProvider ?? TimeProvider.System;
     }
 
-    /// <summary>The absolute path this store owns.</summary>
     public string FilePath => _filePath;
 
-    /// <summary>Reads the state file.</summary>
-    /// <remarks>
-    /// A missing file is <see cref="StateLoadStatus.Absent"/>, the normal case on a fresh
-    /// install. Corruption is repaired by quarantine, never by deletion.
-    /// </remarks>
     public async ValueTask<StateLoadResult> LoadAsync(CancellationToken cancellationToken = default)
     {
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -70,12 +37,6 @@ public sealed class StateStore
         }
     }
 
-    /// <summary>Writes the document, or deletes the file when there is nothing to restore.</summary>
-    /// <remarks>
-    /// <see cref="StateDocument.WrittenAtUtc"/> and <see cref="StateDocument.SchemaVersion"/>
-    /// are stamped here, so a caller cannot write a document from a different schema version.
-    /// A file that must not be replaced makes the save fail without touching anything.
-    /// </remarks>
     public async ValueTask<StateSaveResult> SaveAsync(
         StateDocument document,
         CancellationToken cancellationToken = default)
@@ -93,23 +54,9 @@ public sealed class StateStore
         }
     }
 
-    /// <summary>Deletes the state file; "nothing to restore" has exactly one representation.</summary>
     public ValueTask<StateSaveResult> ClearAsync(CancellationToken cancellationToken = default) =>
         SaveAsync(StateDocument.Empty, cancellationToken);
 
-    /// <summary>
-    /// Reads, changes and writes the document under one gate, so a concurrent change cannot be
-    /// lost between the read and the write.
-    /// </summary>
-    /// <param name="update">
-    /// Produces the document to store. Returning an empty document deletes the file.
-    /// </param>
-    /// <param name="cancellationToken">Cancellation for the update and the write.</param>
-    /// <remarks>
-    /// When the existing file must not be replaced (a newer schema version, or an unreadable
-    /// file) the callback is never invoked and <see cref="StateUpdateResult.IsRefused"/> is
-    /// true. The callback must not call back into this store: it already holds the gate.
-    /// </remarks>
     public async ValueTask<StateUpdateResult> UpdateAsync(
         Func<StateDocument, CancellationToken, ValueTask<StateDocument>> update,
         CancellationToken cancellationToken = default)
@@ -299,23 +246,6 @@ public sealed class StateStore
         return StateSaveResult.Ok();
     }
 
-    /// <summary>
-    /// Replaces the target in one metadata operation, retrying while another process holds it.
-    /// </summary>
-    /// <remarks>
-    /// <para>
-    /// The destination is either the old file or the complete new one, never a mix: a rename
-    /// over an existing file is a single directory update, not a copy.
-    /// </para>
-    /// <para>
-    /// A reader that opened the file without <c>FILE_SHARE_DELETE</c> — a human inspecting it,
-    /// an uninstaller checking whether state exists — blocks the directory update for as long
-    /// as it holds the handle. No API can bypass the sharing mode, so the only options are to
-    /// wait or to fail. The wait is bounded by time, not by attempts, because a loaded machine
-    /// must not turn a normal delay into a lost restore record; a handle held longer than the
-    /// budget fails the save with a message that names the likely cause.
-    /// </para>
-    /// </remarks>
     private static void ReplaceAtomically(string temporaryPath, string targetPath)
     {
         const int maximumWaitMilliseconds = 2000;
@@ -363,15 +293,6 @@ public sealed class StateStore
         return StateSaveResult.Ok("nothing left to restore");
     }
 
-    /// <summary>
-    /// Refuses to replace a file this build cannot read, even when no load happened first.
-    /// </summary>
-    /// <remarks>
-    /// <see cref="UpdateAsync"/> already refuses in that case, but a direct
-    /// <see cref="SaveAsync"/> or <see cref="ClearAsync"/> must not be able to erase a restore
-    /// record by accident. A corrupt file must be loaded first, so that it is quarantined
-    /// rather than overwritten.
-    /// </remarks>
     private StateSaveResult? CheckExistingFile()
     {
         if (!File.Exists(_filePath))
@@ -406,10 +327,6 @@ public sealed class StateStore
         return null;
     }
 
-    /// <summary>
-    /// Reads <c>schemaVersion</c> without deserialising the rest, so a newer document is
-    /// recognised and left alone instead of being reported as corrupt.
-    /// </summary>
     private static int ReadSchemaVersion(byte[] bytes, out string? problem)
     {
         problem = null;
@@ -451,15 +368,6 @@ public sealed class StateStore
         }
     }
 
-    /// <summary>
-    /// Drops structurally invalid entries and folds duplicates, keeping everything this build
-    /// cannot act on but can still carry forward.
-    /// </summary>
-    /// <remarks>
-    /// An entry is dropped only when it cannot be interpreted at all (blank identity, malformed
-    /// key, impossible port). An entry naming a mechanism or class this build does not know is
-    /// kept: deleting it would erase a record a newer build could still restore.
-    /// </remarks>
     private static (StateDocument Document, List<string> Warnings) Normalize(StateDocument document)
     {
         var warnings = new List<string>();
@@ -530,14 +438,6 @@ public sealed class StateStore
         return (document with { Devices = devices, Mechanisms = mechanisms, FirewallRules = rules }, warnings);
     }
 
-    /// <summary>
-    /// Names every entry that would be dropped on the next load, one line each.
-    /// </summary>
-    /// <remarks>
-    /// Used before a write, so a caller cannot persist a document this build would silently
-    /// shorten when it reads it back. Position, not identity, is reported: the value may be
-    /// unprintable, which is often exactly why it is invalid.
-    /// </remarks>
     private static List<string> DescribeInvalidEntries(StateDocument document)
     {
         var invalid = new List<string>();
@@ -591,14 +491,6 @@ public sealed class StateStore
         && value.Length <= maximumLength
         && !value.Any(char.IsControl);
 
-    /// <summary>
-    /// Moves an unusable file aside and continues with an empty document.
-    /// </summary>
-    /// <remarks>
-    /// If the move fails the file is still there and cannot be interpreted, so the load becomes
-    /// <see cref="StateLoadStatus.Unreadable"/>: continuing as if the state were empty would
-    /// let the next save overwrite a record that might still be recoverable by hand.
-    /// </remarks>
     private StateLoadResult Quarantine(string message)
     {
         var quarantinePath = NextQuarantinePath();
@@ -641,7 +533,6 @@ public sealed class StateStore
         return candidate;
     }
 
-    /// <summary>Deletes an interrupted write; the real file is authoritative.</summary>
     private void RemoveLeftoverTemporaryFile()
     {
         var temporaryPath = _filePath + StateSchema.TemporaryExtension;

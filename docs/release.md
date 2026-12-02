@@ -1,13 +1,13 @@
 # Release Guide & Signing Decision
 
-This document records the **Device Control** code-signing decision, user verification instructions for unsigned releases, and the release packaging steps.
+This document records the **Device Control** code-signing decision (`M5-4`), user verification instructions for unsigned releases, and the `v1.0.0` release checklist (`M5-6`).
 
 ---
 
-## 1. Code-Signing Decision
+## 1. Code-Signing Decision (`M5-4`)
 
 - **Decision:** **Ship unsigned for `v1.0.0`** (Authenticode signing deferred post-v1).
-- **Recorded:** 2026-11-25.
+- **Recorded:** 2026-11-25 (Owner decision).
 - **License & Distribution:** Free, [MIT-licensed](../LICENSE) open-source software with zero third-party NuGet dependencies.
 
 ### Rationale
@@ -103,21 +103,37 @@ Because `v1.0.0` binaries and scripts are unsigned:
 
 ---
 
-## 3. Maintainer Release Steps
+## 3. Release Checklist (`M5-6`)
 
-1. **Verify Documentation & Changelog:**
-   - Ensure [CHANGELOG.md](../CHANGELOG.md) carries the release date (`[1.0.0] - 2026-11-28`) and all markdown links across `README.md`, `CHANGELOG.md`, `docs/`, and `.github/ISSUE_TEMPLATE/bug_report.md` resolve cleanly.
-2. **Build & Package Release Artifacts (`installer/build-release.ps1`):**
-   ```powershell
-   powershell -NoProfile -ExecutionPolicy Bypass -File .\installer\build-release.ps1 -Version 1.0.0
-   ```
-   Confirm `Core.Tests` and `Integration.Windows` pass with 0 warnings and 0 errors, producing `dist\DeviceControl-v1.0.0-win-x64.zip` and `dist\SHA256SUMS.txt`.
-3. **Create & Hash Source Archive:**
-   ```powershell
-   git archive --format=zip --prefix=DeviceControl-1.0.0/ -o dist\DeviceControl-1.0.0-src.zip v1.0.0
-   ```
-   Append the lowercase SHA-256 hash of `DeviceControl-1.0.0-src.zip` to `dist\SHA256SUMS.txt` and verify every entry matches.
-4. **Publish GitHub Release:**
-   - Push the release branch and annotated `v1.0.0` tag.
-   - Upload `DeviceControl-v1.0.0-win-x64.zip`, `SHA256SUMS.txt`, and `DeviceControl-1.0.0-src.zip`.
-   - Include the `[1.0.0]` release notes from [CHANGELOG.md](../CHANGELOG.md) and link to [docs/release.md](release.md), [docs/trust-model.md](trust-model.md), and [docs/faq.md](faq.md).
+> [!IMPORTANT]
+> Do **not** tag or publish a release until both `M5-1` and `M5-2b` release test gates are completed and verified by the owner with no unresolved blocking defects.
+
+1. **Verify Release Gates:**
+   - [ ] All required `M5-1` Clean-Machine VM Matrix cases pass (Windows 11 25H2 clean VM, Windows 10 2004+ / 19041+ clean VM, Standard User & Administrator checks, upgrade & clean uninstall).
+   - [ ] All `M5-2b` VM Crash & Power-Loss Matrix cases pass in a disposable VM (`AppKill`, `ServiceStop`, `ServiceKill`, `PostRebootVerify`).
+2. **Verify Documentation & Changelog:**
+   - [ ] Update [CHANGELOG.md](../CHANGELOG.md) (change `[1.0.0] - Unreleased` to the release date `YYYY-MM-DD`).
+   - [ ] Confirm all markdown links across `README.md`, `CHANGELOG.md`, `docs/`, and `.github/ISSUE_TEMPLATE/bug_report.md` resolve cleanly.
+3. **Build & Package Release Artifacts (`installer/build-release.ps1`):**
+   - [ ] Run on a clean working tree:
+     ```powershell
+     powershell -NoProfile -ExecutionPolicy Bypass -File .\installer\build-release.ps1 -Version 1.0.0
+     ```
+   - [ ] Confirm `Core.Tests` and `Integration.Windows` pass with 0 warnings and 0 errors.
+   - [ ] Confirm outputs exist in `dist\`:
+     - `dist\DeviceControl-v1.0.0-win-x64.zip`
+     - `dist\SHA256SUMS.txt`
+4. **Create & Hash Source Archive:**
+   - [ ] Create the source archive from the release commit/tag (e.g., `git archive --format=zip --prefix=DeviceControl-1.0.0/ -o dist\DeviceControl-1.0.0-src.zip HEAD`).
+   - [ ] Compute its lowercase SHA-256 hash (`Get-FileHash -Algorithm SHA256 dist\DeviceControl-1.0.0-src.zip`) and append `<hash>  DeviceControl-1.0.0-src.zip` to `dist\SHA256SUMS.txt`.
+   - [ ] Verify every entry in `dist\SHA256SUMS.txt` matches the produced artifacts.
+5. **Tag Release:**
+   - [ ] Create annotated tag `v1.0.0`:
+     ```powershell
+     git tag -a v1.0.0 -m "Device Control v1.0.0"
+     git push origin v1.0.0
+     ```
+6. **Publish GitHub Release:**
+   - [ ] Upload `DeviceControl-v1.0.0-win-x64.zip`, `SHA256SUMS.txt`, and the source archive (`DeviceControl-1.0.0-src.zip` / GitHub tag archive).
+   - [ ] Paste the `[1.0.0]` release notes from [CHANGELOG.md](../CHANGELOG.md).
+   - [ ] Highlight the unsigned release verification steps in [docs/release.md](release.md), trust boundaries in [docs/trust-model.md](trust-model.md), and troubleshooting in [docs/faq.md](faq.md).

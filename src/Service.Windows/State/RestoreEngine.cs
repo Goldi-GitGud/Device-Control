@@ -2,35 +2,12 @@ using DeviceControl.Core.Logging;
 
 namespace DeviceControl.Service.Windows.State;
 
-/// <summary>
-/// Undoes everything the state file records, one restorer per mechanism, and rewrites the file
-/// with whatever could not be undone.
-/// </summary>
-/// <remarks>
-/// <para>
-/// <b>Safety first.</b> An entry leaves the file only when its prior state is genuinely back,
-/// or when its target no longer exists. A skipped mechanism — one this build cannot restore yet,
-/// or whose prior state it does not understand — stays recorded, so the next pass, or a later
-/// build, can still see it. Nothing here ever reports success for work it did not do.
-/// </para>
-/// <para>
-/// <b>One pass, one transaction.</b> The whole pass runs inside a single
-/// <see cref="StateStore.UpdateAsync"/> call, so an action completion that arrives while the
-/// restore is running cannot be lost between the read and the write.
-/// </para>
-/// <para>
-/// <b>A throwing restorer does not abort the pass.</b> It is recorded as a failure for that
-/// entry and the remaining entries are still attempted; a single broken mechanism must not
-/// leave the machine with every other change still applied.
-/// </para>
-/// </remarks>
 public sealed class RestoreEngine
 {
     private readonly StateStore _store;
     private readonly RestorerRegistry _restorers;
     private readonly ILogger _logger;
 
-    /// <summary>Creates an engine over one store and one restorer set.</summary>
     public RestoreEngine(StateStore store, RestorerRegistry restorers, ILogger logger)
     {
         _store = store ?? throw new ArgumentNullException(nameof(store));
@@ -38,12 +15,6 @@ public sealed class RestoreEngine
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
     }
 
-    /// <summary>Restores every recorded entry once.</summary>
-    /// <param name="cancellationToken">Cancellation between entries.</param>
-    /// <remarks>
-    /// Cancellation leaves the state file as it was: an interrupted pass has not restored
-    /// anything it did not write down, and the next pass starts from the same record.
-    /// </remarks>
     public async ValueTask<RestoreReport> RestoreAllAsync(CancellationToken cancellationToken = default)
     {
         var outcomes = new List<RestoreOutcome>();
@@ -174,15 +145,6 @@ public sealed class RestoreEngine
         return (MechanismOutcome(mechanism, attempt), attempt);
     }
 
-    /// <summary>
-    /// Calls a restorer and converts an unexpected exception into a failure for that entry.
-    /// </summary>
-    /// <remarks>
-    /// A restorer contract says "return a result, do not throw", but a restorer is OS-facing
-    /// code that will eventually throw something unforeseen. Treating that as one failed entry
-    /// keeps the rest of the pass alive; letting it escape would leave the machine half
-    /// restored with the record still claiming everything is pending.
-    /// </remarks>
     private static async ValueTask<RestoreAttempt> AttemptAsync(
         Func<ValueTask<RestoreAttempt>> call,
         CancellationToken cancellationToken)

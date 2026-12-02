@@ -156,14 +156,14 @@ public sealed class ActionNotificationPresenterTests
 
         Assert.Equal(3, sink.Messages.Count);
 
-        Assert.Equal("Panic: All off", sink.Messages[0].Title);
+        Assert.Equal("Lockdown: All off", sink.Messages[0].Title);
         Assert.Equal("All off (2/2): Mic, Camera.", sink.Messages[0].Message);
 
-        Assert.Equal("Panic: Partial off", sink.Messages[1].Title);
+        Assert.Equal("Lockdown: Partial off", sink.Messages[1].Title);
         Assert.Contains("1/2 off [Mic]", sink.Messages[1].Message, StringComparison.Ordinal);
         Assert.Contains("Issues: WiFi (service unavailable)", sink.Messages[1].Message, StringComparison.Ordinal);
 
-        Assert.Equal("Panic: Timed out", sink.Messages[2].Title);
+        Assert.Equal("Lockdown: Timed out", sink.Messages[2].Title);
         Assert.Contains("Issues: Ethernet (Timed out after 15s)", sink.Messages[2].Message, StringComparison.Ordinal);
     }
 
@@ -233,16 +233,16 @@ public sealed class ActionNotificationPresenterTests
 
         Assert.Equal(4, sink.Messages.Count);
 
-        Assert.Equal("Unpanic: Restored", sink.Messages[0].Title);
+        Assert.Equal("Lockdown: Restored", sink.Messages[0].Title);
         Assert.Equal("Restored 2 change(s); nothing is left to restore.", sink.Messages[0].Message);
 
-        Assert.Equal("Unpanic: Partial restore", sink.Messages[1].Title);
+        Assert.Equal("Lockdown: Partial restore", sink.Messages[1].Title);
         Assert.Equal("Restored 1, failed 1, still recorded 1.", sink.Messages[1].Message);
 
-        Assert.Equal("Unpanic: Restore failed", sink.Messages[2].Title);
+        Assert.Equal("Lockdown: Restore failed", sink.Messages[2].Title);
         Assert.Equal("The Device Control service did not answer.", sink.Messages[2].Message);
 
-        Assert.Equal("Unpanic: Restore failed", sink.Messages[3].Title);
+        Assert.Equal("Lockdown: Restore failed", sink.Messages[3].Title);
         Assert.Contains("panic.restore", sink.Messages[3].Message, StringComparison.Ordinal);
     }
 

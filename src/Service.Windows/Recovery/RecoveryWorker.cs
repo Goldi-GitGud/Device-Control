@@ -6,21 +6,6 @@ using DeviceControl.Service.Windows.State;
 
 namespace DeviceControl.Service.Windows.Recovery;
 
-/// <summary>
-/// Starts the service's recovery coordinator and its watchdog.
-/// </summary>
-/// <remarks>
-/// <para>
-/// Discovered by <see cref="ServiceWorkerCatalog"/> like any other worker: a public class with a
-/// parameterless constructor, no edit to the host. It owns the state store, the restore engine
-/// and the watchdog loop; the IPC worker reads the published coordinator per request.
-/// </para>
-/// <para>
-/// <b>Stopping does not restore.</b> A service stop is a reboot or an update, not the app
-/// exiting: the record must survive so boot restore can act on it. Only an explicit restore, a
-/// lost heartbeat, or a boot grace that expires removes a record.
-/// </para>
-/// </remarks>
 public sealed class RecoveryWorker : IServiceWorker
 {
     private CancellationTokenSource? _linked;
@@ -28,7 +13,6 @@ public sealed class RecoveryWorker : IServiceWorker
     private RecoveryCoordinator? _coordinator;
     private DeviceActionExecutor? _executor;
 
-    /// <inheritdoc />
     public async Task StartAsync(ServiceWorkerContext context, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(context);
@@ -54,7 +38,7 @@ public sealed class RecoveryWorker : IServiceWorker
         var store = new StateStore(context.Paths.StateFilePath, context.Logger);
         var restorers = RestorerRegistry.CreateDefault();
 
-        // Camera and physical network adapters (WiFi/Ethernet) are the privileged L2 families.
+        // Camera and physical network adapters (WiFi/Ethernet) require LocalSystem hardware control.
         // Their restorers are registered here next to the controllers the action handlers use.
         var camera = new CameraDeviceController(context.Logger);
         restorers.Register(new CameraDeviceRestorer(camera));
@@ -104,7 +88,6 @@ public sealed class RecoveryWorker : IServiceWorker
             "recovery.started");
     }
 
-    /// <inheritdoc />
     public async Task StopAsync(CancellationToken cancellationToken)
     {
         var linked = Interlocked.Exchange(ref _linked, null);
@@ -139,6 +122,7 @@ public sealed class RecoveryWorker : IServiceWorker
         if (coordinator is not null)
         {
             RecoveryServices.Release(coordinator);
+            coordinator.Dispose();
         }
     }
 }

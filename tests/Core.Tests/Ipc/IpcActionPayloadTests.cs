@@ -5,11 +5,6 @@ using Xunit;
 
 namespace DeviceControl.Core.Tests.Ipc;
 
-/// <summary>
-/// The <c>action</c> contract is the privileged side's only execution entry point, so its
-/// payload rules are pinned: an id from the device catalog, a token trigger, and nothing that
-/// could name a target.
-/// </summary>
 public sealed class IpcActionPayloadTests
 {
     private static JsonElement Element(string json) => JsonDocument.Parse(json).RootElement.Clone();

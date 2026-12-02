@@ -15,11 +15,6 @@ using IpcRecordingLogger = DeviceControl.Integration.Windows.Ipc.RecordingLogger
 
 namespace DeviceControl.Integration.Windows.Fuzz;
 
-/// <summary>
-/// Malformed-input fuzzing, framing boundary abuse, and connection-storm resilience tests for
-/// <see cref="IpcServerWorker"/>, <see cref="IpcStreamFraming"/>, <see cref="IpcCodec"/>, and
-/// <see cref="IpcRequestRouter"/> over real loopback named pipes.
-/// </summary>
 [Collection(StressCollection.Name)]
 public sealed class IpcFuzzTests
 {

@@ -6,21 +6,13 @@ using DeviceControl.Core.Status;
 
 namespace DeviceControl.App.Windows.Status;
 
-/// <summary>
-/// Deterministic presentation formatters for verified device status snapshots and action completions.
-/// </summary>
 public static class ActionStatusFormatter
 {
-    /// <summary>Maximum length accepted by the Windows tray tooltip.</summary>
     public const int MaxTraySummaryLength = 63;
 
     private const int MaxHighlightedFailedItems = 4;
 
-    /// <summary>
-    /// Formats a compact summary highlighting families currently verified <see cref="VerifiedActionState.Off"/>
-    /// or reporting recent failures, bounded to <see cref="MaxTraySummaryLength"/>.
-    /// </summary>
-    public static string FormatTraySummary(ActionStatusSnapshot snapshot)
+    public static string FormatTraySummary(ActionStatusSnapshot snapshot, bool privacyCurtainActive = false)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
 
@@ -49,6 +41,12 @@ public static class ActionStatusFormatter
             {
                 failedFamilies.Add(label);
             }
+        }
+
+        if (privacyCurtainActive)
+        {
+            allOn = false;
+            offFamilies.Add("Screen");
         }
 
         string summary;
@@ -80,10 +78,6 @@ public static class ActionStatusFormatter
         return Truncate(summary, MaxTraySummaryLength);
     }
 
-    /// <summary>
-    /// Formats a deterministic notification body including action id, mechanism, verified state,
-    /// duration, warnings/failures, and per-item failure highlights for partial or failed outcomes.
-    /// </summary>
     public static string FormatNotification(ActionCompleted completed)
     {
         ArgumentNullException.ThrowIfNull(completed);

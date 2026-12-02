@@ -6,9 +6,6 @@ using DeviceControl.Core.Models;
 
 namespace DeviceControl.App.Windows.Ui.Shortcuts;
 
-/// <summary>
-/// Settings page for configuring hotkey triggers and user-defined Launch / Audio actions.
-/// </summary>
 public sealed class ShortcutsPage : SettingsPageBase
 {
     private readonly ISettingsHostServices services;
@@ -50,14 +47,6 @@ public sealed class ShortcutsPage : SettingsPageBase
     private string? lastConflictQueryKey;
     private ConflictCheckSnapshot? lastConflictSnapshot;
 
-    /// <summary>
-    /// Initializes the shortcuts settings page.
-    /// </summary>
-    /// <param name="services">Host services for conflict checking and action testing.</param>
-    /// <param name="browseFile">
-    /// Optional file-picker delegate invoked when the user clicks <c>Browse...</c>.
-    /// Defaults to a WinForms <see cref="OpenFileDialog"/> opened only on user click.
-    /// </param>
     public ShortcutsPage(ISettingsHostServices services, Func<string?, string?>? browseFile = null)
     {
         ArgumentNullException.ThrowIfNull(services);
@@ -574,16 +563,12 @@ public sealed class ShortcutsPage : SettingsPageBase
         ResumeLayout(performLayout: true);
     }
 
-    /// <inheritdoc />
     public override string PageId => "shortcuts";
 
-    /// <inheritdoc />
     public override string Title => "Shortcuts";
 
-    /// <inheritdoc />
     public override int SortOrder => 20;
 
-    /// <inheritdoc />
     public override void LoadFromConfig(ConfigDocument document)
     {
         ArgumentNullException.ThrowIfNull(document);
@@ -636,7 +621,6 @@ public sealed class ShortcutsPage : SettingsPageBase
         });
     }
 
-    /// <inheritdoc />
     public override IReadOnlyList<ConfigError> ValidatePage()
     {
         InvalidateConflictCache();
@@ -653,7 +637,6 @@ public sealed class ShortcutsPage : SettingsPageBase
         return combined;
     }
 
-    /// <inheritdoc />
     public override ConfigDocument ApplyToConfig(ConfigDocument document)
     {
         ArgumentNullException.ThrowIfNull(document);
@@ -690,7 +673,6 @@ public sealed class ShortcutsPage : SettingsPageBase
         };
     }
 
-    /// <inheritdoc />
     public override void OnNavigatedTo()
     {
         base.OnNavigatedTo();
@@ -699,17 +681,12 @@ public sealed class ShortcutsPage : SettingsPageBase
         UpdateButtonStates();
     }
 
-    /// <inheritdoc />
     public override void OnNavigatedFrom()
     {
         base.OnNavigatedFrom();
         hotkeyCaptureBox.SetRecording(false);
     }
 
-    /// <summary>
-    /// Selects the trigger row at <paramref name="index"/> (or clears selection when negative)
-    /// and synchronizes the trigger editor fields.
-    /// </summary>
     public void SelectTrigger(int index)
     {
         SelectListViewRow(triggersListView, index);
@@ -719,10 +696,6 @@ public sealed class ShortcutsPage : SettingsPageBase
         }
     }
 
-    /// <summary>
-    /// Selects the custom action row at <paramref name="index"/> (or clears selection when negative)
-    /// and synchronizes the custom action editor fields.
-    /// </summary>
     public void SelectCustomAction(int index)
     {
         SelectListViewRow(customActionsListView, index);
@@ -732,10 +705,6 @@ public sealed class ShortcutsPage : SettingsPageBase
         }
     }
 
-    /// <summary>
-    /// Executes the currently selected trigger's (or selector's) action through
-    /// <see cref="ISettingsHostServices.RunActionAsync"/> with the <c>"ui-test"</c> trigger.
-    /// </summary>
     public async Task PreviewSelectedActionAsync()
     {
         if (isPreviewRunning || IsDisposed)
@@ -781,7 +750,6 @@ public sealed class ShortcutsPage : SettingsPageBase
         }
     }
 
-    /// <inheritdoc />
     protected override void Dispose(bool disposing)
     {
         if (disposing)
@@ -1897,7 +1865,7 @@ public sealed class ShortcutsPage : SettingsPageBase
     internal static string GetBrowseFileFilter(bool isLaunch) =>
         isLaunch
             ? "Programs and PowerShell Scripts (*.exe;*.ps1)|*.exe;*.ps1|Executables (*.exe)|*.exe|PowerShell Scripts (*.ps1)|*.ps1|All files (*.*)|*.*"
-            : "Audio files (*.wav;*.mp3;*.wma;*.ogg)|*.wav;*.mp3;*.wma;*.ogg|All files (*.*)|*.*";
+            : "Audio files (*.wav;*.mp3;*.m4a;*.aac;*.wma;*.flac)|*.wav;*.mp3;*.m4a;*.aac;*.wma;*.flac|All files (*.*)|*.*";
 
     private string? BrowseWithOpenFileDialog(string? currentPath)
     {

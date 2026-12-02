@@ -3,55 +3,45 @@ using DeviceControl.Core.Actions;
 
 namespace DeviceControl.App.Windows.Actions.Audio;
 
-/// <summary>
-/// Plays one configured WAV file, stopping the previous sound first.
-/// </summary>
-/// <remarks>
-/// <para>
-/// <b>Overlap policy:</b> the owner default is "restart the previous sound" (stop old, play new).
-/// Two requests never mix. All handlers that share one player must also share one gate object;
-/// <see cref="AudioActionHandlerProvider"/> does that, so stop/play pairs cannot interleave even
-/// between two different audio actions.
-/// </para>
-/// <para>
-/// <b>Readback:</b> asynchronous playback cannot be observed directly. The verified state is
-/// <c>playing &lt;path&gt; (async accepted)</c>, which records exactly what was verified: the OS
-/// accepted the asynchronous playback request. It does not claim that audio was audible.
-/// If the OS call fails, the result is <see cref="ActionStatus.Failed"/>.
-/// </para>
-/// <para>
-/// Only <c>.wav</c> files are supported by this build. Validation failures never throw.
-/// </para>
-/// </remarks>
 public sealed class AudioActionHandler : IActionHandler
 {
-    /// <summary>The stable mechanism label reported to the dispatcher.</summary>
     public const string MechanismName = "sound";
+
+    private static readonly HashSet<string> SupportedExtensionSet = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ".wav",
+        ".mp3",
+        ".m4a",
+        ".aac",
+        ".wma",
+        ".flac",
+    };
 
     private readonly string filePath;
     private readonly IAudioPlayer player;
     private readonly object gate;
 
-    /// <summary>
-    /// Creates a handler for one audio file.
-    /// </summary>
-    /// <param name="filePath">Absolute path to a <c>.wav</c> file.</param>
-    /// <param name="player">Playback seam; the default uses <c>winmm</c>.</param>
-    /// <param name="playbackGate">
-    /// Optional shared lock. Handlers that use the same player must pass the same object so a
-    /// stop/play pair cannot interleave with another handler's pair.
-    /// </param>
     public AudioActionHandler(string? filePath, IAudioPlayer? player = null, object? playbackGate = null)
     {
         this.filePath = filePath ?? string.Empty;
-        this.player = player ?? new WinmmAudioPlayer();
+        this.player = player ?? new HybridAudioPlayer();
         gate = playbackGate ?? new object();
     }
 
-    /// <inheritdoc />
+    public static IReadOnlyCollection<string> SupportedExtensions => SupportedExtensionSet;
+
+    public static bool IsSupportedExtension(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            return false;
+        }
+
+        return SupportedExtensionSet.Contains(Path.GetExtension(path.Trim()));
+    }
+
     public string Mechanism => MechanismName;
 
-    /// <inheritdoc />
     public ValueTask<ActionHandlerResult> ExecuteAsync(ActionContext context, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(context);
@@ -61,7 +51,7 @@ public sealed class AudioActionHandler : IActionHandler
         {
             return ValueTask.FromResult(ActionHandlerResult.Failed(
                 $"Audio action '{context.ActionId}' has no file configured.",
-                "Set $.actions[].file to an absolute .wav path."));
+                "Set $.actions[].file to an absolute audio file path (.wav, .mp3, .m4a, .aac, .wma, or .flac)."));
         }
 
         if (!ActionTargetPath.IsFullyQualifiedFile(filePath))
@@ -80,11 +70,11 @@ public sealed class AudioActionHandler : IActionHandler
                 "The configured path does not exist at invocation time."));
         }
 
-        if (!string.Equals(Path.GetExtension(filePath), ".wav", StringComparison.OrdinalIgnoreCase))
+        if (!IsSupportedExtension(filePath))
         {
             return ValueTask.FromResult(ActionHandlerResult.Failed(
-                $"Only .wav is supported in this build; '{filePath}' is not a .wav file.",
-                "Convert the file to WAV or remove the audio action."));
+                $"Unsupported audio format: '{filePath}'. Supported formats are .wav, .mp3, .m4a, .aac, .wma, and .flac.",
+                "Convert the file to a supported audio format or update the audio action."));
         }
 
         bool accepted;
@@ -111,7 +101,7 @@ public sealed class AudioActionHandler : IActionHandler
         {
             return ValueTask.FromResult(ActionHandlerResult.Failed(
                 $"The sound could not be played: the OS rejected '{filePath}'.",
-                DescribePlayerFailure(player.LastError)));
+                DescribePlayerFailure(player)));
         }
 
         return ValueTask.FromResult(ActionHandlerResult.Ok(
@@ -119,14 +109,19 @@ public sealed class AudioActionHandler : IActionHandler
             $"Playing {Path.GetFileName(filePath)}."));
     }
 
-    private static string DescribePlayerFailure(int win32Error)
+    private static string DescribePlayerFailure(IAudioPlayer player)
     {
-        if (win32Error == 0)
+        if (!string.IsNullOrWhiteSpace(player.LastErrorDetail))
         {
-            return "PlaySound returned false; no audio was started.";
+            return player.LastErrorDetail;
         }
 
-        return $"PlaySound failed (Win32 error {win32Error}: "
-            + Marshal.GetPInvokeErrorMessage(win32Error) + "); no audio was started.";
+        if (player.LastError == 0)
+        {
+            return "The audio player rejected playback; no audio was started.";
+        }
+
+        return $"PlaySound failed (Win32 error {player.LastError}: "
+            + Marshal.GetPInvokeErrorMessage(player.LastError) + "); no audio was started.";
     }
 }

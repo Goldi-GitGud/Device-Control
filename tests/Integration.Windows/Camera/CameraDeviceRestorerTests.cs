@@ -4,10 +4,6 @@ using Xunit;
 
 namespace DeviceControl.Integration.Windows.Camera;
 
-/// <summary>
-/// The camera restore path: a recorded disable must be undone, and an entry must survive only
-/// when the readback proves it is not resolved.
-/// </summary>
 public sealed class CameraDeviceRestorerTests
 {
     private const string CameraA = @"USB\VID_0001&PID_0001\A";

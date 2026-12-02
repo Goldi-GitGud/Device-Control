@@ -4,10 +4,6 @@ using DeviceControl.Core.Models;
 
 namespace DeviceControl.App.Windows.Ui.Shortcuts;
 
-/// <summary>
-/// Validation helpers matching <c>ConfigValidator</c> rules for custom Launch/Audio actions
-/// and hotkey triggers, shared between inline UI feedback and <see cref="ShortcutsPage.ValidatePage"/>.
-/// </summary>
 internal static class ShortcutsValidation
 {
     private const int MaxPathLength = 1024;

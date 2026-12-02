@@ -4,10 +4,6 @@ using DeviceControl.Core.Models;
 
 namespace DeviceControl.Core.Config;
 
-/// <summary>
-/// Validates the JSON tree before it is materialized. Every problem is reported with
-/// a JSON path and an expectation, and validation never stops at the first error.
-/// </summary>
 internal static class ConfigValidator
 {
     private const string RootPath = "$";
@@ -267,12 +263,15 @@ internal static class ConfigValidator
         switch (type.Value)
         {
             case ConfigActionType.Device:
-                if (idIsValid && !ConfigActionCatalog.IsDeviceAction(id))
+                if (idIsValid
+                    && !ConfigActionCatalog.IsDeviceAction(id)
+                    && !ConfigActionCatalog.IsScreenAction(id)
+                    && !ConfigActionCatalog.IsObsAction(id))
                 {
                     Add(
                         errors,
                         idPath,
-                        $"'{id}' is not a built-in device action (expected one of: {string.Join(", ", ConfigActionCatalog.DeviceActionIds)})");
+                        $"'{id}' is not a built-in device action (expected one of: {string.Join(", ", ConfigActionCatalog.DeviceActionIds)}, {string.Join(", ", ConfigActionCatalog.ScreenActionIds)}, {string.Join(", ", ConfigActionCatalog.ObsActionIds)})");
                 }
 
                 RejectField(properties, path, "executable", "device", errors);

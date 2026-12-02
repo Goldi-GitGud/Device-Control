@@ -1,3 +1,4 @@
+using DeviceControl.App.Windows.Tray;
 using DeviceControl.App.Windows.Ui.Devices;
 using DeviceControl.App.Windows.Ui.FirstRun;
 using DeviceControl.App.Windows.Ui.Logs;
@@ -8,9 +9,6 @@ using DeviceControl.App.Windows.Ui.Theme;
 
 namespace DeviceControl.App.Windows.Ui;
 
-/// <summary>
-/// Main WinForms settings shell hosting registered <see cref="ISettingsPage"/> views.
-/// </summary>
 public sealed class SettingsForm : Form
 {
     private const string BaseTitle = "Device Control — Settings";
@@ -33,11 +31,8 @@ public sealed class SettingsForm : Form
     private string? themeSaveError;
     private bool updatingNavigation;
     private bool closeConfirmed;
+    private Icon? windowIcon;
 
-    /// <summary>
-    /// Initializes the settings shell around <paramref name="services"/> and <paramref name="pages"/>
-    /// and immediately loads the current configuration.
-    /// </summary>
     public SettingsForm(
         ISettingsHostServices services,
         IReadOnlyList<ISettingsPage> pages,
@@ -56,6 +51,8 @@ public sealed class SettingsForm : Form
         SuspendLayout();
 
         Text = BaseTitle;
+        windowIcon = AppIcons.LoadWindowIcon();
+        Icon = windowIcon;
         AutoScaleMode = AutoScaleMode.Dpi;
         MinimumSize = new Size(760, 520);
         ClientSize = new Size(920, 620);
@@ -245,16 +242,12 @@ public sealed class SettingsForm : Form
         ApplyTheme(activeTheme);
     }
 
-    /// <summary>Session controller driving this settings shell.</summary>
     public SettingsSessionController Controller => controller;
 
-    /// <summary>Switches the active settings section by <paramref name="pageId"/>.</summary>
     public bool SelectPage(string pageId) => controller.SelectPage(pageId);
 
-    /// <summary>Reloads configuration from the host and refreshes all pages.</summary>
     public void ReloadFromHost() => controller.Load();
 
-    /// <summary>Validates, saves, and reloads configuration without closing the window.</summary>
     public SettingsSaveOutcome TryApply()
     {
         themeSaveError = null;
@@ -278,9 +271,6 @@ public sealed class SettingsForm : Form
         return outcome;
     }
 
-    /// <summary>
-    /// Attempts to validate, save, and reload configuration, closing the form only on success.
-    /// </summary>
     public bool TrySaveAndClose()
     {
         var outcome = TryApply();
@@ -299,10 +289,6 @@ public sealed class SettingsForm : Form
         return true;
     }
 
-    /// <summary>
-    /// Prompts to discard if unsaved changes exist, discards them when confirmed, and closes.
-    /// Returns false when the user cancels closing.
-    /// </summary>
     public bool TryCancelAndClose()
     {
         if (controller.HasUnsavedChanges)
@@ -328,9 +314,6 @@ public sealed class SettingsForm : Form
         return true;
     }
 
-    /// <summary>
-    /// Closes the form without showing an unsaved-changes discard prompt.
-    /// </summary>
     public void ForceCloseWithoutPrompt()
     {
         closeConfirmed = true;
@@ -340,9 +323,6 @@ public sealed class SettingsForm : Form
         }
     }
 
-    /// <summary>
-    /// Creates the default set of settings pages backed by <paramref name="services"/>.
-    /// </summary>
     public static IReadOnlyList<ISettingsPage> CreateDefaultPages(
         ISettingsHostServices services,
         string? themePath = null)
@@ -361,9 +341,6 @@ public sealed class SettingsForm : Form
         };
     }
 
-    /// <summary>
-    /// Creates the default settings shell hosting all standard settings pages.
-    /// </summary>
     public static SettingsForm CreateDefault(
         ISettingsHostServices services,
         Func<string, string, bool>? confirmDiscard = null,
@@ -383,14 +360,12 @@ public sealed class SettingsForm : Form
         return form;
     }
 
-    /// <inheritdoc />
     protected override void OnHandleCreated(EventArgs e)
     {
         base.OnHandleCreated(e);
         ApplyTheme(activeTheme);
     }
 
-    /// <inheritdoc />
     protected override void OnFormClosing(FormClosingEventArgs e)
     {
         base.OnFormClosing(e);
@@ -417,7 +392,6 @@ public sealed class SettingsForm : Form
         }
     }
 
-    /// <inheritdoc />
     protected override void Dispose(bool disposing)
     {
         if (disposing)
@@ -447,6 +421,10 @@ public sealed class SettingsForm : Form
                     page.Dispose();
                 }
             }
+
+            Icon = null;
+            windowIcon?.Dispose();
+            windowIcon = null;
         }
 
         base.Dispose(disposing);

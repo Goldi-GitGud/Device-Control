@@ -3,10 +3,6 @@ using Xunit;
 
 namespace DeviceControl.Core.Tests.Logging;
 
-/// <summary>
-/// The app writes one log per run; these tests pin the rule that keeps that directory bounded
-/// without deleting the new run's file, other products' files, or the newest evidence.
-/// </summary>
 public sealed class LogRetentionTests
 {
     private static readonly TimeSpan MaxAge = TimeSpan.FromDays(30);

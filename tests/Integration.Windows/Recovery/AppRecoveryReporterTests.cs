@@ -9,11 +9,6 @@ using RecordingLogger = DeviceControl.Integration.Windows.State.RecordingLogger;
 
 namespace DeviceControl.Integration.Windows.Recovery;
 
-/// <summary>
-/// The app's reporter against a real pipe and a real coordinator: the record is queued, the
-/// service acts on it, and both the clean-exit restore and the one-shot command read the same
-/// honest answer.
-/// </summary>
 public sealed class AppRecoveryReporterTests
 {
     private static AppRecoveryOptions Options(string pipeName) =>
@@ -436,10 +431,6 @@ public sealed class AppRecoveryReporterTests
         Assert.Single(harness.Mic.Calls);
     }
 
-    /// <summary>
-    /// A restore pass touches every recorded device, so it gets its own budget. The ordinary
-    /// request timeout would report a false "unavailable" while the pass kept running.
-    /// </summary>
     [Fact]
     public async Task Restore_GetsItsOwnBudgetInsteadOfTheGeneralRequestTimeout()
     {
@@ -489,11 +480,6 @@ public sealed class AppRecoveryReporterTests
         Assert.NotNull(outcome.Message);
     }
 
-    /// <summary>
-    /// A record must not reach the service before a heartbeat has named this session. If it did,
-    /// it would be stamped with the crashed predecessor's id still in the state file, and this
-    /// session's own first heartbeat would restore the change it had just made.
-    /// </summary>
     [Fact]
     public async Task ARecordThatRacesTheFirstHeartbeat_IsNotStampedWithThePreviousInstance()
     {
@@ -552,10 +538,6 @@ public sealed class AppRecoveryReporterTests
         Assert.Empty(harness.Mic.Calls);
     }
 
-    /// <summary>
-    /// The service can restore while the app is alive (watchdog after a long sleep, a retry, or a
-    /// manual restore). The app must stop claiming a local change the service already put back.
-    /// </summary>
     [Fact]
     public async Task AServiceSideRestoreWhileTheAppIsAlive_ClearsTheLocalClaim()
     {
@@ -586,11 +568,6 @@ public sealed class AppRecoveryReporterTests
         Assert.Single(harness.Mic.Calls);
     }
 
-    /// <summary>
-    /// A shutdown whose budget expires while the request is in flight is the same "unreachable"
-    /// case as a failed request: the service never confirmed the record, so the app must still
-    /// undo locally instead of leaving the microphone muted.
-    /// </summary>
     [Fact]
     public async Task CleanExitWithAnExpiredBudget_StillUndoesTheLocalChange()
     {
@@ -617,12 +594,6 @@ public sealed class AppRecoveryReporterTests
         Assert.Contains("unmuted locally", outcome.Message);
     }
 
-    /// <summary>
-    /// The heartbeat repeats every few seconds while a change waits to be restored. Reporting the
-    /// same pending state on every beat turns one muted microphone into hundreds of identical
-    /// lines (182 in 34 minutes on this machine), so the line belongs to the episode, while a
-    /// second, later episode must still be reported.
-    /// </summary>
     [Fact]
     public async Task PendingIsLoggedOncePerEpisodeNotOncePerHeartbeat()
     {

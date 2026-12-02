@@ -8,48 +8,10 @@ using DeviceControl.Core.Logging;
 
 namespace DeviceControl.App.Windows.Recovery;
 
-/// <summary>
-/// The app's half of recovery: it proves the app is alive, tells the service what it changed,
-/// and asks the service to put everything back on the way out.
-/// </summary>
-/// <remarks>
-/// <para>
-/// <b>Record after the change, never instead of it.</b> The app still owns the cut (decision 7);
-/// this class only reports it. A record failure does not undo the action, but it is never
-/// silent: the user is told that if Device Control stops, the change may not be undone.
-/// </para>
-/// <para>
-/// <b>Queued, retried, and replaceable.</b> A dispatcher observer must not block, so a change is
-/// queued and delivered by one background loop. Retries stop as soon as the service accepts the
-/// request. A newer request for the same mechanism replaces the older one, so a mic that was
-/// turned off and back on is never left recorded as off.
-/// </para>
-/// <para>
-/// <b>Clean exit is a real restore.</b> The reporter asks the service first, because the service
-/// owns the undo (decision 10). When the service cannot be reached at all, it puts the
-/// microphone back itself and queues a forget so the stale record cannot undo the undo; when the
-/// service answers but could not finish, the record is left with the service to retry.
-/// </para>
-/// <para>
-/// <b>No record before the first heartbeat.</b> The state file carries one owner instance id, so
-/// the service can only stamp a record with the session that a heartbeat named. A record sent
-/// first would inherit the id a crashed predecessor left behind, and this session's own first
-/// heartbeat would then restore the change it had just made. <see cref="FlushAsync"/> therefore
-/// sends a heartbeat itself when this session has not confirmed one yet.
-/// </para>
-/// <para>
-/// <b>The service can restore while the app is alive.</b> The watchdog, a retry, or a manual
-/// restore can consume the service's records between two heartbeats. A heartbeat that reports no
-/// pending entries and no queued record therefore clears the matching local claims: the service
-/// already put those mechanisms back, and the app must not keep claiming an undo that is gone.
-/// </para>
-/// </remarks>
 public sealed class AppRecoveryReporter : IAsyncDisposable
 {
-    /// <summary>State-file mechanism key for the microphone (docs/state-schema.md).</summary>
     internal const string MicMechanism = "mic";
 
-    /// <summary>State-file mechanism key for the Bluetooth radio (docs/state-schema.md).</summary>
     internal const string BluetoothMechanism = "bluetooth";
 
     private const string UnmutedState = "unmuted";
@@ -66,10 +28,6 @@ public sealed class AppRecoveryReporter : IAsyncDisposable
     private readonly Dictionary<string, PendingChange> pending = new(StringComparer.Ordinal);
     private readonly HashSet<string> locallyChanged = new(StringComparer.Ordinal);
 
-    /// <summary>
-    /// The action that undoes each locally changed mechanism. The pending request may already
-    /// have reached the service, so the undo cannot rely on that queue still holding it.
-    /// </summary>
     private readonly Dictionary<string, string> undoActions = new(StringComparer.Ordinal);
     private readonly SemaphoreSlim wake = new(0, int.MaxValue);
     private readonly SemaphoreSlim flushGate = new(1, 1);
@@ -85,26 +43,8 @@ public sealed class AppRecoveryReporter : IAsyncDisposable
     private bool degradedNotified;
     private volatile bool heartbeatConfirmed;
 
-    /// <summary>
-    /// The pending count the last <c>recovery.pending</c> line reported, or -1 when nothing is
-    /// pending. The heartbeat runs every few seconds, so logging the same pending state each time
-    /// turns one muted microphone into hundreds of identical lines.
-    /// </summary>
     private int loggedPendingCount = -1;
 
-    /// <summary>Creates the reporter over a private pipe name and options; used by tests.</summary>
-    /// <param name="logger">The app log.</param>
-    /// <param name="options">Timing and transport policy.</param>
-    /// <param name="notify">Optional degraded-state notification sink (title, message).</param>
-    /// <param name="localUndo">
-    /// Optional in-session undo used when the service cannot restore. It receives the state
-    /// mechanism key and returns true only when the prior state is back.
-    /// </param>
-    /// <param name="client">
-    /// Optional IPC client to share with other privileged callers. When supplied, the reporter
-    /// owns and disposes it; the service serves one connection at a time, so sharing keeps an
-    /// action from waiting behind the live recovery pipe.
-    /// </param>
     public AppRecoveryReporter(
         ILogger logger,
         AppRecoveryOptions? options = null,
@@ -119,13 +59,10 @@ public sealed class AppRecoveryReporter : IAsyncDisposable
         this.client = client ?? new IpcClient(this.options.ClientOptions, logger);
     }
 
-    /// <summary>The app session id sent with every heartbeat.</summary>
     public Guid AppInstanceId { get; } = Guid.NewGuid();
 
-    /// <summary>True once the heartbeat and record loops are running.</summary>
     public bool IsStarted => Volatile.Read(ref started) != 0;
 
-    /// <summary>Starts the heartbeat and record loops. Safe to call once.</summary>
     public void Start()
     {
         ObjectDisposedException.ThrowIf(Volatile.Read(ref disposed) != 0, this);
@@ -144,10 +81,6 @@ public sealed class AppRecoveryReporter : IAsyncDisposable
             "recovery.reporter_started");
     }
 
-    /// <summary>
-    /// Dispatcher observer: queues a record or a forget. Must return immediately.
-    /// </summary>
-    /// <param name="completed">The action outcome just published.</param>
     public void OnCompleted(ActionCompleted completed)
     {
         ArgumentNullException.ThrowIfNull(completed);
@@ -183,8 +116,6 @@ public sealed class AppRecoveryReporter : IAsyncDisposable
         wake.Release();
     }
 
-    /// <summary>True when this session has a locally applied change for the mechanism.</summary>
-    /// <param name="mechanism">State-file mechanism key, for example <c>mic</c>.</param>
     public bool HasLocalChange(string mechanism)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(mechanism);
@@ -194,10 +125,6 @@ public sealed class AppRecoveryReporter : IAsyncDisposable
         }
     }
 
-    /// <summary>
-    /// Manual restore: delivers queued records, then asks the service to restore everything.
-    /// </summary>
-    /// <param name="cancellationToken">Caller budget.</param>
     public async ValueTask<RecoveryRestoreOutcome> RestoreAllAsync(
         CancellationToken cancellationToken)
     {
@@ -206,11 +133,6 @@ public sealed class AppRecoveryReporter : IAsyncDisposable
         return await UndoLocallyIfNeededAsync(outcome, cancellationToken).ConfigureAwait(false);
     }
 
-    /// <summary>
-    /// Clean exit: stop the loops, deliver what can still be delivered, and ask the service to
-    /// restore everything. Safe to call once; the client is disposed afterwards.
-    /// </summary>
-    /// <param name="cancellationToken">Whole-shutdown budget.</param>
     public async ValueTask<RecoveryRestoreOutcome> RestoreAndStopAsync(
         CancellationToken cancellationToken)
     {
@@ -255,7 +177,6 @@ public sealed class AppRecoveryReporter : IAsyncDisposable
         return outcome;
     }
 
-    /// <inheritdoc />
     public async ValueTask DisposeAsync()
     {
         if (Interlocked.Exchange(ref disposed, 1) != 0)
@@ -267,23 +188,6 @@ public sealed class AppRecoveryReporter : IAsyncDisposable
         await DisposeClientAsync().ConfigureAwait(false);
     }
 
-    /// <summary>
-    /// Turns a completed action into a recovery change, or null when the action changed nothing
-    /// the service owns.
-    /// </summary>
-    /// <remarks>
-    /// <para>
-    /// Only the mic and Bluetooth device ids are understood today. The decision uses per-item
-    /// readback, not the requested action: a repeat <c>mic.off</c> on an already-muted
-    /// microphone changed nothing and must not record a prior "unmuted" state, because restoring
-    /// it later would open a microphone the user had muted. The same rule keeps a repeat
-    /// <c>bluetooth.off</c> from claiming the radio was on.
-    /// </para>
-    /// <para>
-    /// An <c>mic.off</c> with no active endpoint still records: the off-state guard will mute a
-    /// microphone that appears later, and that change belongs to this session too.
-    /// </para>
-    /// </remarks>
     internal static bool TryBuildChange(ActionCompleted completed, out PendingChange change)
     {
         change = default!;
@@ -353,15 +257,6 @@ public sealed class AppRecoveryReporter : IAsyncDisposable
         }
     }
 
-    /// <summary>
-    /// Turns a Bluetooth action into the radio record, using the same "only a real change is a
-    /// record" rule as the microphone.
-    /// </summary>
-    /// <remarks>
-    /// The schema stores one mechanism entry per key, so the record is aggregate: <c>on</c> means
-    /// "at least one radio was on before the cut". The reference host has a single radio; on a
-    /// machine with several, the restorer puts every radio into that recorded state.
-    /// </remarks>
     private static bool TryBuildBluetoothChange(ActionCompleted completed, out PendingChange change)
     {
         change = default!;
@@ -590,7 +485,6 @@ public sealed class AppRecoveryReporter : IAsyncDisposable
         }
     }
 
-    /// <summary>Delivers every queued change; false when one failed and stays queued.</summary>
     private async ValueTask<bool> FlushAsync(CancellationToken cancellationToken)
     {
         await flushGate.WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -682,15 +576,6 @@ public sealed class AppRecoveryReporter : IAsyncDisposable
         return outcome;
     }
 
-    /// <summary>
-    /// Last-resort undo when the service cannot be reached: puts the mechanism back in this
-    /// session and queues a forget, so a stale record cannot undo the undo later.
-    /// </summary>
-    /// <remarks>
-    /// Only an unreachable service triggers this. When the service answered, it owns the retry
-    /// and its record must stay intact; guessing which entry it restored would risk unmuting a
-    /// microphone twice or clearing a record that is still needed.
-    /// </remarks>
     private async ValueTask<RecoveryRestoreOutcome> UndoLocallyIfNeededAsync(
         RecoveryRestoreOutcome outcome,
         CancellationToken cancellationToken)
@@ -714,10 +599,6 @@ public sealed class AppRecoveryReporter : IAsyncDisposable
         return undone;
     }
 
-    /// <summary>
-    /// Puts every locally changed mechanism back in this session and queues a forget, without
-    /// waiting for the link. Returns false when the outcome already answered or no undo worked.
-    /// </summary>
     private bool TryUndoLocally(RecoveryRestoreOutcome outcome, out RecoveryRestoreOutcome updated)
     {
         updated = outcome;
@@ -852,14 +733,6 @@ public sealed class AppRecoveryReporter : IAsyncDisposable
         }
     }
 
-    /// <summary>
-    /// Clears local claims for changes the service already restored on its own.
-    /// </summary>
-    /// <remarks>
-    /// The heartbeat response is authoritative only when the service reports a usable file with
-    /// nothing pending and this reporter has no queued change. A queued change may simply not
-    /// have reached the service yet; dropping it would lose the only copy of the undo.
-    /// </remarks>
     private void ClearLocalClaimsRestoredByService()
     {
         int cleared;
@@ -931,28 +804,18 @@ public sealed class AppRecoveryReporter : IAsyncDisposable
         }
     }
 
-    /// <summary>One queued record or forget request for one mechanism.</summary>
     internal sealed record PendingChange
     {
-        /// <summary>State-file mechanism key.</summary>
         public required string Mechanism { get; init; }
 
-        /// <summary>Action that produced the change, for the audit log.</summary>
         public required string ActionId { get; init; }
 
-        /// <summary>State to restore, meaningful when <see cref="RestoreRequired"/> is true.</summary>
         public required string PriorState { get; init; }
 
-        /// <summary>True to record, false to forget.</summary>
         public required bool RestoreRequired { get; init; }
 
-        /// <summary>
-        /// The action that puts this mechanism back if the service cannot. Used by the
-        /// last-resort local undo after the request may already have reached the service.
-        /// </summary>
         public required string UndoActionId { get; init; }
 
-        /// <summary>Ordering token so a newer request is not removed by an older success.</summary>
         public long Version { get; init; }
     }
 }

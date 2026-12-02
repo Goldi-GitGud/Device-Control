@@ -3,48 +3,38 @@ using DeviceControl.Core.Actions;
 
 namespace DeviceControl.App.Windows.Actions.Panic;
 
-/// <summary>
-/// Formats <c>panic.all</c> <see cref="ActionResult"/> outcomes into concise titles and body text
-/// suited for Windows tray balloon notifications.
-/// </summary>
 public static class PanicNotificationFormatter
 {
-    /// <summary>Default maximum length for tray balloon body text.</summary>
     public const int DefaultMaxBodyLength = 240;
 
-    /// <summary>Formats both the balloon title and body for a panic outcome.</summary>
     public static (string Title, string Body) FormatBalloon(
         ActionResult result,
         int maxBodyLength = DefaultMaxBodyLength) =>
         (FormatTitle(result), FormatBody(result, maxBodyLength));
 
-    /// <summary>Formats a short tray balloon title reflecting the overall panic outcome.</summary>
     public static string FormatTitle(ActionResult result)
     {
         ArgumentNullException.ThrowIfNull(result);
 
         if (result.Status == ActionStatus.Ok)
         {
-            return "Panic: All off";
+            return "Lockdown: All off";
         }
 
         if (result.Status == ActionStatus.Partial)
         {
-            return "Panic: Partial off";
+            return "Lockdown: Partial off";
         }
 
         return result.Failure switch
         {
-            ActionFailureKind.SuppressedByRepeatGuard => "Panic: Suppressed",
-            ActionFailureKind.TimedOut => "Panic: Timed out",
-            ActionFailureKind.Cancelled => "Panic: Cancelled",
-            _ => "Panic: Failed",
+            ActionFailureKind.SuppressedByRepeatGuard => "Lockdown: Suppressed",
+            ActionFailureKind.TimedOut => "Lockdown: Timed out",
+            ActionFailureKind.Cancelled => "Lockdown: Cancelled",
+            _ => "Lockdown: Failed",
         };
     }
 
-    /// <summary>
-    /// Formats per-member outcomes into a concise tray balloon body bounded by <paramref name="maxLength"/>.
-    /// </summary>
     public static string FormatBody(ActionResult result, int maxLength = DefaultMaxBodyLength)
     {
         ArgumentNullException.ThrowIfNull(result);
@@ -84,8 +74,8 @@ public static class PanicNotificationFormatter
         return result.Status switch
         {
             ActionStatus.Ok => "All configured devices are off.",
-            ActionStatus.Partial => "Panic cut completed partially.",
-            _ => "Panic cut failed.",
+            ActionStatus.Partial => "Lockdown cut completed partially.",
+            _ => "Lockdown cut failed.",
         };
     }
 

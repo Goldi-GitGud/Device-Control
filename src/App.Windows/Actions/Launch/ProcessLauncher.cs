@@ -3,17 +3,8 @@ using System.Diagnostics;
 
 namespace DeviceControl.App.Windows.Actions.Launch;
 
-/// <summary>
-/// Starts processes with <see cref="Process.Start(ProcessStartInfo)"/>.
-/// </summary>
-/// <remarks>
-/// Every failure path returns a <see cref="ProcessLaunchResult"/>; a launch never throws into
-/// the dispatcher. The <see cref="Process"/> object is disposed after its id is read, which does
-/// not affect the started process.
-/// </remarks>
 public sealed class ProcessLauncher : IProcessLauncher
 {
-    /// <inheritdoc />
     public ProcessLaunchResult Start(ProcessStartInfo startInfo)
     {
         ArgumentNullException.ThrowIfNull(startInfo);

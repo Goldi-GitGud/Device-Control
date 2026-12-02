@@ -6,10 +6,6 @@ using Xunit;
 
 namespace DeviceControl.Integration.Windows.Acceptance;
 
-/// <summary>
-/// M1 exit criterion: an action with no handler fails visibly. It must never be reported as
-/// success, and the failure must reach the log at error level.
-/// </summary>
 [Collection(AcceptanceCollection.Name)]
 public sealed class FailureVisibilityAcceptanceTests
 {

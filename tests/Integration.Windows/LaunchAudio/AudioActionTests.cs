@@ -4,10 +4,6 @@ using Xunit;
 
 namespace DeviceControl.Integration.Windows.LaunchAudio;
 
-/// <summary>
-/// Audio action behaviour: restart (never mix), validation of the path and format, and honest
-/// failure reporting. Every test uses a fake player, so no sound is played.
-/// </summary>
 public sealed class AudioActionTests : IDisposable
 {
     private readonly TempWorkspace workspace = new();
@@ -81,10 +77,15 @@ public sealed class AudioActionTests : IDisposable
         Assert.Empty(player.Calls);
     }
 
-    [Fact]
-    public async Task NonWavFile_FailsWithTheFormatLimitation()
+    [Theory]
+    [InlineData("clip.mp3")]
+    [InlineData("clip.m4a")]
+    [InlineData("clip.aac")]
+    [InlineData("clip.wma")]
+    [InlineData("clip.flac")]
+    public async Task SupportedCompressedFormats_AreAcceptedAndForwardedToPlayer(string fileName)
     {
-        var file = workspace.CreateFile("clip.mp3", "not really audio");
+        var file = workspace.CreateFile(fileName, "stub audio payload");
         var player = new FakeAudioPlayer();
         var handler = new AudioActionHandler(file, player, new object());
 
@@ -92,8 +93,24 @@ public sealed class AudioActionTests : IDisposable
             ActionContexts.For("audio.clip"),
             CancellationToken.None);
 
+        Assert.Equal(ActionStatus.Ok, result.Status);
+        Assert.Equal("playing " + file + " (async accepted)", result.VerifiedState);
+        Assert.Equal(new[] { "stop", "play:" + file }, player.Calls);
+    }
+
+    [Fact]
+    public async Task UnsupportedExtension_FailsWithFormatError()
+    {
+        var file = workspace.CreateFile("notes.txt", "not audio");
+        var player = new FakeAudioPlayer();
+        var handler = new AudioActionHandler(file, player, new object());
+
+        var result = await handler.ExecuteAsync(
+            ActionContexts.For("audio.notes"),
+            CancellationToken.None);
+
         Assert.Equal(ActionStatus.Failed, result.Status);
-        Assert.Contains("only .wav is supported in this build", result.Message!, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("Unsupported audio format", result.Message!, StringComparison.OrdinalIgnoreCase);
         Assert.Empty(player.Calls);
     }
 

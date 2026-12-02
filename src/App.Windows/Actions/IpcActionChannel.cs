@@ -6,58 +6,27 @@ using DeviceControl.Core.Logging;
 
 namespace DeviceControl.App.Windows.Actions;
 
-/// <summary>
-/// Sends one built-in device action to the privileged side and returns what it read back.
-/// </summary>
-/// <remarks>
-/// The app names an action id and a trigger; it never names a device. The service resolves its
-/// own targets and records what it changed, so nothing here builds a device record.
-/// </remarks>
 public interface IPrivilegedActionChannel
 {
-    /// <summary>Executes one built-in device action through the service.</summary>
     ValueTask<ActionHandlerResult> ExecuteAsync(
         string actionId,
         string trigger,
         CancellationToken cancellationToken);
 }
 
-/// <summary>
-/// The <see cref="IpcOperations.Action"/> client used by handlers whose mechanism runs in
-/// session 0.
-/// </summary>
-/// <remarks>
-/// <para>
-/// <b>One connection, shared with recovery.</b> The service serves one client connection at a
-/// time on purpose, so a second client would wait behind the recovery reporter's live pipe. The
-/// tray therefore passes the reporter's client here; the client's own gate serialises an action
-/// against a heartbeat without either call tripping over the other.
-/// </para>
-/// <para>
-/// <b>Failure is a result, not an exception.</b> A service that is not installed, a refused
-/// action, and a missing readback all become a failed <see cref="ActionHandlerResult"/>, so the
-/// dispatcher and the tray report them like any other handler failure.
-/// </para>
-/// </remarks>
 public sealed class IpcActionChannel : IPrivilegedActionChannel
 {
-    /// <summary>
-    /// Budget for one action. The service's own action budget is 10 s; the client waits longer
-    /// so it observes the service's typed answer instead of racing it with a shorter timeout.
-    /// </summary>
     public static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(15);
 
     private readonly IpcClient _client;
     private readonly ILogger _logger;
 
-    /// <summary>Creates the channel over the shared IPC client.</summary>
     public IpcActionChannel(IpcClient client, ILogger logger)
     {
         _client = client ?? throw new ArgumentNullException(nameof(client));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
     }
 
-    /// <inheritdoc />
     public async ValueTask<ActionHandlerResult> ExecuteAsync(
         string actionId,
         string trigger,

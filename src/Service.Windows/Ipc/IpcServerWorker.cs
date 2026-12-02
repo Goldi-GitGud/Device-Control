@@ -10,28 +10,6 @@ using Microsoft.Win32.SafeHandles;
 
 namespace DeviceControl.Service.Windows.Ipc;
 
-/// <summary>
-/// Serves the frozen IPC contract on a local named pipe.
-/// </summary>
-/// <remarks>
-/// <para>
-/// <b>Bounded concurrent connections.</b> The worker serves up to
-/// <see cref="IpcServerOptions.MaxConcurrentConnections"/> clients simultaneously while keeping
-/// one extra pipe instance listening at all times so the pipe name is never unowned. One
-/// persistent client (such as the tray heartbeat loop or a misbehaving local process) cannot
-/// starve <c>--restore</c> or parallel privileged actions.
-/// </para>
-/// <para>
-/// <b>The DACL is attached at creation.</b> A listening pipe can be connected before
-/// <c>ConnectNamedPipe</c> runs, so applying the DACL afterwards would leave a window.
-/// </para>
-/// <para>
-/// <b>Fail closed.</b> A caller whose process or token cannot be read is refused, and a
-/// caller without the <c>INTERACTIVE</c> logon SID is refused even if the DACL let it
-/// connect. Both are logged. Identity is resolved again for every request (decision 8) and
-/// must still match the process that opened the connection.
-/// </para>
-/// </remarks>
 public sealed class IpcServerWorker : IServiceWorker
 {
     private const int MinConcurrentConnections = 1;
@@ -50,20 +28,11 @@ public sealed class IpcServerWorker : IServiceWorker
     private IpcRequestRouter? _router;
     private Task? _loop;
 
-    /// <summary>Creates the production worker. Discovered by <c>ServiceWorkerCatalog</c>.</summary>
     public IpcServerWorker()
         : this(IpcServerOptions.Default)
     {
     }
 
-    /// <summary>Creates a worker with explicit options; used by tests.</summary>
-    /// <param name="options">Pipe name, DACL and timeouts.</param>
-    /// <param name="recovery">
-    /// Recovery coordinator resolver, or null for the process-wide one.
-    /// </param>
-    /// <param name="actions">
-    /// Action executor resolver, or null for the process-wide one.
-    /// </param>
     public IpcServerWorker(
         IpcServerOptions options,
         Func<RecoveryCoordinator?>? recovery = null,
@@ -101,17 +70,12 @@ public sealed class IpcServerWorker : IServiceWorker
             _options.MaxConcurrentConnections);
     }
 
-    /// <summary>
-    /// The pipe mode used for every instance. Internal so a test can assert that the
-    /// remote-client flag is present.
-    /// </summary>
     internal static uint BuildPipeMode() =>
         IpcNativeMethods.PipeTypeByte
         | IpcNativeMethods.PipeReadModeByte
         | IpcNativeMethods.PipeWait
         | IpcNativeMethods.PipeRejectRemoteClients;
 
-    /// <inheritdoc />
     public Task StartAsync(ServiceWorkerContext context, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(context);
@@ -137,7 +101,6 @@ public sealed class IpcServerWorker : IServiceWorker
         return Task.CompletedTask;
     }
 
-    /// <inheritdoc />
     public async Task StopAsync(CancellationToken cancellationToken)
     {
         var loop = _loop;
@@ -161,10 +124,6 @@ public sealed class IpcServerWorker : IServiceWorker
         }
     }
 
-    /// <summary>
-    /// Replaces a listening pipe instance that failed before accept completed, keeping the pipe
-    /// name continuously owned whenever another instance slot is available.
-    /// </summary>
     private NamedPipeServerStream ReplaceBrokenPipe(NamedPipeServerStream broken)
     {
         try
@@ -408,15 +367,6 @@ public sealed class IpcServerWorker : IServiceWorker
         }
     }
 
-    /// <summary>
-    /// Re-resolves the caller for one request and proves it is the same caller that opened the
-    /// connection.
-    /// </summary>
-    /// <remarks>
-    /// Returns null after logging when the caller cannot be identified or no longer matches.
-    /// The caller then closes the connection: a request from a process this server cannot
-    /// name is not served, even on an already-accepted connection.
-    /// </remarks>
     private PipeCallerIdentity? ResolveRequestCaller(
         NamedPipeServerStream pipe,
         PipeCallerIdentity connectionIdentity)

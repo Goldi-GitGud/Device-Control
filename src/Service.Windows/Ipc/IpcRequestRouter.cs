@@ -7,30 +7,6 @@ using DeviceControl.Service.Windows.State;
 
 namespace DeviceControl.Service.Windows.Ipc;
 
-/// <summary>
-/// Turns one decoded request into one response.
-/// </summary>
-/// <remarks>
-/// <para>
-/// <b>Defence in depth.</b> The codec already refuses a non-request, an unknown operation and
-/// a contract violation, so those branches are unreachable for a frame that arrived over the
-/// pipe. They stay here because the router is also the place a future caller (a test, or an
-/// in-process caller) could reach without the codec, and because a silent default would be
-/// worse than a typed refusal.
-/// </para>
-/// <para>
-/// <b>Read-only is Debug, refusals are Warning.</b> A <c>status</c> probe is noise once
-/// heartbeats land, so it does not go to the log at Information. Refusals do, because they
-/// are the audit trail D8 asks for. State-changing operations log at Information with the
-/// caller identity inside the coordinator.
-/// </para>
-/// <para>
-/// <b>Recovery and action execution are resolved per request.</b> Worker start order is
-/// alphabetical, so the IPC worker may be serving before the worker that publishes the
-/// coordinator or the action executor. A request in that window is answered <c>Unavailable</c>;
-/// it is never treated as a success.
-/// </para>
-/// </remarks>
 public sealed class IpcRequestRouter
 {
     private readonly ILogger _logger;
@@ -39,18 +15,6 @@ public sealed class IpcRequestRouter
     private readonly Func<RecoveryCoordinator?> _recovery;
     private readonly Func<IActionCommandExecutor?> _actions;
 
-    /// <summary>Creates a router.</summary>
-    /// <param name="logger">The service log.</param>
-    /// <param name="serviceProcessId">Process id reported by <c>status</c>.</param>
-    /// <param name="startedAtUtc">UTC start time reported by <c>status</c>.</param>
-    /// <param name="recovery">
-    /// Resolves the recovery coordinator per request. Null uses the process-wide coordinator,
-    /// which is how the production worker is composed; a test supplies its own.
-    /// </param>
-    /// <param name="actions">
-    /// Resolves the privileged action executor per request. Null uses the process-wide executor,
-    /// for the same reason as <paramref name="recovery"/>.
-    /// </param>
     public IpcRequestRouter(
         ILogger logger,
         int serviceProcessId,
@@ -65,10 +29,6 @@ public sealed class IpcRequestRouter
         _actions = actions ?? (static () => ActionServices.Current);
     }
 
-    /// <summary>Routes one request.</summary>
-    /// <param name="request">A decoded request envelope.</param>
-    /// <param name="caller">The resolved pipe caller, for the log.</param>
-    /// <param name="cancellationToken">Budget token supplied by the server.</param>
     public ValueTask<IpcEnvelope> RouteAsync(
         IpcEnvelope request,
         PipeCallerIdentity caller,
@@ -159,7 +119,7 @@ public sealed class IpcRequestRouter
         try
         {
             var snapshot = await recovery
-                .HeartbeatAsync(payload!, caller.Describe(), cancellationToken)
+                .HeartbeatAsync(payload!, caller.Describe(), cancellationToken, caller.ProcessId)
                 .ConfigureAwait(false);
             return IpcMessages.Success(request, SerializeSnapshot(snapshot));
         }
@@ -447,11 +407,6 @@ public sealed class IpcRequestRouter
             },
             IpcJson.Options);
 
-    /// <summary>
-    /// Answers an implemented operation that this build has no handler for. Unreachable for a
-    /// frame that got this far in a released build, but a silent default would hide a routing
-    /// mistake, so the refusal is logged like any other.
-    /// </summary>
     private ValueTask<IpcEnvelope> RefuseUnrouted(IpcEnvelope request, PipeCallerIdentity caller)
     {
         _logger.Warning(

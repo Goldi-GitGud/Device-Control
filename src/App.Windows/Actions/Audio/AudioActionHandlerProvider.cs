@@ -4,14 +4,22 @@ using DeviceControl.Core.Models;
 
 namespace DeviceControl.App.Windows.Actions.Audio;
 
-/// <summary>
-/// Registers one <see cref="AudioActionHandler"/> for every <c>audio</c> action in the
-/// configuration, sharing one <see cref="WinmmAudioPlayer"/> and one playback gate so no two
-/// sounds can interleave their stop/play pair.
-/// </summary>
-public sealed class AudioActionHandlerProvider : IActionHandlerProvider
+public sealed class AudioActionHandlerProvider : IActionHandlerProvider, IDisposable
 {
-    /// <inheritdoc />
+    private readonly IAudioPlayer player;
+    private readonly object playbackGate = new();
+    private int disposed;
+
+    public AudioActionHandlerProvider()
+        : this(new HybridAudioPlayer())
+    {
+    }
+
+    internal AudioActionHandlerProvider(IAudioPlayer player)
+    {
+        this.player = player ?? throw new ArgumentNullException(nameof(player));
+    }
+
     public void RegisterHandlers(ActionHandlerRegistry registry, ConfigDocument config)
     {
         ArgumentNullException.ThrowIfNull(registry);
@@ -26,16 +34,24 @@ public sealed class AudioActionHandlerProvider : IActionHandlerProvider
             return;
         }
 
-        var player = new WinmmAudioPlayer();
-        var gate = new object();
-
         foreach (var action in audioActions)
         {
-            registry.Register(action.Id, new AudioActionHandler(action.File, player, gate));
+            registry.Register(action.Id, new AudioActionHandler(action.File, player, playbackGate));
         }
 
-        // Diagnostics only (M1-7 owns the structured log); this is the evidence that the
-        // provider was discovered and registered for the loaded configuration.
         TrayDiagnostics.Write($"audio handlers registered: {audioActions.Count}");
+    }
+
+    public void Dispose()
+    {
+        if (Interlocked.Exchange(ref disposed, 1) != 0)
+        {
+            return;
+        }
+
+        if (player is IDisposable disposable)
+        {
+            disposable.Dispose();
+        }
     }
 }

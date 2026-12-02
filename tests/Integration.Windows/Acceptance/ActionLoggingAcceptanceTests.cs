@@ -8,11 +8,6 @@ using Xunit;
 
 namespace DeviceControl.Integration.Windows.Acceptance;
 
-/// <summary>
-/// M1 exit criterion: the log shows the real result of every action, with enough context to
-/// diagnose it. This uses the same factory and observer AppHost wires at runtime, pointed at
-/// a temp log directory so the acceptance run leaves nothing behind.
-/// </summary>
 [Collection(AcceptanceCollection.Name)]
 public sealed class ActionLoggingAcceptanceTests
 {

@@ -3,7 +3,6 @@ using DeviceControl.Core.Logging;
 
 namespace DeviceControl.Core.Tests.Logging;
 
-/// <summary>In-memory sink that records entries and counts flushes.</summary>
 internal sealed class RecordingLogSink : ILogSink
 {
     private readonly ConcurrentQueue<LogEntry> _entries = new();
@@ -21,7 +20,6 @@ internal sealed class RecordingLogSink : ILogSink
     public void Dispose() => Disposed = true;
 }
 
-/// <summary>Sink that throws on every call, to prove logging never breaks the caller.</summary>
 internal sealed class ThrowingLogSink : ILogSink
 {
     public void Write(LogEntry entry) => throw new IOException("sink failure");
@@ -31,7 +29,6 @@ internal sealed class ThrowingLogSink : ILogSink
     public void Dispose() => throw new IOException("sink failure");
 }
 
-/// <summary>Unique temporary directory removed on dispose.</summary>
 internal sealed class TempDirectory : IDisposable
 {
     public TempDirectory()
@@ -59,7 +56,6 @@ internal sealed class TempDirectory : IDisposable
     }
 }
 
-/// <summary>Builders shared by the logging tests.</summary>
 internal static class LogEntries
 {
     public static readonly DateTimeOffset FixedTimestamp =

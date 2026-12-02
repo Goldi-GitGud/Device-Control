@@ -2,9 +2,6 @@ using DeviceControl.Core.Hotkeys;
 
 namespace DeviceControl.App.Windows.Hotkeys;
 
-/// <summary>
-/// Translation between Windows virtual-key codes and the platform-neutral hotkey model.
-/// </summary>
 internal static class VirtualKeys
 {
     private const int VkShift = 0x10;
@@ -27,10 +24,6 @@ internal static class VirtualKeys
     private static readonly int[] ModifierProbeKeys =
         [VkControl, VkShift, VkMenu, VkLeftWin, VkRightWin];
 
-    /// <summary>
-    /// Modifier virtual keys probed with <c>GetAsyncKeyState</c> at every final-key press. The
-    /// generic Ctrl/Shift/Alt codes cover both sides of the keyboard; Win has no generic code.
-    /// </summary>
     internal static ReadOnlySpan<int> PhysicalModifierKeys => ModifierProbeKeys;
 
     internal static bool TryMapModifier(int virtualKey, out HotkeyModifiers modifier)
@@ -78,7 +71,7 @@ internal static class VirtualKeys
 
         if (virtualKey is >= VkNumpad0 and <= VkNumpad0 + 9)
         {
-            key = (HotkeyKey)((int)HotkeyKey.Digit0 + (virtualKey - VkNumpad0));
+            key = (HotkeyKey)((int)HotkeyKey.Num0 + (virtualKey - VkNumpad0));
             return true;
         }
 
@@ -105,6 +98,11 @@ internal static class VirtualKeys
             0x27 => HotkeyKey.Right,
             0x26 => HotkeyKey.Up,
             0x28 => HotkeyKey.Down,
+            0x6A => HotkeyKey.NumMultiply,
+            0x6B => HotkeyKey.NumAdd,
+            0x6D => HotkeyKey.NumSubtract,
+            0x6E => HotkeyKey.NumDecimal,
+            0x6F => HotkeyKey.NumDivide,
             _ => null,
         };
 
@@ -130,6 +128,11 @@ internal static class VirtualKeys
             return (uint)(VkDigit0 + (key - HotkeyKey.Digit0));
         }
 
+        if (key is >= HotkeyKey.Num0 and <= HotkeyKey.Num9)
+        {
+            return (uint)(VkNumpad0 + (key - HotkeyKey.Num0));
+        }
+
         if (key is >= HotkeyKey.F1 and <= HotkeyKey.F24)
         {
             return (uint)(VkF1 + (key - HotkeyKey.F1));
@@ -152,6 +155,11 @@ internal static class VirtualKeys
             HotkeyKey.Right => 0x27,
             HotkeyKey.Up => 0x26,
             HotkeyKey.Down => 0x28,
+            HotkeyKey.NumMultiply => 0x6A,
+            HotkeyKey.NumAdd => 0x6B,
+            HotkeyKey.NumSubtract => 0x6D,
+            HotkeyKey.NumDecimal => 0x6E,
+            HotkeyKey.NumDivide => 0x6F,
             _ => 0,
         };
     }

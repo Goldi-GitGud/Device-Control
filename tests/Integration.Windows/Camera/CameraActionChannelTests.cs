@@ -10,15 +10,6 @@ using RecordingLogger = DeviceControl.Integration.Windows.State.RecordingLogger;
 
 namespace DeviceControl.Integration.Windows.Camera;
 
-/// <summary>
-/// The app's half of the camera action over the real pipe: the handler forwards the action id
-/// and trigger, and the service's answer becomes the result the dispatcher and the tray use.
-/// </summary>
-/// <remarks>
-/// The executor is a stub: the camera handler's own tests own the device mechanics, and the
-/// dispatch tests own the refusals. These tests own the app-side translation, including the rule
-/// that an <c>Ok</c> without a readback is not a success.
-/// </remarks>
 public sealed class CameraActionChannelTests
 {
     private static ActionContext Context(string actionId) => new()
@@ -160,7 +151,6 @@ public sealed class CameraActionChannelTests
     {
         public List<ActionCommand> Calls { get; } = [];
 
-        /// <summary>False models a build that does not own the camera family.</summary>
         public bool OwnsFamily { get; set; } = true;
 
         public Func<ActionCommand, CancellationToken, ValueTask<ActionCommandOutcome>>? Handler

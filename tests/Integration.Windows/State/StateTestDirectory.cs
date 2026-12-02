@@ -4,13 +4,6 @@ using DeviceControl.Service.Windows.State;
 
 namespace DeviceControl.Integration.Windows.State;
 
-/// <summary>
-/// A fresh directory per test, removed on disposal.
-/// </summary>
-/// <remarks>
-/// State tests must control the bytes on disk, so each one gets its own directory rather than
-/// sharing a ProgramData path that the machine may already have.
-/// </remarks>
 internal sealed class StateTestDirectory : IDisposable
 {
     public StateTestDirectory()
@@ -22,13 +15,10 @@ internal sealed class StateTestDirectory : IDisposable
         Directory.CreateDirectory(Root);
     }
 
-    /// <summary>Directory the store is pointed at.</summary>
     public string Root { get; }
 
-    /// <summary>Conventional <c>state.json</c> path inside <see cref="Root"/>.</summary>
     public string StatePath => Path.Combine(Root, "state.json");
 
-    /// <summary>Writes raw bytes to the state path, bypassing the store.</summary>
     public void WriteState(string content) => File.WriteAllText(StatePath, content);
 
     public void Dispose()
@@ -46,7 +36,6 @@ internal sealed class StateTestDirectory : IDisposable
         }
     }
 
-    /// <summary>A schema version 1 document with every field a producer would set.</summary>
     public static StateDocument Document(params object[] entries)
     {
         var devices = entries.OfType<StateDeviceEntry>().ToArray();
@@ -63,12 +52,10 @@ internal sealed class StateTestDirectory : IDisposable
         };
     }
 
-    /// <summary>The document as the store would have written it, for byte-level comparisons.</summary>
     public static string Serialize(StateDocument document) =>
         JsonSerializer.Serialize(document, StateJson.Options) + "\n";
 }
 
-/// <summary>Captures structured entries so a test can assert on the operator-facing record.</summary>
 internal sealed class RecordingLogger : ILogger
 {
     private readonly List<LogEntry> _entries = [];

@@ -4,10 +4,6 @@ using Xunit;
 
 namespace DeviceControl.Integration.Windows.Acceptance;
 
-/// <summary>
-/// M1 exit criterion: a configuration change takes effect through Reload without restarting
-/// the app, and a broken configuration keeps the previous bindings active.
-/// </summary>
 [Collection(AcceptanceCollection.Name)]
 public sealed class ConfigReloadAcceptanceTests
 {

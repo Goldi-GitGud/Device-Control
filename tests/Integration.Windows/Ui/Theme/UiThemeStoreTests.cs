@@ -184,4 +184,64 @@ public sealed class UiThemeStoreTests
         Assert.Null(result.Warning);
         Assert.Equal(UiThemePreset.Dark, result.Theme.Preset);
     }
+
+    [Fact]
+    public void SaveAndLoadOrDefault_CurtainImageAndScaleMode_RoundTripsEvenWhenImageFileMissing()
+    {
+        using var dir = new TempUiDirectory("theme-curtain");
+        var path = dir.PathFor("theme.json");
+        var missingImagePath = dir.PathFor("brb-banner.gif");
+
+        var theme = UiTheme.Dark with
+        {
+            CurtainImagePath = $"  {missingImagePath}  ",
+            CurtainImageScaleMode = CurtainImageScaleMode.Center,
+            CurtainMonitorScope = CurtainMonitorScope.PrimaryOnly,
+        };
+
+        UiThemeStore.Save(path, theme);
+        var loaded = UiThemeStore.LoadOrDefault(path);
+
+        Assert.True(loaded.LoadedFromFile);
+        Assert.Null(loaded.Warning);
+        Assert.Equal(UiThemePreset.Dark, loaded.Theme.Preset);
+        Assert.Equal(missingImagePath, loaded.Theme.CurtainImagePath);
+        Assert.Equal(CurtainImageScaleMode.Center, loaded.Theme.CurtainImageScaleMode);
+        Assert.Equal(CurtainMonitorScope.PrimaryOnly, loaded.Theme.CurtainMonitorScope);
+    }
+
+    [Fact]
+    public void LoadOrDefault_UnknownCurtainScaleMode_FallsBackToSystemDefaultWithWarning()
+    {
+        using var dir = new TempUiDirectory("theme-curtain-bad-scale");
+        var stringPath = dir.PathFor("theme-string.json");
+        File.WriteAllText(stringPath, """{"preset":"Dark","curtainImageScaleMode":"Tile"}""");
+
+        var stringLoaded = UiThemeStore.LoadOrDefault(stringPath);
+
+        Assert.False(stringLoaded.LoadedFromFile);
+        Assert.Equal(UiTheme.SystemDefault, stringLoaded.Theme);
+        Assert.NotNull(stringLoaded.Warning);
+        Assert.Contains("invalid JSON", stringLoaded.Warning, StringComparison.OrdinalIgnoreCase);
+
+        var numericPath = dir.PathFor("theme-numeric.json");
+        File.WriteAllText(numericPath, """{"preset":"Dark","curtainImageScaleMode":999}""");
+
+        var numericLoaded = UiThemeStore.LoadOrDefault(numericPath);
+
+        Assert.False(numericLoaded.LoadedFromFile);
+        Assert.Equal(UiTheme.SystemDefault, numericLoaded.Theme);
+        Assert.NotNull(numericLoaded.Warning);
+        Assert.Contains("scale mode", numericLoaded.Warning, StringComparison.OrdinalIgnoreCase);
+
+        var badScopePath = dir.PathFor("theme-bad-scope.json");
+        File.WriteAllText(badScopePath, """{"preset":"Dark","curtainMonitorScope":999}""");
+
+        var badScopeLoaded = UiThemeStore.LoadOrDefault(badScopePath);
+
+        Assert.False(badScopeLoaded.LoadedFromFile);
+        Assert.Equal(UiTheme.SystemDefault, badScopeLoaded.Theme);
+        Assert.NotNull(badScopeLoaded.Warning);
+        Assert.Contains("monitor scope", badScopeLoaded.Warning, StringComparison.OrdinalIgnoreCase);
+    }
 }

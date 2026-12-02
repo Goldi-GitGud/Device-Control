@@ -4,14 +4,6 @@ using DeviceControl.Core.Models;
 
 namespace DeviceControl.Core.Config;
 
-/// <summary>
-/// Loads and validates configuration files.
-/// <para>
-/// Failures never surface exception text: parse problems are reported as a line and
-/// column, I/O problems as a stable reason, and every schema problem as a JSON path
-/// plus the expected shape. A failed load returns all errors in one result.
-/// </para>
-/// </summary>
 public static class ConfigLoader
 {
     private const string DocumentPath = "$";
@@ -25,15 +17,9 @@ public static class ConfigLoader
             CommentHandling = JsonCommentHandling.Disallow,
         };
 
-    /// <summary>
-    /// Strict UTF-8: a byte sequence that is not valid UTF-8 is a load error instead of
-    /// silently becoming U+FFFD. BOM detection stays on, so a UTF-8 BOM or a UTF-16 file
-    /// with a BOM is still accepted as it was before.
-    /// </summary>
     private static readonly UTF8Encoding StrictUtf8 =
         new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
 
-    /// <summary>Reads and validates the configuration file at <paramref name="path"/>.</summary>
     public static ConfigLoadResult LoadFile(string path)
     {
         if (string.IsNullOrWhiteSpace(path))
@@ -75,7 +61,6 @@ public static class ConfigLoader
         return Parse(text);
     }
 
-    /// <summary>Parses and validates configuration text. Used by tests and by the writer.</summary>
     public static ConfigLoadResult Parse(string json)
     {
         if (json is null)

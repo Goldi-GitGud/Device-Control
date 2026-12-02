@@ -92,6 +92,36 @@
       "device": "auto"
     },
     {
+      "id": "screen.off",
+      "type": "device",
+      "device": "auto"
+    },
+    {
+      "id": "screen.on",
+      "type": "device",
+      "device": "auto"
+    },
+    {
+      "id": "screen.toggle",
+      "type": "device",
+      "device": "auto"
+    },
+    {
+      "id": "obs.privacy.off",
+      "type": "device",
+      "device": "auto"
+    },
+    {
+      "id": "obs.privacy.on",
+      "type": "device",
+      "device": "auto"
+    },
+    {
+      "id": "obs.privacy.toggle",
+      "type": "device",
+      "device": "auto"
+    },
+    {
       "id": "panic.all",
       "type": "panic"
     },

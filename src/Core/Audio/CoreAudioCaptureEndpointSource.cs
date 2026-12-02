@@ -3,33 +3,12 @@ using System.Runtime.Versioning;
 
 namespace DeviceControl.Core.Audio;
 
-/// <summary>
-/// The real Core Audio implementation of <see cref="ICaptureEndpointSource"/>.
-/// </summary>
-/// <remarks>
-/// <para>
-/// Every call creates a fresh device enumerator and releases it before returning, so a control
-/// panel change (an endpoint disabled, a USB microphone unplugged) is observed on the next scan
-/// instead of being cached. The cost is a few milliseconds, which is acceptable for a hotkey
-/// and negligible for the two-second off-state guard.
-/// </para>
-/// <para>
-/// Failures are never swallowed. A failed enumeration throws, and a failed mute or readback
-/// throws from <see cref="ICaptureEndpoint"/>, so the handler can report the endpoint and the
-/// HRESULT instead of claiming a success it did not verify.
-/// </para>
-/// </remarks>
 [SupportedOSPlatform("windows")]
 public sealed class CoreAudioCaptureEndpointSource : ICaptureEndpointSource
 {
-    /// <inheritdoc />
     public IReadOnlyList<ICaptureEndpoint> GetActiveCaptureEndpoints() =>
         GetActiveCaptureEndpoints(includeDisplayNames: false);
 
-    /// <summary>
-    /// Returns one handle per active capture endpoint, optionally reading each endpoint's
-    /// friendly display name from its Core Audio property store.
-    /// </summary>
     public IReadOnlyList<ICaptureEndpoint> GetActiveCaptureEndpoints(bool includeDisplayNames)
     {
         var enumerator = (CoreAudioInterop.IMMDeviceEnumerator)

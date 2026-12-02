@@ -5,10 +5,6 @@ using Xunit;
 
 namespace DeviceControl.Integration.Windows.LaunchAudio;
 
-/// <summary>
-/// Lifecycle lines are evidence, not noise: raising the level (including the reload that raises
-/// it, before its own line is written) must not drop startup, reload, or shutdown lines.
-/// </summary>
 public sealed class LoggingLifecycleTests : IDisposable
 {
     private readonly TempWorkspace workspace = new();

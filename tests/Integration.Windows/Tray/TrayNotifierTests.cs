@@ -3,10 +3,6 @@ using Xunit;
 
 namespace DeviceControl.Integration.Windows.Tray;
 
-/// <summary>
-/// F8: notification decisions must leave a diagnostics trail, because Windows can suppress a
-/// balloon (Focus Assist) without telling the caller.
-/// </summary>
 public sealed class TrayNotifierTests
 {
     [Fact]

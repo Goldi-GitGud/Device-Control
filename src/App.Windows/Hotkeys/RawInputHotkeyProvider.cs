@@ -1,27 +1,11 @@
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Runtime.InteropServices;
+using DeviceControl.App.Windows.Tray;
 using DeviceControl.Core.Hotkeys;
 
 namespace DeviceControl.App.Windows.Hotkeys;
 
-/// <summary>
-/// Global hotkey provider backed by raw keyboard input (<c>RegisterRawInputDevices</c> with
-/// <c>RIDEV_INPUTSINK</c>). Raw input only observes, so games and other apps still receive the
-/// key; no low-level keyboard hook is installed.
-/// </summary>
-/// <remarks>
-/// <para>
-/// The listener is a message-only window on a dedicated thread with its own message loop.
-/// Because the window is never foreground, keys are captured while another application or game
-/// is active.
-/// </para>
-/// <para>
-/// Decoding is a pure function (<see cref="RawInputDecoder"/>) over the raw input buffer, and
-/// <see cref="ProcessRawInputBuffer"/> exposes the same path so tests can drive it with
-/// synthesized buffers instead of real keystrokes.
-/// </para>
-/// </remarks>
 public sealed class RawInputHotkeyProvider : IHotkeyProvider, IHotkeyConflictChecker, IDisposable
 {
     private static readonly TimeSpan StartupTimeout = TimeSpan.FromSeconds(10);
@@ -33,6 +17,7 @@ public sealed class RawInputHotkeyProvider : IHotkeyProvider, IHotkeyConflictChe
     private readonly Win32HotkeyConflictChecker conflictChecker = new();
     private readonly Func<int, bool> isKeyPhysicallyDown;
     private readonly Func<Thread, TimeSpan, bool> joinListener;
+    private readonly Action<string> diagnostics;
     private readonly TimeSpan stopTimeout;
 
     private BindingSet bindings = BindingSet.Empty;
@@ -44,23 +29,20 @@ public sealed class RawInputHotkeyProvider : IHotkeyProvider, IHotkeyConflictChe
     private volatile bool running;
     private volatile bool stopping;
 
-    /// <summary>
-    /// Creates a provider that reads physical modifier state from the keyboard with
-    /// <c>GetAsyncKeyState</c>.
-    /// </summary>
     public RawInputHotkeyProvider()
-        : this(Win32.IsKeyPhysicallyDown, DefaultStopTimeout, static (listener, timeout) => listener.Join(timeout))
+        : this(
+            Win32.IsKeyPhysicallyDown,
+            DefaultStopTimeout,
+            static (listener, timeout) => listener.Join(timeout),
+            diagnostics: null)
     {
     }
 
-    /// <summary>
-    /// Test seam: lets a test supply the physical key state and the join used by
-    /// <see cref="Stop"/> without touching the real keyboard or a real timeout.
-    /// </summary>
     internal RawInputHotkeyProvider(
         Func<int, bool> isKeyPhysicallyDown,
         TimeSpan stopTimeout,
-        Func<Thread, TimeSpan, bool>? joinListener = null)
+        Func<Thread, TimeSpan, bool>? joinListener = null,
+        Action<string>? diagnostics = null)
     {
         ArgumentNullException.ThrowIfNull(isKeyPhysicallyDown);
         if (stopTimeout < TimeSpan.Zero)
@@ -71,21 +53,17 @@ public sealed class RawInputHotkeyProvider : IHotkeyProvider, IHotkeyConflictChe
         this.isKeyPhysicallyDown = isKeyPhysicallyDown;
         this.stopTimeout = stopTimeout;
         this.joinListener = joinListener ?? (static (listener, timeout) => listener.Join(timeout));
+        this.diagnostics = diagnostics ?? TrayDiagnostics.Write;
     }
 
-    /// <inheritdoc />
     public event EventHandler<HotkeyPressedEventArgs>? Pressed;
 
-    /// <inheritdoc />
     public bool IsRunning => running;
 
-    /// <inheritdoc />
     public IReadOnlyList<HotkeyBinding> Bindings => Volatile.Read(ref bindings).Ordered;
 
-    /// <summary>Window handle of the listener, or zero when it is not running.</summary>
     internal IntPtr WindowHandle => windowHandle;
 
-    /// <inheritdoc />
     public void Start()
     {
         lock (lifecycleLock)
@@ -149,12 +127,6 @@ public sealed class RawInputHotkeyProvider : IHotkeyProvider, IHotkeyConflictChe
         }
     }
 
-    /// <inheritdoc />
-    /// <remarks>
-    /// Best effort and never throws: a listener that cannot be joined within the stop timeout
-    /// leaves its cleanup to the message loop's finally block, so a later <see cref="Stop"/>
-    /// or <see cref="Dispose"/> stays safe.
-    /// </remarks>
     public void Stop()
     {
         lock (lifecycleLock)
@@ -163,7 +135,6 @@ public sealed class RawInputHotkeyProvider : IHotkeyProvider, IHotkeyConflictChe
         }
     }
 
-    /// <inheritdoc />
     public void SetBindings(IEnumerable<HotkeyBinding> newBindings)
     {
         ArgumentNullException.ThrowIfNull(newBindings);
@@ -206,13 +177,8 @@ public sealed class RawInputHotkeyProvider : IHotkeyProvider, IHotkeyConflictChe
         }
     }
 
-    /// <inheritdoc />
     public HotkeyConflictReport Check(IEnumerable<HotkeyCombo> combos) => conflictChecker.Check(combos);
 
-    /// <summary>
-    /// Feeds a raw input buffer through the same decoding and matching path used for
-    /// <c>WM_INPUT</c>. Returns true when a binding fired.
-    /// </summary>
     public bool ProcessRawInputBuffer(ReadOnlySpan<byte> rawInput)
     {
         if (stopping)
@@ -271,18 +237,12 @@ public sealed class RawInputHotkeyProvider : IHotkeyProvider, IHotkeyConflictChe
         return true;
     }
 
-    /// <inheritdoc />
     public void Dispose()
     {
         Stop();
         GC.SuppressFinalize(this);
     }
 
-    /// <summary>
-    /// Reads the modifier set from the physical keyboard instead of trusting tracked make/break
-    /// events, and prunes tracked modifiers the keyboard reports as up so the set self-heals.
-    /// Must be called while <see cref="stateLock"/> is held.
-    /// </summary>
     private HotkeyModifiers ReconcileModifiers()
     {
         var modifiers = HotkeyModifiers.None;
@@ -300,10 +260,6 @@ public sealed class RawInputHotkeyProvider : IHotkeyProvider, IHotkeyConflictChe
         return modifiers;
     }
 
-    /// <summary>
-    /// Requests the listener to stop. Never throws and never claims the thread has exited:
-    /// the message loop's finally block finishes the teardown on the listener thread.
-    /// </summary>
     private void StopCore()
     {
         stopping = true;
@@ -417,11 +373,6 @@ public sealed class RawInputHotkeyProvider : IHotkeyProvider, IHotkeyConflictChe
         }
     }
 
-    /// <summary>
-    /// Finishes the teardown on the listener thread. Runs while <see cref="Stop"/> may be holding
-    /// <see cref="lifecycleLock"/> and waiting in a join, so it must not take that lock. The
-    /// <c>ready</c> event is released later under the lifecycle lock by Start()/Stop()/Dispose().
-    /// </summary>
     private void CompleteStop()
     {
         Interlocked.CompareExchange(ref thread, null, Thread.CurrentThread);
@@ -469,9 +420,16 @@ public sealed class RawInputHotkeyProvider : IHotkeyProvider, IHotkeyConflictChe
         {
             handler(this, new HotkeyPressedEventArgs(binding.Combo, binding.ActionId));
         }
-        catch
+        catch (Exception exception)
         {
-            // A subscriber failure must not tear down the input loop.
+            // A subscriber failure must not tear down the input loop, but should still be observable.
+            try
+            {
+                diagnostics($"raw input hotkey subscriber failed for '{binding.ActionId}': {exception.GetType().Name}: {exception.Message}");
+            }
+            catch (Exception)
+            {
+            }
         }
     }
 

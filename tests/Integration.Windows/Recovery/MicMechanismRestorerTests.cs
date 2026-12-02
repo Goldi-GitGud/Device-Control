@@ -6,16 +6,8 @@ using Xunit;
 
 namespace DeviceControl.Integration.Windows.Recovery;
 
-/// <summary>
-/// The service-side microphone undo (decision 10): every active endpoint is put back, read back,
-/// and only then is the entry allowed to leave the state file.
-/// </summary>
 public sealed class MicMechanismRestorerTests
 {
-    /// <summary>
-    /// The default test helper: no real waiting, one immediate readback. The test below that
-    /// exercises the wait builds its own <see cref="CaptureEndpointMute"/> with short timings.
-    /// </summary>
     private static readonly CaptureEndpointMute NoWait = new(
         verifyTimeout: TimeSpan.Zero,
         pollInterval: TimeSpan.FromMilliseconds(1),

@@ -1,4 +1,5 @@
 using System.Drawing;
+using System.Drawing.Imaging;
 using System.Windows.Forms;
 using DeviceControl.App.Windows.Ui.Theme;
 using DeviceControl.Core.Config;
@@ -257,6 +258,162 @@ public sealed class AppearancePageTests
             Assert.Equal(ColorTranslator.FromHtml("#FF5500").ToArgb(), accentSwatch.BackColor.ToArgb());
             Assert.Equal(ColorTranslator.FromHtml("#123456").ToArgb(), previewWarning.BackColor.ToArgb());
             Assert.Equal(ColorTranslator.FromHtml(UiTheme.Dark.Background).ToArgb(), page.BackColor.ToArgb());
+        });
+    }
+
+    [Fact]
+    public void InjectedCurtainImagePicker_SetsScaleAndClearsToBlackScreen_AndRejectsCorruptImage()
+    {
+        StaTestRunner.Run(() =>
+        {
+            using var dir = new TempUiDirectory("appearance-curtain");
+            var themePath = dir.PathFor("theme.json");
+            var validPngPath = dir.PathFor("stream-cover.png");
+            var corruptPngPath = dir.PathFor("corrupt.png");
+
+            using (var bitmap = new Bitmap(8, 8))
+            {
+                bitmap.Save(validPngPath, ImageFormat.Png);
+            }
+
+            File.WriteAllBytes(corruptPngPath, [1, 2, 3, 4]);
+
+            string? nextPick = corruptPngPath;
+            var services = new FakeSettingsHostServices();
+            using var page = new AppearancePage(
+                services,
+                themePath,
+                pickCurtainImage: _ => nextPick);
+
+            var chooseCurtainButton = FindControl<Button>(page, "chooseCurtainImageButton");
+            var clearCurtainButton = FindControl<Button>(page, "clearCurtainImageButton");
+            var scaleCombo = FindControl<ComboBox>(page, "curtainScaleComboBox");
+            var monitorScopeCombo = FindControl<ComboBox>(page, "curtainMonitorScopeComboBox");
+            var summaryLabel = FindControl<Label>(page, "curtainImageSummaryLabel");
+            var statusLabel = FindControl<Label>(page, "themeStatusLabel");
+
+            Assert.Null(page.CurrentTheme.CurtainImagePath);
+            Assert.Equal(CurtainImageScaleMode.Fit, page.CurrentTheme.CurtainImageScaleMode);
+            Assert.Equal(CurtainMonitorScope.AllMonitors, page.CurrentTheme.CurtainMonitorScope);
+            Assert.False(clearCurtainButton.Enabled);
+            Assert.Contains("Black screen", summaryLabel.Text, StringComparison.OrdinalIgnoreCase);
+
+            // Corrupt image should leave CurrentTheme untouched and surface an error.
+            chooseCurtainButton.PerformClick();
+            Assert.Null(page.CurrentTheme.CurtainImagePath);
+            Assert.False(page.IsDirty);
+            Assert.Contains("Could not load Privacy Curtain image", statusLabel.Text, StringComparison.Ordinal);
+
+            // Valid PNG updates theme, enables Clear, and persists across preset change + save.
+            nextPick = validPngPath;
+            chooseCurtainButton.PerformClick();
+            Assert.True(page.IsDirty);
+            Assert.Equal(validPngPath, page.CurrentTheme.CurtainImagePath);
+            Assert.True(clearCurtainButton.Enabled);
+            Assert.Contains("stream-cover.png", summaryLabel.Text, StringComparison.Ordinal);
+
+            scaleCombo.SelectedItem = CurtainImageScaleMode.Stretch;
+            Assert.Equal(CurtainImageScaleMode.Stretch, page.CurrentTheme.CurtainImageScaleMode);
+
+            monitorScopeCombo.SelectedItem = CurtainMonitorScope.PrimaryOnly;
+            Assert.Equal(CurtainMonitorScope.PrimaryOnly, page.CurrentTheme.CurtainMonitorScope);
+
+            var presetCombo = FindControl<ComboBox>(page, "presetComboBox");
+            presetCombo.SelectedItem = UiThemePreset.Dark;
+            Assert.Equal(validPngPath, page.CurrentTheme.CurtainImagePath);
+            Assert.Equal(CurtainImageScaleMode.Stretch, page.CurrentTheme.CurtainImageScaleMode);
+            Assert.Equal(CurtainMonitorScope.PrimaryOnly, page.CurrentTheme.CurtainMonitorScope);
+
+            Assert.True(page.SaveTheme(out var saveError), saveError);
+            var reloaded = UiThemeStore.LoadOrDefault(themePath);
+            Assert.Equal(validPngPath, reloaded.Theme.CurtainImagePath);
+            Assert.Equal(CurtainImageScaleMode.Stretch, reloaded.Theme.CurtainImageScaleMode);
+            Assert.Equal(CurtainMonitorScope.PrimaryOnly, reloaded.Theme.CurtainMonitorScope);
+
+            clearCurtainButton.PerformClick();
+            Assert.True(page.IsDirty);
+            Assert.Null(page.CurrentTheme.CurtainImagePath);
+            Assert.Equal(CurtainImageScaleMode.Fit, page.CurrentTheme.CurtainImageScaleMode);
+            Assert.False(clearCurtainButton.Enabled);
+            Assert.Contains("Black screen", summaryLabel.Text, StringComparison.OrdinalIgnoreCase);
+        });
+    }
+
+    [Fact]
+    public void Layout_AtDefaultSettingsFormSize_AlignsCurtainControlsCompactlyAndShowsFullLivePreview()
+    {
+        StaTestRunner.Run(() =>
+        {
+            using var dir = new TempUiDirectory("appearance-layout");
+            var services = new FakeSettingsHostServices();
+            using var hostForm = new Form
+            {
+                AutoScaleMode = AutoScaleMode.Dpi,
+                ShowInTaskbar = false,
+                Opacity = 0,
+                StartPosition = FormStartPosition.Manual,
+                Location = new Point(-32000, -32000),
+                ClientSize = new Size(780, 580),
+            };
+            using var page = new AppearancePage(services, dir.PathFor("theme.json"));
+            hostForm.Controls.Add(page);
+
+            hostForm.Show();
+            hostForm.PerformLayout();
+            page.PerformLayout();
+
+            var headerPanel = FindControl<TableLayoutPanel>(page, "headerPanel");
+            var topControlsTable = FindControl<TableLayoutPanel>(page, "topControlsTable");
+            var footerPanel = FindControl<TableLayoutPanel>(page, "footerPanel");
+            var curtainLabel = FindControl<Label>(page, "curtainLabel");
+            var chooseCurtainButton = FindControl<Button>(page, "chooseCurtainImageButton");
+            var previewCard = FindControl<Panel>(page, "previewCardPanel");
+            var previewAccentBadge = FindControl<Label>(page, "previewAccentBadge");
+
+            Assert.True(
+                headerPanel.Height <= 80,
+                $"Expected compact headerPanel height <= 80, got {headerPanel.Height}.");
+            Assert.True(
+                topControlsTable.Height <= 145,
+                $"Expected compact topControlsTable height <= 145, got {topControlsTable.Height}.");
+            Assert.True(
+                footerPanel.Height <= 95,
+                $"Expected compact footerPanel height <= 95, got {footerPanel.Height}.");
+            Assert.True(
+                previewCard.ClientSize.Height >= 185,
+                $"Expected generous previewCard height >= 185, got {previewCard.ClientSize.Height}.");
+
+            var labelScreenY = curtainLabel.PointToScreen(Point.Empty).Y;
+            var buttonScreenY = chooseCurtainButton.PointToScreen(Point.Empty).Y;
+            Assert.True(
+                Math.Abs(buttonScreenY - labelScreenY) <= 12,
+                $"Expected curtain label ({labelScreenY}) and button ({buttonScreenY}) aligned on the top row.");
+
+            Assert.True(previewCard.AutoScroll);
+            Assert.True(
+                previewAccentBadge.Bottom <= previewCard.ClientSize.Height,
+                $"Expected full Live Preview badge ({previewAccentBadge.Bottom}) to fit within previewCard client height ({previewCard.ClientSize.Height}).");
+        });
+    }
+
+    [Fact]
+    public void ConfigureObsButton_InvokesInjectedCallback()
+    {
+        StaTestRunner.Run(() =>
+        {
+            using var dir = new TempUiDirectory("appearance-obs-btn");
+            var services = new FakeSettingsHostServices();
+            var invoked = 0;
+
+            using var page = new AppearancePage(
+                services,
+                dir.PathFor("theme.json"),
+                configureObs: () => invoked++);
+
+            var button = FindControl<Button>(page, "configureObsButton");
+            button.PerformClick();
+
+            Assert.Equal(1, invoked);
         });
     }
 

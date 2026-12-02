@@ -1,27 +1,7 @@
 namespace DeviceControl.App.Windows.Actions;
 
-/// <summary>
-/// Path rules shared by the launch and audio action handlers.
-/// </summary>
-/// <remarks>
-/// <para>
-/// These rules mirror <c>ConfigValidator</c> so a path accepted by validation is also accepted
-/// at invocation time, and vice versa. Rooted is not enough: <c>C:foo.exe</c> and
-/// <c>\foo.exe</c> resolve against the process working directory, which is <c>System32</c>
-/// when the tray starts from the Run key.
-/// </para>
-/// <para>
-/// Windows also normalises away trailing dots and spaces before resolving a name. The launch
-/// handler therefore classifies the normalised name, not the configured string, so
-/// <c>evil.bat.</c> cannot slip past the shell-script blocklist as a "document".
-/// </para>
-/// </remarks>
 internal static class ActionTargetPath
 {
-    /// <summary>
-    /// True when <paramref name="path"/> is a fully qualified file path: not drive-relative,
-    /// not a directory (no trailing separator), and not a DOS device path.
-    /// </summary>
     public static bool IsFullyQualifiedFile(string path)
     {
         if (string.IsNullOrWhiteSpace(path))
@@ -42,18 +22,6 @@ internal static class ActionTargetPath
         return !IsDevicePath(path);
     }
 
-    /// <summary>
-    /// Normalises the final segment of a fully qualified path the way Windows will before it
-    /// resolves the name: trailing dots and spaces are removed.
-    /// </summary>
-    /// <param name="path">A path already accepted by <see cref="IsFullyQualifiedFile"/>.</param>
-    /// <param name="normalizedPath">The full path with the normalised final segment.</param>
-    /// <param name="fileName">The normalised final segment, used for extension classification.</param>
-    /// <param name="ambiguous">
-    /// True when trailing dots or spaces were present and nothing recognisable is left, so the
-    /// effective target cannot be classified safely.
-    /// </param>
-    /// <returns>False when the path cannot be normalised at all.</returns>
     public static bool TryNormalize(string path, out string normalizedPath, out string fileName, out bool ambiguous)
     {
         normalizedPath = path;

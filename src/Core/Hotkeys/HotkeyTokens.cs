@@ -1,11 +1,5 @@
 namespace DeviceControl.Core.Hotkeys;
 
-/// <summary>
-/// Token vocabulary shared by the parser and the combo formatters. Tokens are exactly the
-/// spellings accepted in configuration files, so the canonical string stays identical to the
-/// duplicate-trigger rule in <c>ConfigValidator</c> (case-insensitive, order-insensitive,
-/// lowercase, <c>+</c>-joined).
-/// </summary>
 internal static class HotkeyTokens
 {
     internal const string ControlToken = "Ctrl";
@@ -22,12 +16,29 @@ internal static class HotkeyTokens
             [WinToken] = HotkeyModifiers.Win,
         };
 
+    private static readonly Dictionary<string, string> ModifierTypoHints =
+        new(StringComparer.OrdinalIgnoreCase)
+        {
+            ["Control"] = ControlToken,
+            ["Ctl"] = ControlToken,
+            ["Windows"] = WinToken,
+            ["Meta"] = WinToken,
+            ["Super"] = WinToken,
+            ["Cmd"] = WinToken,
+            ["Command"] = WinToken,
+            ["Option"] = AltToken,
+            ["Menu"] = AltToken,
+        };
+
     private static readonly Dictionary<string, HotkeyKey> KeyTokens = BuildKeyTokens();
 
     private static readonly Dictionary<HotkeyKey, string> KeyNames = BuildKeyNames();
 
     internal static bool TryParseModifier(string token, out HotkeyModifiers modifier) =>
         ModifierTokens.TryGetValue(token, out modifier);
+
+    internal static bool TryGetModifierTypoHint(string token, out string canonicalModifier) =>
+        ModifierTypoHints.TryGetValue(token, out canonicalModifier!);
 
     internal static bool TryParseKey(string token, out HotkeyKey key) =>
         KeyTokens.TryGetValue(token, out key);
@@ -44,7 +55,6 @@ internal static class HotkeyTokens
     internal static string KeyName(HotkeyKey key) =>
         KeyNames.TryGetValue(key, out var name) ? name : key.ToString();
 
-    /// <summary>Human-readable form, for example <c>Ctrl+Alt+Shift+P</c> or <c>Win+Shift+F24</c>.</summary>
     internal static string ToDisplay(HotkeyCombo combo)
     {
         var parts = new List<string>(5);
@@ -53,10 +63,6 @@ internal static class HotkeyTokens
         return string.Join('+', parts);
     }
 
-    /// <summary>
-    /// Comparison form: lowercase tokens sorted alphabetically. This is the key the configuration
-    /// validator uses for duplicate-trigger detection.
-    /// </summary>
     internal static string ToCanonical(HotkeyCombo combo)
     {
         var parts = new List<string>(5);
@@ -96,6 +102,17 @@ internal static class HotkeyTokens
         {
             tokens[KeyNameForKey(key)] = key;
         }
+
+        for (var i = 0; i <= 9; i++)
+        {
+            tokens[$"Numpad{i}"] = (HotkeyKey)((int)HotkeyKey.Num0 + i);
+        }
+
+        tokens["NumpadMultiply"] = HotkeyKey.NumMultiply;
+        tokens["NumpadAdd"] = HotkeyKey.NumAdd;
+        tokens["NumpadSubtract"] = HotkeyKey.NumSubtract;
+        tokens["NumpadDecimal"] = HotkeyKey.NumDecimal;
+        tokens["NumpadDivide"] = HotkeyKey.NumDivide;
 
         return tokens;
     }

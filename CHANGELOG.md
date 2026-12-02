@@ -5,9 +5,29 @@ All notable changes to **Device Control** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- Lightweight local **OBS WebSocket v5 Privacy Scene** actions (`obs.privacy.off`, `obs.privacy.on`, `obs.privacy.toggle`) using built-in `ClientWebSocket` + SHA-256 authentication, loopback-only validation, DPAPI-encrypted password storage in `%LocalAppData%\DeviceControl\obs.json`, and an `OBS Scene...` configuration dialog (`ObsSettingsDialog`) with live connection testing under `Settings → Appearance`.
+- Expanded audio cue playback (`audio.*`) to support `.mp3`, `.m4a`, `.aac`, `.wma`, and `.flac` via built-in Windows `MediaPlayer` alongside the `.wav` `winmm` fast path (`HybridAudioPlayer`), sharing a single player across config reloads so cues never overlap.
+- Custom multi-size **DC Shield** logo (`DeviceControl.ico` / `DeviceControlCut.ico`) across the tray, executable, Settings window, and Installed Apps entry, dynamically switching from **teal** (idle) to **red** whenever any cut or Privacy Curtain is active.
+- Added distinct Numpad hotkey support (`Num0`–`Num9`, `NumAdd`, `NumSubtract`, `NumMultiply`, `NumDivide`, `NumDecimal`, plus `Numpad*` input aliases) separate from top-row digits, plus clearer modifier typo hints in hotkey validation (`Control` -> `Ctrl`, `Windows`/`Meta` -> `Win`, `Option` -> `Alt`).
+- Instant **Fullscreen Privacy Curtain** (`screen.off`, `screen.on`, `screen.toggle`) covering all monitors (or primary monitor only) for screen-sharing protection via hotkey (opt-in — excluded from **Lockdown** by default), with custom `.png`/`.jpg`/`.bmp`/animated `.gif` background + scale modes (`Fit`, `Stretch`, `Center`) in `Settings → Appearance` (`theme.json`), solid near-black default & fallback, and a capture-excluded (`WDA_EXCLUDEFROMCAPTURE`) user-only double-click restore pill.
+- Renamed user-facing **Panic** / **Unpanic** labels, tray items, notifications, and settings tab titles to **Lockdown** / **End Lockdown / Restore All** (while preserving `panic.all`, `panic.restore`, and `settings.panic.includes` in v1 `config.json` for backward compatibility).
+- Sub-second client process-exit crash recovery (`WindowsClientProcessWatcher` + `RecoveryCoordinator`), racing OS process-handle exit notifications against the 60 s heartbeat watchdog fallback.
+
+### Fixed
+- Added a bounded 2-second async preflight timeout for UNC (`\\server\share\...`) launch targets in `LaunchActionHandler` so unreachable network shares fail promptly without stalling dispatch.
+- Scrubbed user profile paths (`<Drive>:\Users\<name>` and `%USERPROFILE%`, including JSON-escaped paths) line-by-line across exported `app-logs/` and `service-logs/` in `LocalLogExporter` (`ExportToZip` and `ExportToDirectory`).
+- Fixed excessive vertical spacing and clipped `Live Preview` in `Settings → Appearance` by clearing WinForms container `DefaultSize` floors (`Size = Size.Empty`), keeping Privacy Curtain controls compact and enabling `AutoScroll` on the preview card.
+- Logged Raw Input hotkey subscriber exceptions through tray diagnostics instead of swallowing them silently while keeping the listener loop active.
+- Escaped embedded quotes around `ServiceExe` in `tools/install/install-service.ps1` so `DeviceControlService` stores a quoted `BINARY_PATH_NAME` (`CWE-428`) and verifies it via `sc.exe qc`.
+- Updated `installer/install.ps1` to note browser Mark-of-the-Web (`Zone.Identifier`) files, request a non-elevated first tray launch via the desktop Explorer shell, treat launch cancellation (e.g. SmartScreen) as a non-fatal warning, and document `Unblock-File` in `README.md` Quick Start and `installer/README-INSTALL.txt`.
+- Replaced internal layer-number shorthand with plain terms (`Software / OS`, `Hardware disable`) across the Settings `Logs` detail panel and public documentation.
+
 ## [1.0.0] - 2026-11-28
 
-First public `v1.0.0` release of **Device Control** — verified on a clean Windows 11 Pro 24H2 (build `26100.4349`) Hyper-V VM (Administrator & Standard User install, upgrade, clean uninstall, watchdog crash recovery, service stop/kill recovery, and hard-reset boot recovery), plus 392 Core unit tests and 813 Windows integration tests.
+First public `v1.0.0` release of **Device Control** — verified on a clean Windows 11 Pro 24H2 (build `26100.4349`) Hyper-V VM (`M5-1` Admin & Standard User, `M5-3` install/upgrade/uninstall, and `M5-2b` `AppKill`, `ServiceStop`, `ServiceKill`, `PostRebootVerify`, and `new-app-instance` recovery), plus 392 Core unit tests and 813 Windows integration tests.
 
 ### Added
 
@@ -20,8 +40,8 @@ First public `v1.0.0` release of **Device Control** — verified on a clean Wind
   - Core Audio `CaptureEndpointMute` with 50 ms readback polling (up to 1 s, single retry at 250 ms) to handle Bluetooth hands-free lag.
 - **User-Session Tray App (`DeviceControl.App.Windows`, `net10.0-windows10.0.19041.0`):**
   - Raw Input global hotkey listener (captures combos inside fullscreen games where `RegisterHotKey` fails) plus `RegisterHotKey` conflict detection and warning surfacing.
-  - `Mic` L1 Core Audio endpoint mute across all active capture endpoints with a 2 s off-state guard on endpoint changes.
-  - `Bluetooth` L1 WinRT `Windows.Devices.Radios` toggle (`off`/`on`/`toggle`) with readback verification and hardware/policy `Disabled`/`Unknown` protection.
+  - `Mic` software Core Audio endpoint mute across all active capture endpoints with a 2 s off-state guard on endpoint changes.
+  - `Bluetooth` WinRT `Windows.Devices.Radios` toggle (`off`/`on`/`toggle`) with readback verification and hardware/policy `Disabled`/`Unknown` protection.
   - `Panic All` (`panic.all`) and `Unpanic / Restore All` (`panic.restore`) orchestration across configured `settings.panic.includes` families.
   - User-session launch actions (`.exe` via direct `Process.Start` argument arrays, `.ps1` via pinned `System32\WindowsPowerShell\v1.0\powershell.exe` with visible console, and shell folders/documents; `.bat`/`.cmd` remain blocked) and `winmm.dll` `.wav` audio cue playback.
   - Single-instance tray host with CLI flags `--config <path>`, `--restore`, and `--shutdown`.
@@ -36,11 +56,11 @@ First public `v1.0.0` release of **Device Control** — verified on a clean Wind
 - **Recovery Service (`DeviceControl.Service.Windows`, `LocalSystem`, Session 0):**
   - Raw Win32 SCM service host (`DeviceControlService`) with console diagnostic mode.
   - Named-pipe IPC v3 server with inheritance-free interactive-user DACL, `PIPE_REJECT_REMOTE_CLIENTS`, `FILE_FLAG_FIRST_PIPE_INSTANCE`, bounded concurrency slots, caller PID/token SID/session verification, and client-side `TokenImpersonationLevel.Identification` + `SYSTEM`/`Administrators` server SID verification.
-  - `Camera` L2 SetupAPI (`Camera` + `Image`/`usbvideo`) discovery, pinned `System32\pnputil.exe` disable/enable, and CfgMgr32 readback.
-  - `WiFi` and `Ethernet` L2 physical-adapter disable/enable (SetupAPI/CfgMgr32 + IP Helper API `GetAdaptersAddresses`, link/route/DNS recovery verification, and sole-connection warning).
+  - `Camera` hardware device disable via SetupAPI (`Camera` + `Image`/`usbvideo`) discovery, pinned `System32\pnputil.exe` disable/enable, and CfgMgr32 readback.
+  - `WiFi` and `Ethernet` hardware physical-adapter disable/enable (SetupAPI/CfgMgr32 + IP Helper API `GetAdaptersAddresses`, link/route/DNS recovery verification, and sole-connection warning).
   - Atomic `state.json` v1 store with record-before-mutate invariant, empty-means-deleted cleanup, corrupt-file quarantine, and `RestorerRegistry` covering all 5 families (`mic`, `camera`, `bluetooth`, `wifi`, `ethernet`).
   - Automatic recovery on clean app exit, 60 s watchdog (10 s app heartbeat, 5 s poll, 30 s retry on transient failure), and 120 s boot-grace restoration after reboot/power loss.
-- **Installer, Verification & Documentation:**
+- **Installer, Verification & Documentation (`M5`):**
   - Self-contained `win-x64` release packager, installer, and uninstaller (`installer/build-release.ps1`, `installer/install.ps1`, `installer/uninstall.ps1`) preserving existing user `config.json` / `theme.json` on upgrade and enforcing the `state.json` uninstall guard.
   - Malformed IPC fuzz test suite (`tests/Integration.Windows/Fuzz/`) and disposable-VM crash/power-loss test harness (`tools/vm-harness/Invoke-VmCrashMatrix.ps1`).
-  - Documentation suite: [README.md](README.md), [docs/release.md](docs/release.md) (unsigned `v1.0.0` decision & verification guide), [docs/trust-model.md](docs/trust-model.md), [docs/faq.md](docs/faq.md), and [GitHub bug report template](.github/ISSUE_TEMPLATE/bug_report.md).
+  - Documentation suite: [README.md](README.md), [docs/release.md](docs/release.md) (unsigned `v1.0.0` decision & verification guide), [docs/trust-model.md](docs/trust-model.md), [docs/faq.md](docs/faq.md), and `.github/ISSUE_TEMPLATE/bug_report.md`.

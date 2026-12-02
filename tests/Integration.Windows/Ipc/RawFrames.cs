@@ -4,10 +4,6 @@ using DeviceControl.Core.Ipc;
 
 namespace DeviceControl.Integration.Windows.Ipc;
 
-/// <summary>
-/// Builds raw frames for the pipe tests, so a client can send bytes the encoder would never
-/// produce.
-/// </summary>
 internal static class RawFrames
 {
     internal static byte[] Frame(string body)

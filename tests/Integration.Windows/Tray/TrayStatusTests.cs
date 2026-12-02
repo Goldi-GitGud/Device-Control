@@ -27,7 +27,8 @@ public sealed class TrayStatusTests
             Assert.Contains("Bluetooth", text, StringComparison.Ordinal);
             Assert.Contains("WiFi", text, StringComparison.Ordinal);
             Assert.Contains("Ethernet", text, StringComparison.Ordinal);
-            Assert.Contains("panic", text, StringComparison.Ordinal);
+            Assert.Contains("Lockdown", text, StringComparison.Ordinal);
+            Assert.Contains("Privacy Curtain", text, StringComparison.Ordinal);
         }
     }
 

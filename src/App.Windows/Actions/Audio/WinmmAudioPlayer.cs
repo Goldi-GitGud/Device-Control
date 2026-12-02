@@ -2,34 +2,16 @@ using System.Runtime.InteropServices;
 
 namespace DeviceControl.App.Windows.Actions.Audio;
 
-/// <summary>
-/// Plays WAV files through the in-box <c>winmm.dll</c> <c>PlaySound</c> API.
-/// </summary>
-/// <remarks>
-/// <para>
-/// <c>System.Media.SoundPlayer</c> is not part of the referenced framework, and the build takes no
-/// audio package, so this is the in-box Win32 path. Playback is asynchronous
-/// (<c>SND_ASYNC</c>): the call returns as soon as the sound is queued, and the process keeps a
-/// single sound at a time.
-/// </para>
-/// <para>
-/// <see cref="Stop"/> calls <c>PlaySound(null, 0, 0)</c> and <see cref="TryPlay"/> starts the new
-/// file, which is how the restart (never mix) overlap policy is implemented.
-/// </para>
-/// </remarks>
 public sealed class WinmmAudioPlayer : IAudioPlayer
 {
     private const uint SoundAsync = 0x0001;
     private const uint SoundNoDefault = 0x0002;
     private const uint SoundFileName = 0x00020000;
 
-    /// <summary>The Win32 <c>ERROR_FILE_NOT_FOUND</c> code.</summary>
     private const int ErrorFileNotFound = 2;
 
-    /// <inheritdoc />
     public int LastError { get; private set; }
 
-    /// <inheritdoc />
     public void Stop()
     {
         try
@@ -43,7 +25,6 @@ public sealed class WinmmAudioPlayer : IAudioPlayer
         }
     }
 
-    /// <inheritdoc />
     public bool TryPlay(string filePath)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(filePath);

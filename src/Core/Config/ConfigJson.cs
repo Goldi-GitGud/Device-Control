@@ -4,17 +4,8 @@ using System.Text.Json.Serialization;
 
 namespace DeviceControl.Core.Config;
 
-/// <summary>
-/// The single <see cref="JsonSerializerOptions"/> instance used for configuration.
-/// <para>
-/// Unknown object members are rejected rather than silently ignored, so a typo in a
-/// hand-edited file fails loudly. The loader additionally validates the JSON tree
-/// itself so that every problem can be reported with its path in one pass.
-/// </para>
-/// </summary>
 public static class ConfigJson
 {
-    /// <summary>Shared serializer options for load and save.</summary>
     public static JsonSerializerOptions Options { get; } = CreateOptions();
 
     private static JsonSerializerOptions CreateOptions() =>

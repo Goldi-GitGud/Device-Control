@@ -12,7 +12,13 @@
     <UseWindowsForms>true</UseWindowsForms>
     <RootNamespace>DeviceControl.App.Windows</RootNamespace>
     <AssemblyName>DeviceControl.App.Windows</AssemblyName>
+    <ApplicationIcon>Assets\DeviceControl.ico</ApplicationIcon>
   </PropertyGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="Assets\DeviceControl.ico" />
+    <EmbeddedResource Include="Assets\DeviceControlCut.ico" />
+  </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\Core\Core.csproj" />

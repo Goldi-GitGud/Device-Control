@@ -3,19 +3,8 @@ using DeviceControl.Core.Ipc;
 
 namespace DeviceControl.App.Windows.Recovery;
 
-/// <summary>
-/// The request/response shapes shared by the long-running reporter and the one-shot CLI.
-/// </summary>
-/// <remarks>
-/// Keeping the restore call in one place means a manual restore from the tray and a manual
-/// restore from <c>--restore</c> cannot drift into reading the answer differently. Both get the
-/// same strict payload read and the same honest outcome.
-/// </remarks>
 internal static class RecoveryWire
 {
-    /// <summary>Asks the service to restore every recorded entry.</summary>
-    /// <param name="client">The connected (or connectable) IPC client.</param>
-    /// <param name="cancellationToken">Caller budget.</param>
     internal static async ValueTask<RecoveryRestoreOutcome> RestoreAsync(
         IpcClient client,
         CancellationToken cancellationToken)
@@ -64,7 +53,6 @@ internal static class RecoveryWire
         }
     }
 
-    /// <summary>One line describing why a request did not succeed.</summary>
     internal static string DescribeFailure(IpcClientResult result)
     {
         ArgumentNullException.ThrowIfNull(result);

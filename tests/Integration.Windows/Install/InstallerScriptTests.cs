@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.RegularExpressions;
 using DeviceControl.App.Windows.Ui.FirstRun;
@@ -147,6 +148,8 @@ public sealed class InstallerScriptTests
         Assert.Contains("Assert-64BitProcess", installServiceContent, StringComparison.Ordinal);
         Assert.Contains("Copy-InstallScripts -SourceDirectory $scriptDirectory", installServiceContent, StringComparison.Ordinal);
         Assert.Contains(@"STATE\s*:\s*4\s+RUNNING", installServiceContent, StringComparison.Ordinal);
+        Assert.Contains("""'"\"' + $script:ServiceExe + '\""'""", installServiceContent, StringComparison.Ordinal);
+        Assert.Contains("BINARY_PATH_NAME", installServiceContent, StringComparison.Ordinal);
 
         var uninstallServiceContent = File.ReadAllText(Path.Combine(repoRoot, @"tools\install\uninstall-service.ps1"));
         Assert.Contains("exit 2", uninstallServiceContent, StringComparison.Ordinal);
@@ -186,11 +189,16 @@ public sealed class InstallerScriptTests
         Assert.Contains("WScript.Shell", installContent, StringComparison.Ordinal);
         Assert.Contains("Device Control.lnk", installContent, StringComparison.Ordinal);
         Assert.Contains(@"HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\DeviceControl", installContent, StringComparison.Ordinal);
+        Assert.Contains("DisplayIcon", installContent, StringComparison.Ordinal);
         Assert.Contains(@"System32\WindowsPowerShell\v1.0\powershell.exe", installContent, StringComparison.Ordinal);
         Assert.Contains(@"Software\Microsoft\Windows\CurrentVersion\Run", installContent, StringComparison.Ordinal);
         Assert.Contains("DeviceControl.App.Windows.exe", installContent, StringComparison.Ordinal);
         Assert.Contains("config.json", installContent, StringComparison.Ordinal);
         Assert.Contains("theme.json", installContent, StringComparison.Ordinal);
+        Assert.Contains("Zone.Identifier", installContent, StringComparison.Ordinal);
+        Assert.Contains("explorer.exe", installContent, StringComparison.Ordinal);
+        Assert.Contains("WARNING: Installation completed and DeviceControlService is RUNNING", installContent, StringComparison.Ordinal);
+        Assert.Contains("Unblock-File", installContent, StringComparison.Ordinal);
 
         var uninstallContent = File.ReadAllText(Path.Combine(repoRoot, @"installer\uninstall.ps1"));
         Assert.Contains("Assert-Administrator", uninstallContent, StringComparison.Ordinal);
@@ -244,6 +252,7 @@ public sealed class InstallerScriptTests
         Assert.Contains("-RemoveData", content, StringComparison.Ordinal);
         Assert.Contains("-RemoveUserData", content, StringComparison.Ordinal);
         Assert.Contains("SHA256", content, StringComparison.Ordinal);
+        Assert.Contains("Unblock-File", content, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -374,4 +383,54 @@ public sealed class InstallerScriptTests
 
         return (process.ExitCode, stdout + Environment.NewLine + stderr);
     }
+
+    [Fact]
+    public void ServiceInstallScripts_BinPathPreservesLiteralQuotesThroughCommandLineToArgvW()
+    {
+        var repoRoot = FindRepoRoot();
+        var installServiceContent = File.ReadAllText(Path.Combine(repoRoot, @"tools\install\install-service.ps1"));
+        Assert.Contains("$quotedBinPath = '\"\\\"' + $script:ServiceExe + '\\\"\"'", installServiceContent, StringComparison.Ordinal);
+
+        const string exePath = @"C:\Program Files\DeviceControl\service\DeviceControl.Service.Windows.exe";
+        var quotedBinPath = "\"\\\"" + exePath + "\\\"\"";
+        var commandLine =
+            "\"sc.exe\" create DeviceControlService type= own binPath= "
+            + quotedBinPath
+            + " obj= LocalSystem start= auto DisplayName= \"Device Control Service\"";
+
+        var argv = SplitCommandLine(commandLine);
+        Assert.Equal(13, argv.Length);
+        Assert.Equal("binPath=", argv[5]);
+        Assert.Equal("\"" + exePath + "\"", argv[6]);
+        Assert.Equal("DisplayName=", argv[11]);
+        Assert.Equal("Device Control Service", argv[12]);
+    }
+
+    private static string[] SplitCommandLine(string commandLine)
+    {
+        var argvPtr = CommandLineToArgvW(commandLine, out var count);
+        Assert.True(argvPtr != IntPtr.Zero && count > 0, "CommandLineToArgvW failed.");
+
+        try
+        {
+            var args = new string[count];
+            for (var i = 0; i < count; i++)
+            {
+                var argPtr = Marshal.ReadIntPtr(argvPtr, i * IntPtr.Size);
+                args[i] = Marshal.PtrToStringUni(argPtr) ?? string.Empty;
+            }
+
+            return args;
+        }
+        finally
+        {
+            _ = LocalFree(argvPtr);
+        }
+    }
+
+    [DllImport("shell32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    private static extern IntPtr CommandLineToArgvW(string lpCmdLine, out int pNumArgs);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern IntPtr LocalFree(IntPtr hMem);
 }

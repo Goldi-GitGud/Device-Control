@@ -6,34 +6,22 @@ using DeviceControl.Core.Config;
 
 namespace DeviceControl.App.Windows.Tray;
 
-/// <summary>
-/// Turns dispatcher completions into tray notifications.
-/// <para>
-/// Repeat-guard suppressions and member actions fanned out by <c>panic.all</c> are ignored:
-/// repeat-guard suppressions change no state, and panic members are summarized together in one
-/// composite <c>panic.all</c> balloon. Every other outcome is reported, including failures,
-/// because a failed action must never look like a success.
-/// </para>
-/// </summary>
 public sealed class ActionNotificationPresenter : IActionObserver
 {
     private readonly INotificationSink sink;
 
-    /// <summary>Creates a presenter that writes to <paramref name="sink"/>.</summary>
     public ActionNotificationPresenter(INotificationSink sink)
     {
         ArgumentNullException.ThrowIfNull(sink);
         this.sink = sink;
     }
 
-    /// <summary>True when a result should produce a user-visible notification.</summary>
     public static bool ShouldNotify(ActionResult result)
     {
         ArgumentNullException.ThrowIfNull(result);
         return result.Failure != ActionFailureKind.SuppressedByRepeatGuard;
     }
 
-    /// <summary>True when a completion should produce a user-visible notification.</summary>
     public static bool ShouldNotify(ActionCompleted completed)
     {
         ArgumentNullException.ThrowIfNull(completed);
@@ -53,10 +41,8 @@ public sealed class ActionNotificationPresenter : IActionObserver
         return true;
     }
 
-    /// <summary>Builds the notification title for an action id.</summary>
     public static string TitleFor(string actionId) => "Device Control - " + actionId;
 
-    /// <summary>Builds the notification title for a completion.</summary>
     public static string TitleFor(ActionCompleted completed)
     {
         ArgumentNullException.ThrowIfNull(completed);
@@ -70,16 +56,15 @@ public sealed class ActionNotificationPresenter : IActionObserver
         {
             return completed.Result.Status switch
             {
-                ActionStatus.Ok => "Unpanic: Restored",
-                ActionStatus.Partial => "Unpanic: Partial restore",
-                _ => "Unpanic: Restore failed",
+                ActionStatus.Ok => "Lockdown: Restored",
+                ActionStatus.Partial => "Lockdown: Partial restore",
+                _ => "Lockdown: Restore failed",
             };
         }
 
         return TitleFor(completed.ActionId);
     }
 
-    /// <summary>Builds the notification body for a completion.</summary>
     public static string BuildMessage(ActionCompleted completed)
     {
         ArgumentNullException.ThrowIfNull(completed);
@@ -98,7 +83,6 @@ public sealed class ActionNotificationPresenter : IActionObserver
         return ActionStatusFormatter.FormatNotification(completed);
     }
 
-    /// <inheritdoc />
     public void OnCompleted(ActionCompleted completed)
     {
         ArgumentNullException.ThrowIfNull(completed);

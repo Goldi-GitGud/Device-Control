@@ -1,38 +1,85 @@
 # Device Control
 
-A Windows privacy and device-control tray utility paired with a Session 0 `LocalSystem` recovery service. One global hotkey (or Settings dashboard click) cuts or restores your microphone, camera, Bluetooth, WiFi, Ethernet, or all of them together via `Panic All`, plus user-session app/script launches and `.wav` audio cues.
+A Windows privacy and device-control tray utility with automatic crash and reboot recovery. Cut or restore your microphone, camera, Bluetooth, WiFi, Ethernet, trigger **Lockdown**, pull up a fullscreen **Privacy Curtain**, launch apps or scripts, or play audio cues from a global hotkey or the dashboard.
 
-- **Zero third-party NuGet dependencies** — built solely on .NET 10, the Windows SDK targeting pack (`net10.0-windows10.0.19041.0`), raw Win32/COM/WinRT interop, and in-box WinForms.
-- **Target OS:** Windows 10 version 2004 (build 19041) or newer / Windows 11 x64.
+- **Zero third-party dependencies** — Built using only .NET 10, Windows APIs, and WinForms.
+- **Target OS:** Windows 10 version 2004 or newer / Windows 11 x64.
 - **License:** MIT ([LICENSE](LICENSE)).
 
 ---
 
 ## Features
 
-- **Fast Global Hotkeys (Raw Input + `F13`–`F24`)**
-  - Uses Win32 Raw Input (`RegisterRawInputDevices`) so hotkeys fire across normal desktop apps, elevated focus, non-US layouts, and borderless/exclusive fullscreen games where `RegisterHotKey` fails (without installing a low-level `WH_KEYBOARD_LL` keyboard hook).
-  - Supports modifier combinations (`Ctrl`, `Alt`, `Shift`, `Win`) and `F13`–`F24` keys, with `MOD_NOREPEAT` + a 300 ms dispatcher repeat guard.
-  - Runs `RegisterHotKey` conflict checks on startup, reload, and live inside the `Shortcuts` tab so reserved OS/app combos (such as `Win+D`) are surfaced and blocked before saving.
-- **Five Controlled Device Families (`off` / `on` / `toggle`, verified readback)**
-  - **Mic (`mic.*`) — L1 Core Audio endpoint mute + 2 s guard:** Mutes every active capture endpoint via `IAudioEndpointVolume.SetMute` in the user session (with a 1 s / 50 ms polled readback tolerance for lagging Bluetooth headsets) and arms a 2-second off-state guard that mutes newly plugged/activated capture endpoints while mic is off.
-  - **Camera (`camera.*`) — L2 PnP device disable:** Enumerates `Camera` and `Image` (`usbvideo` driver) SetupAPI classes in the `LocalSystem` service, toggles via pinned `System32\pnputil.exe`, and verifies state via `CfgMgr32` (`CM_Get_DevNode_Status`) rather than trusting exit codes.
-  - **Bluetooth (`bluetooth.*`) — L1 WinRT radio toggle:** Toggles Bluetooth radios via `Windows.Devices.Radios` with fresh `GetRadiosAsync` readback; never writes to hardware- or policy-`Disabled` or `Unknown` radios.
-  - **WiFi (`wifi.*`) & Ethernet (`ethernet.*`) — L2 PnP disable with sole-connection safeguard:** Targets physical WLAN and wired Ethernet adapters (excluding virtual/loopback/tunnel adapters) via pinned `System32\pnputil.exe` + `CfgMgr32` readback + post-enable link/gateway/DNS recovery checks. Never disables both WiFi and Ethernet in a single call, and logs/surfaces a clear warning while proceeding if cutting the machine's sole active connection.
-- **`Panic All` & `Unpanic / Restore All` (`panic.all` / `panic.restore`)**
-  - Fans out `.off` actions in parallel for all configured families in `settings.panic.includes` (default: `mic`, `camera`, `bluetooth`, `wifi`, `ethernet`) within a 15 s composite budget and reports honest `Ok`, `Partial`, or `Failed` per-family results.
-  - **Hardware-off never persists across crash or reboot:** every hardware/mechanism change is recorded atomically in `%ProgramData%\DeviceControl\state\state.json` *before* (or immediately upon) mutation and automatically restored on clean exit, **60 s** watchdog expiration (`10 s` app heartbeat), **120 s** boot grace after reboot/service start, tray **Unpanic / Restore all**, or `--restore`.
-- **User-Session Launches & `.wav` Audio Cues**
-  - **Launches:** Starts `.exe` executables directly (`UseShellExecute=false` with verbatim `ArgumentList`), runs `.ps1` scripts in a visible console via pinned `C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe -NoProfile -ExecutionPolicy Bypass -File`, and opens documents/folders via the Windows shell (`UseShellExecute=true`, no arguments). `.bat` and `.cmd` batch scripts remain blocked.
-  - **Audio cues:** Plays `.wav` files in the user session via `winmm.dll` `PlaySound`, stopping any previous sound first so cues do not overlap.
-- **7-Tab In-Box WinForms Settings UI**
-  1. **Status** — Live verified per-family state (`Unknown`, `Off`, `On`), last mechanism/result/duration, and manual `On` / `Off` / `Toggle` / `Panic All` / `Unpanic / Restore All` buttons.
-  2. **Shortcuts** — Interactive key capture, inline validation, live external conflict blocking, binding editor for built-in/custom actions, and a preview/test trigger button.
-  3. **Panic** — Configure which device families participate in `panic.all`, with inline warnings when `wifi` or `ethernet` is included.
-  4. **Hardware** — Asynchronous read-only view of detected hardware per family (v1 targets all matching devices per family via `"auto"`).
-  5. **Logs** — Local viewer for app and service JSONL logs with level/action/result filtering and local `.zip`/folder diagnostic bundle export (sanitizing Launch arguments and `%USERPROFILE%` paths in `config-sanitized.json`).
-  6. **Service & Setup** — Per-user logon autostart toggle, `LocalSystem` service rationale, SmartScreen/AV/UAC trust summary, live service status probe, and safe UAC-elevated **Repair** / **Uninstall** via admin-owned scripts.
-  7. **Appearance** — Switch between `System`, `Light`, `Dark` (with native Windows 10/11 dark window title bar), or `Custom` colors and fonts persisted at `%LocalAppData%\DeviceControl\theme.json`.
+- **Global Hotkeys** — Trigger actions system-wide across desktop apps and games, with built-in conflict checks to catch shortcuts already reserved by Windows or another app.
+- **Controlled Devices** — Cut, restore, or toggle your microphone, camera, Bluetooth, WiFi, and Ethernet independently with verified OS status readback.
+- **Lockdown & Restore All** — Cut all selected device families together in a single action, or restore every active change at once from the hotkey, tray menu, or dashboard.
+- **Automatic Recovery** — Turned-off devices never stay stuck off after an unexpected exit, freeze, crash, or reboot.
+- **Privacy Curtain** — Instantly cover every active monitor with a black screen or custom image while keeping a small restore banner visible only to you.
+- **OBS Privacy Scene** — Switch OBS Studio locally to a Privacy Scene and back on a hotkey over local OBS WebSocket v5 without covering your own monitor.
+- **App, Script & Audio Actions** — Launch applications, run PowerShell scripts, open files or folders, or play audio cues on a hotkey.
+- **Dynamic Tray Icon** — The custom **DC Shield** icon stays teal when idle and flips to red whenever any device or Privacy Curtain cut is active.
+- **Built-In Settings Window** — Configure shortcuts, Lockdown membership, detected hardware, local logs, service setup, and appearance without editing JSON manually.
+
+---
+
+## What Is Supported
+
+- **Hotkeys:** Modifier combinations using `Ctrl`, `Alt`, `Shift`, and `Win` paired with letter, number, navigation, Numpad, or `F1`–`F12` keys, plus standalone `F13`–`F24` keys.
+- **Controlled Devices:** Microphone, Camera, Bluetooth, WiFi, and Ethernet (`off`, `on`, `toggle`, plus Lockdown `panic.all` and Restore All `panic.restore`).
+- **Privacy Curtain:** Solid near-black screen as the default and automatic fallback, custom `.png`, `.jpg`, `.jpeg`, `.bmp`, and animated `.gif` files with `Fit`, `Stretch`, and `Center` scaling, plus covering either all monitors or the primary monitor only.
+- **OBS Privacy Scene:** `obs.privacy.off`, `obs.privacy.on`, and `obs.privacy.toggle` over local loopback OBS WebSocket v5 (`127.0.0.1`, `localhost`, `::1`, port `4455` by default), configured in `Settings → Appearance → OBS Scene...`.
+- **Audio Cues:** `.wav`, `.mp3`, `.m4a`, `.aac`, `.wma`, and `.flac` audio files.
+- **Launches:** `.exe` executables with arguments, `.ps1` PowerShell scripts, documents, and folders (`.bat` and `.cmd` scripts are blocked).
+- **Appearance & Themes:** `System`, `Light`, `Dark` with native dark title bar, and `Custom` colors and fonts persisted in `%LocalAppData%\DeviceControl\theme.json`.
+- **Settings Tabs:** `Status`, `Shortcuts`, `Lockdown`, `Hardware`, `Logs`, `Service & Setup`, and `Appearance`.
+- **Operating System:** Windows 10 version 2004 (build 19041) or newer and Windows 11 x64.
+
+---
+
+## How It Works
+
+### Global Hotkeys
+
+Device Control captures hotkeys via Win32 Raw Input (`RegisterRawInputDevices`) instead of a low-level keyboard hook (`WH_KEYBOARD_LL`) or `RegisterHotKey`, so triggers work reliably across normal desktop apps, non-US keyboard layouts, and borderless or exclusive fullscreen games. A `MOD_NOREPEAT` rule plus a 300 ms dispatcher repeat guard prevent double firing, and `RegisterHotKey` conflict probes on startup and inside the **Shortcuts** tab block reserved shortcuts such as `Win+D` before saving.
+
+### Device Control & Verified Readback
+
+Status never guesses `Off` from intent—each action reads back the real OS state after executing:
+
+- **Microphone (`mic.*`):** Mutes every active Core Audio capture endpoint via `IAudioEndpointVolume.SetMute` in the user session (with 1 s / 50 ms polled readback tolerance for slower Bluetooth headsets) and arms a 2-second off-state guard to mute newly connected or switched capture endpoints.
+- **Camera (`camera.*`):** Enumerates `Camera` and `Image` (`usbvideo`) SetupAPI classes inside `DeviceControlService`, disables or enables via pinned `System32\pnputil.exe`, and verifies state via `CfgMgr32` (`CM_Get_DevNode_Status`).
+- **Bluetooth (`bluetooth.*`):** Toggles radios via WinRT `Windows.Devices.Radios` with fresh `GetRadiosAsync` readback, leaving hardware- or policy-`Disabled` and `Unknown` radios untouched.
+- **WiFi (`wifi.*`) & Ethernet (`ethernet.*`):** Targets physical WLAN and wired Ethernet adapters (skipping virtual, loopback, and tunnel adapters) via pinned `System32\pnputil.exe`, `CfgMgr32` verification, and post-enable link/gateway/DNS checks. Both families are never cut together in a single `wifi.*` or `ethernet.*` action, and cutting the machine's sole active connection logs `network.sole_connection_cut` with a warning while proceeding so Lockdown stays guaranteed.
+
+### Lockdown & Automatic Recovery
+
+**Lockdown** (`panic.all`) runs `.off` actions in parallel for every family listed in `settings.panic.includes` within a 15 s composite budget and reports honest `Ok`, `Partial`, or `Failed` per-family results.
+
+Before mutating hardware state, Device Control writes prior state atomically to `%ProgramData%\DeviceControl\state\state.json`. Active cuts are restored automatically through four layers of protection:
+
+- **Clean exit or manual restore:** Tray **End Lockdown / Restore all**, Dashboard **End Lockdown / Restore All**, `panic.restore`, clean app exit, or `DeviceControl.App.Windows.exe --restore`.
+- **Sub-second crash recovery:** `DeviceControlService` watches the connected tray app's OS process handle and restores every recorded change in under 1 second if the tray process exits unexpectedly.
+- **Watchdog fallback:** If the tray app hangs without exiting, missing its 10 s heartbeats for 60 s triggers full restoration.
+- **Boot grace:** After a reboot or service restart, if no tray app reconnects within 120 s, `DeviceControlService` restores all recorded entries regardless of prior session state.
+
+### Privacy Curtain
+
+Triggered by `screen.off`, `screen.on`, or `screen.toggle` (excluded from **Lockdown** by default), Privacy Curtain places a borderless topmost overlay across every active monitor (or only your primary monitor when configured in `Settings → Appearance`). When a custom image or animated GIF is selected under `Settings → Appearance`, it is loaded into memory without locking the file on disk and automatically falls back to solid near-black if the file is missing, unreadable, oversized, or corrupt.
+
+A small capture-excluded (`WDA_EXCLUDEFROMCAPTURE`) top HUD pill stays invisible to viewers so you can double-click it, press your hotkey again, use **End Lockdown / Restore all**, or exit the app to remove the curtain. Because the curtain is an opaque topmost window, it covers your local view on those monitors too, and hides whole-display captures such as OBS Display Capture or Entire Screen shares rather than direct single-window captures such as OBS Window/Game Capture (see [docs/faq.md](docs/faq.md)).
+
+### OBS Privacy Scene
+
+When streaming or recording with OBS Studio, `obs.privacy.off`, `obs.privacy.on`, and `obs.privacy.toggle` connect over local loopback WebSocket v5 (`ws://127.0.0.1:4455` by default) to switch OBS to your configured **Privacy Scene** (`BRB`, muted/blur scene, etc.) while remembering your prior scene to switch back cleanly—leaving your own monitor clear without blocking your view. Settings live in `%LocalAppData%\DeviceControl\obs.json` (`Settings → Appearance → OBS Scene...`), with any OBS WebSocket password stored encrypted for your Windows user account via DPAPI (`CryptProtectData`). Remote non-loopback hosts are rejected by design.
+
+### Launches & Audio Cues
+
+- **Launches:** Executes `.exe` files directly (`UseShellExecute=false`) with verbatim argument lists, runs `.ps1` scripts in a visible console via pinned `C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe -NoProfile -ExecutionPolicy Bypass -File`, and opens documents or folders through the Windows shell (`UseShellExecute=true`, no arguments).
+- **Audio cues:** Plays `.wav` files directly through `winmm.dll` `PlaySound` and `.mp3`, `.m4a`, `.aac`, `.wma`, and `.flac` files through built-in Windows `MediaPlayer` in the user session, always stopping prior playback first so cues never overlap.
+
+### Privilege Split & Local Diagnostics
+
+Everyday actions—Raw Input hotkeys, Mic mute, Bluetooth radio toggle, Privacy Curtain, OBS Privacy Scene switching (`ws://127.0.0.1:4455`), launches, audio cues, and the Settings UI—run under your standard unprivileged user account without UAC prompts. Only hardware device disable/enable (`camera`, `wifi`, `ethernet`) and tamper-resistant recovery run inside `DeviceControlService` (`LocalSystem` in Session 0). The **Logs** tab reads local JSONL files and exports local sanitized diagnostic `.zip` bundles (redacting launch arguments and scrubbing `%USERPROFILE%` paths across config and exported logs) without sending any data off your machine (see [docs/trust-model.md](docs/trust-model.md)).
 
 ---
 
@@ -46,7 +93,11 @@ Download `DeviceControl-v1.0.0-win-x64.zip` and `SHA256SUMS.txt` from [GitHub Re
    ```powershell
    Get-FileHash .\DeviceControl-v1.0.0-win-x64.zip -Algorithm SHA256
    ```
-2. Extract the archive and run the installer from the extracted folder in an elevated 64-bit PowerShell prompt:
+2. Optional after verifying the hash: clear the internet Mark-of-the-Web tag so Windows SmartScreen does not block the extracted app on launch:
+   ```powershell
+   Unblock-File .\DeviceControl-v1.0.0-win-x64.zip
+   ```
+3. Extract the archive and run the installer from the extracted folder in an elevated 64-bit PowerShell prompt:
    ```powershell
    powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1
    ```
@@ -81,11 +132,11 @@ This publishes `src\Service.Windows` in `Release`, installs binaries to `%Progra
 .\src\App.Windows\bin\Release\net10.0-windows10.0.19041.0\DeviceControl.App.Windows.exe
 ```
 
-On first launch, if `%LocalAppData%\DeviceControl\config.json` does not exist, Device Control creates a usable default config with `Ctrl+Alt+M` (`mic.toggle`) and `Ctrl+Alt+O` (`mic.off`). Open **Settings...** from the tray icon to configure all shortcuts, panic families, appearance, and diagnostics without editing JSON manually (see [config/sample.json](config/sample.json) for the full schema example).
+On first launch, if `%LocalAppData%\DeviceControl\config.json` does not exist, Device Control creates a usable default config with `Ctrl+Alt+M` (`mic.toggle`) and `Ctrl+Alt+O` (`mic.off`). Open **Settings...** from the tray icon to configure all shortcuts, Lockdown families, appearance, and diagnostics without editing JSON manually (see [config/sample.json](config/sample.json) for the full schema example).
 
 **4. Uninstall the service cleanly:**
 
-Restore any turned-off devices first (via tray **Unpanic / Restore all**, clean app exit, or `--restore`), then run in elevated 64-bit PowerShell:
+Restore any turned-off devices first (via tray **End Lockdown / Restore all**, clean app exit, or `--restore`), then run in elevated 64-bit PowerShell:
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\install\uninstall-service.ps1
@@ -118,7 +169,7 @@ src/
   Core/                           Zero-Windows-dependency core: Actions, Audio, Config, Hotkeys, Ipc,
                                   Logging, Models, Panic, Status (net10.0)
   App.Windows/                    User-session tray app: Actions, Hotkeys (Raw Input), Ipc client,
-                                  Logging, Recovery reporter, Startup, Status, Tray, 7-tab WinForms Ui
+                                  Logging, Recovery reporter, Startup, Status, Tray, 7-tab WinForms UI
                                   (net10.0-windows10.0.19041.0)
   Service.Windows/                Session 0 LocalSystem service (raw Win32 SCM, OutputType=Exe):
                                   Actions (Camera, Network, Bluetooth/Mic restorers), Hosting,
@@ -138,13 +189,6 @@ docs/                             Project documentation (indexed below)
 ## Documentation Index
 
 - **[docs/trust-model.md](docs/trust-model.md)** — Security architecture, IPC/ACL/elevated-script boundaries, and explicit trust limits.
-- **[docs/faq.md](docs/faq.md)** — Answers on SmartScreen/Defender warnings, UAC prompts, `Unknown`/`Partial` status, devices refusing disable, fullscreen game hotkeys & `Win+D` conflict blocking, network panic & recovery timings, `.ps1` launches, Dark Mode / `theme.json`, and safe uninstallation.
-- **[docs/release.md](docs/release.md)** — Release packaging, code-signing posture (`v1.0.0` unsigned + `SHA256SUMS.txt`), and user checksum verification guide.
-- **[CHANGELOG.md](CHANGELOG.md)** — Detailed release notes for `v1.0.0`.
-
----
-
-## Release Verification (`v1.0.0`)
-
-- **Automated test suite:** `392` Core unit tests and `813` Windows integration, UI, IPC fuzz, stress, and installer tests (`dotnet test -c Release`).
-- **Clean Windows 11 VM verification:** Fresh install, upgrade preserving `config.json`/`theme.json`, Standard User vs Administrator UAC behavior, 7-tab Settings UI, clean uninstall, watchdog crash recovery, service stop/kill recovery, and hard-reset boot recovery verified on Windows 11 Pro 24H2 (build `26100.4349`, zero dev tools installed).
+- **[docs/faq.md](docs/faq.md)** — Answers on SmartScreen/Defender warnings, UAC prompts, `Unknown`/`Partial` status, devices refusing disable, fullscreen game hotkeys & `Win+D` conflict blocking, network Lockdown & recovery timings, `.ps1` launches, Dark Mode / `theme.json`, and safe uninstallation.
+- **[docs/release.md](docs/release.md)** — Release packaging, code-signing decision (`v1.0.0` unsigned + `SHA256SUMS.txt`), and user checksum verification guide.
+- **[CHANGELOG.md](CHANGELOG.md)** — Release notes and version history.

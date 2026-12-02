@@ -4,16 +4,10 @@ using DeviceControl.Core.Hotkeys;
 
 namespace DeviceControl.App.Windows.Hotkeys;
 
-/// <summary>
-/// Uses <c>RegisterHotKey</c> to find out whether another application already owns a combo.
-/// Each probe registers on a throwaway message-only window that lives on its own thread and
-/// unregisters immediately, so the combo is never left reserved and games still see the key.
-/// </summary>
 public sealed class Win32HotkeyConflictChecker : IHotkeyConflictChecker
 {
     private static readonly TimeSpan CheckTimeout = TimeSpan.FromSeconds(10);
 
-    /// <inheritdoc />
     public HotkeyConflictReport Check(IEnumerable<HotkeyCombo> combos)
     {
         ArgumentNullException.ThrowIfNull(combos);

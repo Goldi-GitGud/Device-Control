@@ -1,10 +1,5 @@
 namespace DeviceControl.Core.Hotkeys;
 
-/// <summary>
-/// Non-modifier key of a hotkey combo. Values are contiguous within each group so the
-/// F13-F24 validation rule is a simple range check; <see cref="HotkeyParser"/> owns the
-/// mapping between these values and the tokens used in configuration files.
-/// </summary>
 public enum HotkeyKey
 {
     A,
@@ -85,4 +80,20 @@ public enum HotkeyKey
     Right,
     Up,
     Down,
+
+    Num0,
+    Num1,
+    Num2,
+    Num3,
+    Num4,
+    Num5,
+    Num6,
+    Num7,
+    Num8,
+    Num9,
+    NumMultiply,
+    NumAdd,
+    NumSubtract,
+    NumDecimal,
+    NumDivide,
 }

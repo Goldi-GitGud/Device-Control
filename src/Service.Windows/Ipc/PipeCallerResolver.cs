@@ -5,32 +5,10 @@ using Microsoft.Win32.SafeHandles;
 
 namespace DeviceControl.Service.Windows.Ipc;
 
-/// <summary>
-/// Resolves the identity behind a connected pipe client: user SID, session, and whether the
-/// token holds the <c>INTERACTIVE</c> logon SID.
-/// </summary>
-/// <remarks>
-/// <para>
-/// The path is PID → process token → SID. The token is opened with
-/// <c>PROCESS_QUERY_LIMITED_INFORMATION</c>, which is enough to read the user and does not
-/// need the caller to hold <c>SeDebugPrivilege</c>. The <c>INTERACTIVE</c> check runs against
-/// an impersonation token derived from that primary token, because
-/// <c>CheckTokenMembership</c> rejects a primary token outright.
-/// </para>
-/// <para>
-/// <b>It fails closed.</b> A process that cannot be opened, or a token that cannot be read,
-/// throws instead of returning a permissive default. A server that cannot identify its
-/// caller must not serve it.
-/// </para>
-/// </remarks>
 public static class PipeCallerResolver
 {
-    /// <summary>The <c>INTERACTIVE</c> logon SID. Present in tokens of locally logged-on users.</summary>
     public const string InteractiveSid = "S-1-5-4";
 
-    /// <summary>Resolves the identity of the process on the other end of <paramref name="pipe"/>.</summary>
-    /// <param name="pipe">A connected pipe handle.</param>
-    /// <exception cref="Win32Exception">The client process could not be identified.</exception>
     public static PipeCallerIdentity Resolve(SafePipeHandle pipe)
     {
         ArgumentNullException.ThrowIfNull(pipe);
@@ -45,10 +23,6 @@ public static class PipeCallerResolver
         return Resolve(processId);
     }
 
-    /// <summary>Resolves the identity of <paramref name="processId"/>.</summary>
-    /// <param name="processId">A live process id.</param>
-    /// <exception cref="ArgumentException"><paramref name="processId"/> is zero.</exception>
-    /// <exception cref="Win32Exception">The process or its token could not be read.</exception>
     public static PipeCallerIdentity Resolve(uint processId)
     {
         if (processId == 0)

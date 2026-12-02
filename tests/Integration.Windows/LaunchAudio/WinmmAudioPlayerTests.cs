@@ -4,10 +4,6 @@ using Xunit;
 
 namespace DeviceControl.Integration.Windows.LaunchAudio;
 
-/// <summary>
-/// Hermetic tests for the real <see cref="WinmmAudioPlayer"/>. The only sound played is a
-/// generated all-zero PCM sample, so a test run cannot make an audible noise.
-/// </summary>
 public sealed class WinmmAudioPlayerTests
 {
     [Fact]
@@ -109,6 +105,45 @@ public sealed class WinmmAudioPlayerTests
                 // The playback thread may still hold the file briefly after Stop.
                 Thread.Sleep(25);
             }
+        }
+    }
+
+    [Fact]
+    public void HybridPlayer_MissingAndEmptyFiles_FailCleanlyAndWavPlaysThroughFastPath()
+    {
+        using var player = new HybridAudioPlayer();
+
+        var missing = Path.Combine(
+            Path.GetTempPath(),
+            "devicecontrol-missing-" + Guid.NewGuid().ToString("N") + ".mp3");
+        Assert.False(player.TryPlay(missing));
+        Assert.Equal(2, player.LastError);
+        Assert.Contains("not found", player.LastErrorDetail, StringComparison.OrdinalIgnoreCase);
+
+        var emptyMp3 = Path.Combine(
+            Path.GetTempPath(),
+            "devicecontrol-empty-" + Guid.NewGuid().ToString("N") + ".mp3");
+        var wavPath = Path.Combine(
+            Path.GetTempPath(),
+            "devicecontrol-hybrid-" + Guid.NewGuid().ToString("N") + ".wav");
+
+        try
+        {
+            File.WriteAllBytes(emptyMp3, Array.Empty<byte>());
+            Assert.False(player.TryPlay(emptyMp3));
+            Assert.Contains("empty", player.LastErrorDetail, StringComparison.OrdinalIgnoreCase);
+
+            WriteSilentWav(wavPath, milliseconds: 80);
+            Assert.True(player.TryPlay(wavPath));
+            Assert.Equal(0, player.LastError);
+            player.Stop();
+            player.Dispose();
+            player.Dispose();
+        }
+        finally
+        {
+            DeleteWithRetry(emptyMp3);
+            DeleteWithRetry(wavPath);
         }
     }
 }

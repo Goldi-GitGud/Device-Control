@@ -4,13 +4,8 @@ using DeviceControl.Core.Models;
 
 namespace DeviceControl.App.Windows.Ui.FirstRun;
 
-/// <summary>
-/// Settings page covering user-logon startup, LocalSystem service rationale,
-/// Windows SmartScreen/UAC trust boundaries, and safe elevated service maintenance.
-/// </summary>
 public sealed class ServiceSetupPage : SettingsPageBase
 {
-    /// <summary>Administrator PowerShell command to perform first-run service installation.</summary>
     public const string AdminInstallCommand =
         @"powershell -NoProfile -ExecutionPolicy Bypass -File tools\install\install-service.ps1";
 
@@ -40,9 +35,6 @@ public sealed class ServiceSetupPage : SettingsPageBase
     private long refreshGeneration;
     private bool disposed;
 
-    /// <summary>
-    /// Initializes the Service &amp; Setup page.
-    /// </summary>
     public ServiceSetupPage(
         ISettingsHostServices services,
         IServiceStatusProbe? statusProbe = null,
@@ -281,21 +273,16 @@ public sealed class ServiceSetupPage : SettingsPageBase
         UpdateWrapWidths();
     }
 
-    /// <inheritdoc />
     public override string PageId => "service";
 
-    /// <inheritdoc />
     public override string Title => "Service & Setup";
 
-    /// <inheritdoc />
     public override int SortOrder => 60;
 
-    /// <summary>Most recently probed service status snapshot.</summary>
     [Browsable(false)]
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     public ServiceStatusSnapshot CurrentStatus => currentSnapshot;
 
-    /// <summary>Current state of the user-logon autostart checkbox.</summary>
     [Browsable(false)]
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     public bool AutostartChecked
@@ -304,14 +291,12 @@ public sealed class ServiceSetupPage : SettingsPageBase
         set => autostartCheckBox.Checked = value;
     }
 
-    /// <inheritdoc />
     public override void LoadFromConfig(ConfigDocument document)
     {
         ArgumentNullException.ThrowIfNull(document);
         ExecuteLoad(() => autostartCheckBox.Checked = document.Settings.Autostart);
     }
 
-    /// <inheritdoc />
     public override ConfigDocument ApplyToConfig(ConfigDocument document)
     {
         ArgumentNullException.ThrowIfNull(document);
@@ -325,35 +310,27 @@ public sealed class ServiceSetupPage : SettingsPageBase
         };
     }
 
-    /// <inheritdoc />
     public override void OnNavigatedTo()
     {
         base.OnNavigatedTo();
         _ = RefreshStatusAsync();
     }
 
-    /// <inheritdoc />
     public override void OnNavigatedFrom()
     {
         CancelActiveRefresh();
         base.OnNavigatedFrom();
     }
 
-    /// <summary>Re-queries <see cref="IServiceStatusProbe"/> and updates status UI controls.</summary>
     public void RefreshStatus()
     {
         currentSnapshot = statusProbe.Probe();
         ApplyStatusSnapshot(currentSnapshot);
     }
 
-    /// <summary>
-    /// Cancels any prior in-flight probe and asynchronously queries <see cref="IServiceStatusProbe"/>
-    /// off the UI thread, marshalling the resulting snapshot back to the UI thread safely.
-    /// </summary>
     public Task RefreshStatusAsync(CancellationToken cancellationToken = default) =>
         RefreshStatusCoreAsync(cancellationToken);
 
-    /// <inheritdoc />
     protected override void Dispose(bool disposing)
     {
         if (disposing && !disposed)

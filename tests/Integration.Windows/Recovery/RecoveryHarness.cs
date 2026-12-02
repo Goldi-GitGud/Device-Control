@@ -7,18 +7,14 @@ using RecordingLogger = DeviceControl.Integration.Windows.State.RecordingLogger;
 
 namespace DeviceControl.Integration.Windows.Recovery;
 
-/// <summary>
-/// A coordinator over a real state file in a fresh directory, a scripted mechanism restorer and
-/// a manually advanced clock, so every recovery path runs deterministically without waiting the
-/// production 60 s or 120 s.
-/// </summary>
 internal sealed class RecoveryHarness : IDisposable
 {
     private Func<StateMechanismEntry, RestoreAttempt> micAnswer;
 
     public RecoveryHarness(
         Func<StateMechanismEntry, RestoreAttempt>? micAnswer = null,
-        Action<RecoveryOptions>? configure = null)
+        Action<RecoveryOptions>? configure = null,
+        IClientProcessWatcher? processWatcher = null)
     {
         this.micAnswer = micAnswer ?? (_ => RestoreAttempt.Restored("unmuted"));
 
@@ -39,7 +35,7 @@ internal sealed class RecoveryHarness : IDisposable
         configure?.Invoke(options);
         Options = options;
 
-        Coordinator = new RecoveryCoordinator(Store, Engine, Logger, options);
+        Coordinator = new RecoveryCoordinator(Store, Engine, Logger, options, processWatcher);
     }
 
     public StateTestDirectory Directory { get; }
@@ -58,17 +54,15 @@ internal sealed class RecoveryHarness : IDisposable
 
     public RecoveryOptions Options { get; }
 
-    /// <summary>Changes what the microphone restorer reports on its next call.</summary>
     public void AnswerMic(Func<StateMechanismEntry, RestoreAttempt> answer) => micAnswer = answer;
 
-    /// <summary>Sends one heartbeat with the supplied app instance id.</summary>
-    public ValueTask<RecoverySnapshot> HeartbeatAsync(Guid appInstanceId) =>
+    public ValueTask<RecoverySnapshot> HeartbeatAsync(Guid appInstanceId, uint? callerProcessId = null) =>
         Coordinator.HeartbeatAsync(
             new IpcHeartbeatPayload { AppInstanceId = appInstanceId },
             "test",
-            CancellationToken.None);
+            CancellationToken.None,
+            callerProcessId);
 
-    /// <summary>Records or forgets the microphone for this session.</summary>
     public ValueTask<RecoveryChangeResult> RecordMicAsync(
         bool restoreRequired = true,
         string priorState = StateVocabulary.Unmuted,
@@ -87,5 +81,48 @@ internal sealed class RecoveryHarness : IDisposable
 
     public ValueTask<StateLoadResult> LoadAsync() => Store.LoadAsync();
 
-    public void Dispose() => Directory.Dispose();
+    public void Dispose()
+    {
+        Coordinator.Dispose();
+        Directory.Dispose();
+    }
+}
+
+internal sealed class FakeClientProcessWatcher : IClientProcessWatcher
+{
+    public bool ReturnNull { get; set; }
+
+    public List<FakeClientProcessWatch> CreatedWatches { get; } = [];
+
+    public List<Action> CapturedCallbacks { get; } = [];
+
+    public IClientProcessWatch? TryWatch(uint processId, Action onExited)
+    {
+        CapturedCallbacks.Add(onExited);
+        if (ReturnNull || processId == 0)
+        {
+            return null;
+        }
+
+        var watch = new FakeClientProcessWatch(processId, onExited);
+        CreatedWatches.Add(watch);
+        return watch;
+    }
+}
+
+internal sealed class FakeClientProcessWatch(uint processId, Action onExited) : IClientProcessWatch
+{
+    public uint ProcessId { get; } = processId;
+
+    public bool IsDisposed { get; private set; }
+
+    public void TriggerExit()
+    {
+        if (!IsDisposed)
+        {
+            onExited();
+        }
+    }
+
+    public void Dispose() => IsDisposed = true;
 }

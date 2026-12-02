@@ -394,14 +394,19 @@ public sealed class AppHostTests
 
             var observed = new List<int>();
             var stop = 0;
+            using var samplerStarted = new ManualResetEventSlim(false);
             var sampler = Task.Run(() =>
             {
-                while (Volatile.Read(ref stop) == 0)
+                samplerStarted.Set();
+                do
                 {
                     observed.Add(harness.Host.Handlers.Count);
                     Thread.SpinWait(200);
                 }
+                while (Volatile.Read(ref stop) == 0);
             });
+
+            Assert.True(samplerStarted.Wait(TimeSpan.FromSeconds(5)));
 
             var reloads = Enumerable.Range(0, 8)
                 .Select(_ => Task.Run(() => harness.Host.Reload()))
@@ -542,6 +547,12 @@ public sealed class AppHostTests
     [InlineData("mic.off", ActionLayer.L2Device, "mic")]
     [InlineData("camera.toggle", ActionLayer.L2Device, "camera")]
     [InlineData("bluetooth.on", ActionLayer.L2Device, "bluetooth")]
+    [InlineData("screen.off", ActionLayer.UserSession, "screen")]
+    [InlineData("screen.on", ActionLayer.UserSession, "screen")]
+    [InlineData("screen.toggle", ActionLayer.UserSession, "screen")]
+    [InlineData("obs.privacy.off", ActionLayer.UserSession, "obs")]
+    [InlineData("obs.privacy.on", ActionLayer.UserSession, "obs")]
+    [InlineData("obs.privacy.toggle", ActionLayer.UserSession, "obs")]
     [InlineData("panic.all", ActionLayer.L2Device, "panic")]
     [InlineData("panic.restore", ActionLayer.L2Device, "panic")]
     [InlineData("launch.browser", ActionLayer.UserSession, "launch.browser")]
@@ -653,14 +664,12 @@ public sealed class AppHostTests
         }
     }
 
-    /// <summary>A provider that fails during registration; the host must isolate it.</summary>
     private sealed class ThrowingProvider : IActionHandlerProvider
     {
         public void RegisterHandlers(ActionHandlerRegistry registry, ConfigDocument config) =>
             throw new InvalidOperationException("this provider is broken");
     }
 
-    /// <summary>Registers a handler for every configured trigger, so registry completeness is visible.</summary>
     private sealed class CountingProvider : IActionHandlerProvider
     {
         public void RegisterHandlers(ActionHandlerRegistry registry, ConfigDocument config)

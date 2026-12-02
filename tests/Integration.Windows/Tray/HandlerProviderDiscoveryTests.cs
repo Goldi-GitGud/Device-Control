@@ -5,10 +5,6 @@ using Xunit;
 
 namespace DeviceControl.Integration.Windows.Tray;
 
-/// <summary>
-/// F5: discovery isolates every provider, not only a missing type, so one broken constructor
-/// cannot take startup down.
-/// </summary>
 public sealed class HandlerProviderDiscoveryTests
 {
     [Fact]
@@ -33,22 +29,17 @@ public sealed class HandlerProviderDiscoveryTests
     }
 }
 
-/// <summary>A provider whose constructor always fails.</summary>
 public sealed class ThrowingDiscoveryProvider : IActionHandlerProvider
 {
-    /// <summary>Always throws, which discovery must isolate.</summary>
     public ThrowingDiscoveryProvider() =>
         throw new InvalidOperationException("this provider cannot be constructed");
 
-    /// <inheritdoc />
     public void RegisterHandlers(ActionHandlerRegistry registry, ConfigDocument config) =>
         throw new InvalidOperationException("unreachable");
 }
 
-/// <summary>A healthy provider that registers one known action.</summary>
 public sealed class GoodDiscoveryProvider : IActionHandlerProvider
 {
-    /// <inheritdoc />
     public void RegisterHandlers(ActionHandlerRegistry registry, ConfigDocument config) =>
         registry.Register("discovery.good", new RecordingActionHandler(ActionHandlerResult.Ok("ok")));
 }

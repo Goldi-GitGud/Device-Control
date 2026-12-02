@@ -3,41 +3,17 @@ using System.Runtime.Versioning;
 
 namespace DeviceControl.Core.Audio;
 
-/// <summary>
-/// The minimum Core Audio surface needed to enumerate active capture endpoints and mute them.
-/// </summary>
-/// <remarks>
-/// <para>
-/// <b>Hand-written, no packages.</b> Only the vtable entries this build calls are declared, in
-/// their real order. Every method preserves the HRESULT so a failure is reported with the
-/// operation that failed instead of surfacing as an opaque <see cref="COMException"/>.
-/// </para>
-/// <para>
-/// <b>Endpoint mute, not device disable.</b> <c>IAudioEndpointVolume</c> is the L1 mechanism
-/// chosen for the mic (PLAN §6). Muting an endpoint is a property of the endpoint, so an
-/// already-open stream and a stream opened afterwards are both silenced.
-/// </para>
-/// <para>
-/// The enumerator is free-threaded, so creating and releasing it on the dispatcher thread is
-/// valid even though the tray's UI thread is STA.
-/// </para>
-/// </remarks>
 [SupportedOSPlatform("windows")]
 internal static class CoreAudioInterop
 {
-    /// <summary><c>eCapture</c> from <c>EDataFlow</c>.</summary>
     internal const int DataFlowCapture = 1;
 
-    /// <summary><c>DEVICE_STATE_ACTIVE</c>.</summary>
     internal const int DeviceStateActive = 0x00000001;
 
-    /// <summary><c>CLSCTX_ALL</c>.</summary>
     internal const uint ClassContextAll = 0x17;
 
-    /// <summary><c>STGM_READ</c> for opening read-only device property stores.</summary>
     internal const int StgmRead = 0;
 
-    /// <summary><c>VT_LPWSTR</c> variant tag for Unicode string properties.</summary>
     internal const ushort VtLpwstr = 31;
 
     internal static readonly PropertyKey PkeyDeviceFriendlyName = new(
@@ -197,10 +173,6 @@ internal static class CoreAudioInterop
         int GetVolumeRange(out float minimum, out float maximum, out float increment);
     }
 
-    /// <summary>
-    /// Reads <c>PKEY_Device_FriendlyName</c> from <paramref name="device"/>'s read-only property
-    /// store, returning <see langword="null"/> when unavailable or on any COM/runtime failure.
-    /// </summary>
     internal static string? TryReadFriendlyName(IMMDevice device)
     {
         if (device is null)
@@ -251,7 +223,6 @@ internal static class CoreAudioInterop
         }
     }
 
-    /// <summary>Throws a named <see cref="COMException"/> for a failed HRESULT.</summary>
     internal static void ThrowIfFailed(int hresult, string operation)
     {
         if (hresult < 0)
@@ -262,7 +233,6 @@ internal static class CoreAudioInterop
         }
     }
 
-    /// <summary>Releases a COM object, tolerating an already-released reference.</summary>
     internal static void Release(object? comObject)
     {
         if (comObject is null)

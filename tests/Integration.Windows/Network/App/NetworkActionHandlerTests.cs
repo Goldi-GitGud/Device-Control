@@ -5,10 +5,6 @@ using Xunit;
 
 namespace DeviceControl.Integration.Windows.Network.App;
 
-/// <summary>
-/// Unit tests for <see cref="NetworkActionHandler"/> over a fake
-/// <see cref="IPrivilegedActionChannel"/>.
-/// </summary>
 public sealed class NetworkActionHandlerTests
 {
     private static ActionContext Context(string actionId, string trigger = "hotkey") => new()

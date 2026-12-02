@@ -1,15 +1,12 @@
 using System.Diagnostics;
 using System.Globalization;
+using DeviceControl.App.Windows.Actions.Screen;
 using DeviceControl.App.Windows.Startup;
 using DeviceControl.Core.Config;
 using DeviceControl.Core.Models;
 
 namespace DeviceControl.App.Windows.Ui.Theme;
 
-/// <summary>
-/// Settings page for choosing UI theme presets, customizing palette colors and fonts,
-/// previewing changes live, and managing <c>theme.json</c>.
-/// </summary>
 public sealed class AppearancePage : SettingsPageBase
 {
     private static readonly ColorFieldDescriptor[] ColorFields =
@@ -32,12 +29,19 @@ public sealed class AppearancePage : SettingsPageBase
     private readonly ISettingsHostServices services;
     private readonly Func<Color, Color?> pickColor;
     private readonly Func<(string? Family, float? Size), (string Family, float Size)?> pickFont;
+    private readonly Func<string?, string?> pickCurtainImage;
     private readonly Action<string> openThemeFile;
+    private readonly Action configureObs;
 
     private readonly ComboBox presetComboBox;
     private readonly Label fontSummaryLabel;
     private readonly Button chooseFontButton;
     private readonly Button resetFontButton;
+    private readonly Button chooseCurtainImageButton;
+    private readonly Button clearCurtainImageButton;
+    private readonly ComboBox curtainScaleComboBox;
+    private readonly ComboBox curtainMonitorScopeComboBox;
+    private readonly Label curtainImageSummaryLabel;
     private readonly Dictionary<string, ColorRowControls> colorRows = new(StringComparer.Ordinal);
 
     private readonly Panel previewCardPanel;
@@ -53,6 +57,7 @@ public sealed class AppearancePage : SettingsPageBase
     private readonly Button resetToSystemButton;
     private readonly Button openThemeFileButton;
     private readonly Button reloadThemeFileButton;
+    private readonly Button configureObsButton;
     private readonly Label themePathLabel;
     private readonly Label statusLabel;
 
@@ -61,16 +66,14 @@ public sealed class AppearancePage : SettingsPageBase
     private Font? previewCustomBoldFont;
     private bool isSyncingUi;
 
-    /// <summary>
-    /// Initializes the Appearance settings page, loading the persisted theme from
-    /// <paramref name="themePath"/> or falling back to <see cref="UiTheme.SystemDefault"/>.
-    /// </summary>
     public AppearancePage(
         ISettingsHostServices services,
         string? themePath = null,
         Func<Color, Color?>? pickColor = null,
         Func<(string? Family, float? Size), (string Family, float Size)?>? pickFont = null,
-        Action<string>? openThemeFile = null)
+        Action<string>? openThemeFile = null,
+        Func<string?, string?>? pickCurtainImage = null,
+        Action? configureObs = null)
     {
         ArgumentNullException.ThrowIfNull(services);
 
@@ -79,6 +82,8 @@ public sealed class AppearancePage : SettingsPageBase
         this.pickColor = pickColor ?? DefaultPickColor;
         this.pickFont = pickFont ?? DefaultPickFont;
         this.openThemeFile = openThemeFile ?? DefaultOpenThemeFile;
+        this.pickCurtainImage = pickCurtainImage ?? DefaultPickCurtainImage;
+        this.configureObs = configureObs ?? DefaultConfigureObs;
 
         var initialLoad = UiThemeStore.LoadOrDefault(ThemePath);
         SavedTheme = initialLoad.Theme;
@@ -109,12 +114,14 @@ public sealed class AppearancePage : SettingsPageBase
         // Row 0: Header
         var headerPanel = new TableLayoutPanel
         {
-            Dock = DockStyle.Fill,
+            Name = "headerPanel",
+            Dock = DockStyle.Top,
             AutoSize = true,
             AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            Size = Size.Empty,
             ColumnCount = 1,
             RowCount = 2,
-            Margin = new Padding(0, 0, 0, 8),
+            Margin = new Padding(0, 0, 0, 6),
             Padding = new Padding(0),
         };
         headerPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
@@ -132,28 +139,32 @@ public sealed class AppearancePage : SettingsPageBase
 
         var subtitleLabel = new Label
         {
-            Text = "Customize color theme, native dark title bar, and UI typography stored in theme.json.",
+            Text = "Customize colors, dark title bar, typography, and Privacy Curtain in theme.json.",
             ForeColor = SystemColors.GrayText,
             AutoSize = true,
+            AutoEllipsis = true,
             Margin = new Padding(0),
         };
 
         headerPanel.Controls.Add(titleLabel, 0, 0);
         headerPanel.Controls.Add(subtitleLabel, 0, 1);
 
-        // Row 1: Preset & Font controls
+        // Row 1: Preset, Font & Privacy Curtain controls
         var topControlsTable = new TableLayoutPanel
         {
-            Dock = DockStyle.Fill,
+            Name = "topControlsTable",
+            Dock = DockStyle.Top,
             AutoSize = true,
             AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            Size = Size.Empty,
             ColumnCount = 2,
-            RowCount = 2,
-            Margin = new Padding(0, 0, 0, 8),
+            RowCount = 3,
+            Margin = new Padding(0, 0, 0, 6),
             Padding = new Padding(0),
         };
-        topControlsTable.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 130F));
+        topControlsTable.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 138F));
         topControlsTable.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+        topControlsTable.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         topControlsTable.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         topControlsTable.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
@@ -161,8 +172,8 @@ public sealed class AppearancePage : SettingsPageBase
         {
             Text = "Theme preset:",
             AutoSize = true,
-            Anchor = AnchorStyles.Left,
-            Margin = new Padding(0, 4, 8, 6),
+            Anchor = AnchorStyles.Top | AnchorStyles.Left,
+            Margin = new Padding(0, 6, 8, 6),
         };
 
         presetComboBox = new ComboBox
@@ -172,7 +183,7 @@ public sealed class AppearancePage : SettingsPageBase
             DropDownStyle = ComboBoxStyle.DropDownList,
             Width = 180,
             Anchor = AnchorStyles.Left,
-            Margin = new Padding(0, 0, 0, 6),
+            Margin = new Padding(0, 2, 0, 6),
             TabIndex = 0,
         };
         presetComboBox.Items.AddRange(new object[]
@@ -188,17 +199,18 @@ public sealed class AppearancePage : SettingsPageBase
         {
             Text = "Font:",
             AutoSize = true,
-            Anchor = AnchorStyles.Left,
-            Margin = new Padding(0, 4, 8, 4),
+            Anchor = AnchorStyles.Top | AnchorStyles.Left,
+            Margin = new Padding(0, 6, 8, 4),
         };
 
         var fontFlow = new FlowLayoutPanel
         {
-            Dock = DockStyle.Fill,
+            Dock = DockStyle.Top,
             AutoSize = true,
             AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            Size = Size.Empty,
             FlowDirection = FlowDirection.LeftToRight,
-            WrapContents = true,
+            WrapContents = false,
             Margin = new Padding(0),
             Padding = new Padding(0),
         };
@@ -210,7 +222,7 @@ public sealed class AppearancePage : SettingsPageBase
             AccessibleName = "Choose Font",
             AutoSize = true,
             MinimumSize = new Size(106, 26),
-            Margin = new Padding(0, 0, 8, 4),
+            Margin = new Padding(0, 0, 8, 2),
             TabIndex = 1,
         };
         chooseFontButton.Click += OnChooseFontClicked;
@@ -222,7 +234,7 @@ public sealed class AppearancePage : SettingsPageBase
             AccessibleName = "Reset Font",
             AutoSize = true,
             MinimumSize = new Size(90, 26),
-            Margin = new Padding(0, 0, 10, 4),
+            Margin = new Padding(0, 0, 10, 2),
             TabIndex = 2,
         };
         resetFontButton.Click += OnResetFontClicked;
@@ -234,17 +246,134 @@ public sealed class AppearancePage : SettingsPageBase
             AutoSize = true,
             ForeColor = SystemColors.GrayText,
             Anchor = AnchorStyles.Left,
-            Margin = new Padding(0, 5, 0, 4),
+            Margin = new Padding(0, 5, 0, 2),
         };
 
         fontFlow.Controls.Add(chooseFontButton);
         fontFlow.Controls.Add(resetFontButton);
         fontFlow.Controls.Add(fontSummaryLabel);
 
+        var curtainLabel = new Label
+        {
+            Name = "curtainLabel",
+            Text = "Privacy curtain:",
+            AutoSize = true,
+            Anchor = AnchorStyles.Top | AnchorStyles.Left,
+            Margin = new Padding(0, 6, 8, 4),
+        };
+
+        var curtainControlsTable = new TableLayoutPanel
+        {
+            Name = "curtainControlsTable",
+            Dock = DockStyle.Top,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            Size = Size.Empty,
+            ColumnCount = 1,
+            RowCount = 2,
+            Margin = new Padding(0),
+            Padding = new Padding(0),
+        };
+        curtainControlsTable.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+        curtainControlsTable.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        curtainControlsTable.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+
+        var curtainButtonsFlow = new FlowLayoutPanel
+        {
+            Dock = DockStyle.Top,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            Size = Size.Empty,
+            FlowDirection = FlowDirection.LeftToRight,
+            WrapContents = false,
+            Margin = new Padding(0),
+            Padding = new Padding(0),
+        };
+
+        chooseCurtainImageButton = new Button
+        {
+            Name = "chooseCurtainImageButton",
+            Text = "Choose Image...",
+            AccessibleName = "Choose Privacy Curtain image",
+            AutoSize = true,
+            MinimumSize = new Size(100, 26),
+            Margin = new Padding(0, 0, 6, 2),
+            TabIndex = 3,
+        };
+        chooseCurtainImageButton.Click += OnChooseCurtainImageClicked;
+
+        clearCurtainImageButton = new Button
+        {
+            Name = "clearCurtainImageButton",
+            Text = "Black Screen",
+            AccessibleName = "Use default black screen",
+            AutoSize = true,
+            MinimumSize = new Size(90, 26),
+            Margin = new Padding(0, 0, 6, 2),
+            TabIndex = 4,
+        };
+        clearCurtainImageButton.Click += OnClearCurtainImageClicked;
+
+        curtainScaleComboBox = new ComboBox
+        {
+            Name = "curtainScaleComboBox",
+            AccessibleName = "Privacy Curtain scale mode",
+            DropDownStyle = ComboBoxStyle.DropDownList,
+            Width = 78,
+            Anchor = AnchorStyles.Left,
+            Margin = new Padding(0, 1, 6, 2),
+            TabIndex = 5,
+        };
+        curtainScaleComboBox.Items.AddRange(new object[]
+        {
+            CurtainImageScaleMode.Fit,
+            CurtainImageScaleMode.Stretch,
+            CurtainImageScaleMode.Center,
+        });
+        curtainScaleComboBox.SelectedIndexChanged += OnCurtainScaleSelectedIndexChanged;
+
+        curtainMonitorScopeComboBox = new ComboBox
+        {
+            Name = "curtainMonitorScopeComboBox",
+            AccessibleName = "Privacy Curtain monitor scope",
+            DropDownStyle = ComboBoxStyle.DropDownList,
+            Width = 104,
+            Anchor = AnchorStyles.Left,
+            Margin = new Padding(0, 1, 0, 2),
+            TabIndex = 6,
+        };
+        curtainMonitorScopeComboBox.Items.AddRange(new object[]
+        {
+            CurtainMonitorScope.AllMonitors,
+            CurtainMonitorScope.PrimaryOnly,
+        });
+        curtainMonitorScopeComboBox.SelectedIndexChanged += OnCurtainMonitorScopeSelectedIndexChanged;
+
+        curtainImageSummaryLabel = new Label
+        {
+            Name = "curtainImageSummaryLabel",
+            AccessibleName = "Current Privacy Curtain background",
+            AutoSize = true,
+            AutoEllipsis = true,
+            ForeColor = SystemColors.GrayText,
+            Anchor = AnchorStyles.Left,
+            Margin = new Padding(0, 2, 0, 2),
+        };
+
+        curtainButtonsFlow.Controls.Add(chooseCurtainImageButton);
+        curtainButtonsFlow.Controls.Add(clearCurtainImageButton);
+        curtainButtonsFlow.Controls.Add(curtainScaleComboBox);
+        curtainButtonsFlow.Controls.Add(curtainMonitorScopeComboBox);
+
+        curtainControlsTable.Controls.Add(curtainButtonsFlow, 0, 0);
+        curtainControlsTable.Controls.Add(curtainImageSummaryLabel, 0, 1);
+
         topControlsTable.Controls.Add(presetLabel, 0, 0);
         topControlsTable.Controls.Add(presetComboBox, 1, 0);
         topControlsTable.Controls.Add(fontLabel, 0, 1);
         topControlsTable.Controls.Add(fontFlow, 1, 1);
+        topControlsTable.Controls.Add(curtainLabel, 0, 2);
+        topControlsTable.Controls.Add(curtainControlsTable, 1, 2);
 
         // Row 2: Two-column body (Color editor list on left, live preview card on right)
         var bodySplit = new TableLayoutPanel
@@ -255,8 +384,8 @@ public sealed class AppearancePage : SettingsPageBase
             Margin = new Padding(0, 0, 0, 8),
             Padding = new Padding(0),
         };
-        bodySplit.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 60F));
-        bodySplit.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 40F));
+        bodySplit.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 55F));
+        bodySplit.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 45F));
         bodySplit.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
 
         var colorsScrollPanel = new Panel
@@ -274,6 +403,7 @@ public sealed class AppearancePage : SettingsPageBase
             Dock = DockStyle.Top,
             AutoSize = true,
             AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            Size = Size.Empty,
             ColumnCount = 4,
             RowCount = ColorFields.Length,
             Margin = new Padding(0),
@@ -350,7 +480,7 @@ public sealed class AppearancePage : SettingsPageBase
         {
             Text = "Live Preview",
             Dock = DockStyle.Fill,
-            Padding = new Padding(10),
+            Padding = new Padding(6, 4, 6, 6),
             Margin = new Padding(0),
             AccessibleName = "Theme live preview",
         };
@@ -360,14 +490,18 @@ public sealed class AppearancePage : SettingsPageBase
             Name = "previewCardPanel",
             AccessibleName = "Theme preview card",
             Dock = DockStyle.Fill,
+            AutoScroll = true,
             BorderStyle = BorderStyle.FixedSingle,
-            Padding = new Padding(12),
+            Padding = new Padding(8),
             Margin = new Padding(0),
         };
 
         var previewLayout = new TableLayoutPanel
         {
-            Dock = DockStyle.Fill,
+            Dock = DockStyle.Top,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            Size = Size.Empty,
             ColumnCount = 1,
             RowCount = 6,
             Margin = new Padding(0),
@@ -387,23 +521,23 @@ public sealed class AppearancePage : SettingsPageBase
             Text = "Sample Card Heading",
             Font = headerFont,
             AutoSize = true,
-            Margin = new Padding(0, 0, 0, 4),
+            Margin = new Padding(0, 0, 0, 2),
         };
 
         previewBodyLabel = new Label
         {
             Name = "previewBodyLabel",
-            Text = "Regular body text uses Text color on Surface.",
+            Text = "Body text uses Text on Surface.",
             AutoSize = true,
-            Margin = new Padding(0, 0, 0, 4),
+            Margin = new Padding(0, 0, 0, 2),
         };
 
         previewMutedLabel = new Label
         {
             Name = "previewMutedLabel",
-            Text = "Secondary helper text uses MutedText.",
+            Text = "Helper text uses MutedText.",
             AutoSize = true,
-            Margin = new Padding(0, 0, 0, 8),
+            Margin = new Padding(0, 0, 0, 4),
         };
 
         previewWarningLabel = new Label
@@ -420,9 +554,10 @@ public sealed class AppearancePage : SettingsPageBase
             Dock = DockStyle.Top,
             AutoSize = true,
             AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            Size = Size.Empty,
             BorderStyle = BorderStyle.FixedSingle,
-            Padding = new Padding(8, 5, 8, 5),
-            Margin = new Padding(0, 0, 0, 6),
+            Padding = new Padding(8, 3, 8, 3),
+            Margin = new Padding(0, 0, 0, 4),
         };
         previewWarningPanel.Controls.Add(previewWarningLabel);
 
@@ -440,9 +575,10 @@ public sealed class AppearancePage : SettingsPageBase
             Dock = DockStyle.Top,
             AutoSize = true,
             AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            Size = Size.Empty,
             BorderStyle = BorderStyle.FixedSingle,
-            Padding = new Padding(8, 5, 8, 5),
-            Margin = new Padding(0, 0, 0, 8),
+            Padding = new Padding(8, 3, 8, 3),
+            Margin = new Padding(0, 0, 0, 4),
         };
         previewErrorPanel.Controls.Add(previewErrorLabel);
 
@@ -452,7 +588,7 @@ public sealed class AppearancePage : SettingsPageBase
             Text = "Accent Highlight",
             AutoSize = true,
             BorderStyle = BorderStyle.FixedSingle,
-            Padding = new Padding(8, 4, 8, 4),
+            Padding = new Padding(8, 3, 8, 3),
             Margin = new Padding(0),
         };
 
@@ -473,9 +609,11 @@ public sealed class AppearancePage : SettingsPageBase
         // Row 3: theme.json actions and status
         var footerPanel = new TableLayoutPanel
         {
-            Dock = DockStyle.Fill,
+            Name = "footerPanel",
+            Dock = DockStyle.Top,
             AutoSize = true,
             AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            Size = Size.Empty,
             ColumnCount = 1,
             RowCount = 3,
             Margin = new Padding(0),
@@ -488,12 +626,13 @@ public sealed class AppearancePage : SettingsPageBase
 
         var actionsFlow = new FlowLayoutPanel
         {
-            Dock = DockStyle.Fill,
+            Dock = DockStyle.Top,
             AutoSize = true,
             AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            Size = Size.Empty,
             FlowDirection = FlowDirection.LeftToRight,
-            WrapContents = true,
-            Margin = new Padding(0, 0, 0, 4),
+            WrapContents = false,
+            Margin = new Padding(0, 0, 0, 2),
             Padding = new Padding(0),
         };
 
@@ -533,9 +672,22 @@ public sealed class AppearancePage : SettingsPageBase
         };
         reloadThemeFileButton.Click += OnReloadThemeFileClicked;
 
+        configureObsButton = new Button
+        {
+            Name = "configureObsButton",
+            Text = "OBS Scene...",
+            AccessibleName = "Configure OBS Privacy Scene",
+            AutoSize = true,
+            MinimumSize = new Size(98, 26),
+            Margin = new Padding(0, 0, 0, 4),
+            TabIndex = tabIndex++,
+        };
+        configureObsButton.Click += OnConfigureObsClicked;
+
         actionsFlow.Controls.Add(resetToSystemButton);
         actionsFlow.Controls.Add(openThemeFileButton);
         actionsFlow.Controls.Add(reloadThemeFileButton);
+        actionsFlow.Controls.Add(configureObsButton);
 
         themePathLabel = new Label
         {
@@ -543,7 +695,10 @@ public sealed class AppearancePage : SettingsPageBase
             AccessibleName = "Theme file path",
             Text = $"Theme file: {ThemePath}",
             ForeColor = SystemColors.GrayText,
-            AutoSize = true,
+            AutoSize = false,
+            AutoEllipsis = true,
+            Height = 20,
+            Anchor = AnchorStyles.Left | AnchorStyles.Right,
             Margin = new Padding(0, 0, 0, 2),
         };
 
@@ -553,7 +708,10 @@ public sealed class AppearancePage : SettingsPageBase
             AccessibleName = "Theme status",
             Text = initialLoad.Warning ?? "Loaded theme from theme.json.",
             ForeColor = SystemColors.GrayText,
-            AutoSize = true,
+            AutoSize = false,
+            AutoEllipsis = true,
+            Height = 20,
+            Anchor = AnchorStyles.Left | AnchorStyles.Right,
             Margin = new Padding(0),
         };
 
@@ -573,32 +731,20 @@ public sealed class AppearancePage : SettingsPageBase
         ExecuteLoad(() => SyncControlsFromTheme(CurrentTheme));
     }
 
-    /// <summary>Raised whenever <see cref="CurrentTheme"/> changes for live UI previewing.</summary>
     public event Action<UiTheme>? ThemePreviewChanged;
 
-    /// <summary>Current in-memory theme (including unapplied edits).</summary>
     public UiTheme CurrentTheme { get; private set; }
 
-    /// <summary>Last persisted or reloaded baseline theme from <see cref="ThemePath"/>.</summary>
     public UiTheme SavedTheme { get; private set; }
 
-    /// <summary>Path to the <c>theme.json</c> file managed by this page.</summary>
     public string ThemePath { get; }
 
-    /// <inheritdoc />
     public override string PageId => "appearance";
 
-    /// <inheritdoc />
     public override string Title => "Appearance";
 
-    /// <inheritdoc />
     public override int SortOrder => 70;
 
-    /// <summary>
-    /// Validates and persists <paramref name="theme"/> to <see cref="ThemePath"/>, updates
-    /// <see cref="SavedTheme"/> and <see cref="CurrentTheme"/>, clears dirty state, and raises
-    /// <see cref="ThemePreviewChanged"/>.
-    /// </summary>
     public bool CommitTheme(UiTheme theme, out string? errorMessage)
     {
         ArgumentNullException.ThrowIfNull(theme);
@@ -633,15 +779,8 @@ public sealed class AppearancePage : SettingsPageBase
         return true;
     }
 
-    /// <summary>
-    /// Validates and commits <see cref="CurrentTheme"/> to <see cref="ThemePath"/>.
-    /// </summary>
     public bool SaveTheme(out string? errorMessage) => CommitTheme(CurrentTheme, out errorMessage);
 
-    /// <summary>
-    /// Discards unapplied theme edits by restoring <see cref="CurrentTheme"/> to <see cref="SavedTheme"/>,
-    /// refreshing controls without marking dirty, and raising <see cref="ThemePreviewChanged"/>.
-    /// </summary>
     public void RevertTheme()
     {
         CurrentTheme = SavedTheme;
@@ -650,7 +789,6 @@ public sealed class AppearancePage : SettingsPageBase
         ThemePreviewChanged?.Invoke(CurrentTheme);
     }
 
-    /// <inheritdoc />
     public override void LoadFromConfig(ConfigDocument document)
     {
         ArgumentNullException.ThrowIfNull(document);
@@ -668,17 +806,14 @@ public sealed class AppearancePage : SettingsPageBase
         }
     }
 
-    /// <inheritdoc />
     public override IReadOnlyList<ConfigError> ValidatePage() => UiThemeColors.ValidateErrors(CurrentTheme);
 
-    /// <inheritdoc />
     public override ConfigDocument ApplyToConfig(ConfigDocument document)
     {
         ArgumentNullException.ThrowIfNull(document);
         return document;
     }
 
-    /// <inheritdoc />
     protected override void Dispose(bool disposing)
     {
         if (disposing)
@@ -686,6 +821,10 @@ public sealed class AppearancePage : SettingsPageBase
             presetComboBox.SelectedIndexChanged -= OnPresetSelectedIndexChanged;
             chooseFontButton.Click -= OnChooseFontClicked;
             resetFontButton.Click -= OnResetFontClicked;
+            chooseCurtainImageButton.Click -= OnChooseCurtainImageClicked;
+            clearCurtainImageButton.Click -= OnClearCurtainImageClicked;
+            curtainScaleComboBox.SelectedIndexChanged -= OnCurtainScaleSelectedIndexChanged;
+            curtainMonitorScopeComboBox.SelectedIndexChanged -= OnCurtainMonitorScopeSelectedIndexChanged;
             resetToSystemButton.Click -= OnResetToSystemClicked;
             openThemeFileButton.Click -= OnOpenThemeFileClicked;
             reloadThemeFileButton.Click -= OnReloadThemeFileClicked;
@@ -714,7 +853,78 @@ public sealed class AppearancePage : SettingsPageBase
             {
                 FontFamily = CurrentTheme.FontFamily,
                 FontSize = CurrentTheme.FontSize,
+                CurtainImagePath = CurrentTheme.CurtainImagePath,
+                CurtainImageScaleMode = CurrentTheme.CurtainImageScaleMode,
+                CurtainMonitorScope = CurrentTheme.CurtainMonitorScope,
             };
+
+        ApplyLiveUserEdit(updated, raisePreviewIfValid: true);
+    }
+
+    private void OnChooseCurtainImageClicked(object? sender, EventArgs e)
+    {
+        var picked = pickCurtainImage(CurrentTheme.CurtainImagePath);
+        if (string.IsNullOrWhiteSpace(picked))
+        {
+            return;
+        }
+
+        var check = PrivacyCurtainImageLoader.TryLoad(picked);
+        if (!check.HasImage)
+        {
+            statusLabel.Text = check.ErrorMessage ?? "Selected file could not be loaded as a Privacy Curtain image.";
+            return;
+        }
+
+        var updated = CurrentTheme with
+        {
+            CurtainImagePath = picked.Trim(),
+        };
+
+        ApplyLiveUserEdit(updated, raisePreviewIfValid: true);
+        statusLabel.Text = check.Data!.IsAnimated
+            ? "Selected animated GIF for Privacy Curtain (solid black remains the fallback)."
+            : "Selected custom image for Privacy Curtain (solid black remains the fallback).";
+    }
+
+    private void OnClearCurtainImageClicked(object? sender, EventArgs e)
+    {
+        var updated = CurrentTheme with
+        {
+            CurtainImagePath = null,
+            CurtainImageScaleMode = CurtainImageScaleMode.Fit,
+        };
+
+        ApplyLiveUserEdit(updated, raisePreviewIfValid: true);
+        statusLabel.Text = "Privacy Curtain reset to default black screen.";
+    }
+
+    private void OnCurtainScaleSelectedIndexChanged(object? sender, EventArgs e)
+    {
+        if (IsLoading || isSyncingUi || curtainScaleComboBox.SelectedItem is not CurtainImageScaleMode scaleMode)
+        {
+            return;
+        }
+
+        var updated = CurrentTheme with
+        {
+            CurtainImageScaleMode = scaleMode,
+        };
+
+        ApplyLiveUserEdit(updated, raisePreviewIfValid: true);
+    }
+
+    private void OnCurtainMonitorScopeSelectedIndexChanged(object? sender, EventArgs e)
+    {
+        if (IsLoading || isSyncingUi || curtainMonitorScopeComboBox.SelectedItem is not CurtainMonitorScope monitorScope)
+        {
+            return;
+        }
+
+        var updated = CurrentTheme with
+        {
+            CurtainMonitorScope = monitorScope,
+        };
 
         ApplyLiveUserEdit(updated, raisePreviewIfValid: true);
     }
@@ -814,6 +1024,11 @@ public sealed class AppearancePage : SettingsPageBase
         ThemePreviewChanged?.Invoke(CurrentTheme);
     }
 
+    private void OnConfigureObsClicked(object? sender, EventArgs e)
+    {
+        configureObs();
+    }
+
     private void ApplyLiveUserEdit(UiTheme updated, bool raisePreviewIfValid)
     {
         CurrentTheme = updated;
@@ -851,6 +1066,10 @@ public sealed class AppearancePage : SettingsPageBase
         {
             presetComboBox.SelectedItem = theme.Preset;
             fontSummaryLabel.Text = FormatFontSummary(theme.FontFamily, theme.FontSize);
+            curtainScaleComboBox.SelectedItem = theme.CurtainImageScaleMode;
+            curtainMonitorScopeComboBox.SelectedItem = theme.CurtainMonitorScope;
+            clearCurtainImageButton.Enabled = !string.IsNullOrWhiteSpace(theme.CurtainImagePath);
+            curtainImageSummaryLabel.Text = FormatCurtainSummary(theme.CurtainImagePath, theme.CurtainImageScaleMode);
 
             foreach (var row in colorRows.Values)
             {
@@ -987,6 +1206,64 @@ public sealed class AppearancePage : SettingsPageBase
             : familyText;
     }
 
+    private static string FormatCurtainSummary(string? path, CurtainImageScaleMode scaleMode)
+    {
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            return "Black screen (default)";
+        }
+
+        var trimmed = path.Trim();
+        var fileName = Path.GetFileName(trimmed);
+        if (string.IsNullOrWhiteSpace(fileName))
+        {
+            fileName = trimmed;
+        }
+
+        if (!PrivacyCurtainImageLoader.IsSupportedExtension(trimmed))
+        {
+            return $"{fileName} (unsupported \u2014 black fallback)";
+        }
+
+        if (!File.Exists(trimmed))
+        {
+            return $"{fileName} (missing \u2014 black fallback)";
+        }
+
+        return string.Equals(Path.GetExtension(trimmed), ".gif", StringComparison.OrdinalIgnoreCase)
+            ? $"{fileName} (GIF, {scaleMode})"
+            : $"{fileName} ({scaleMode})";
+    }
+
+    private string? DefaultPickCurtainImage(string? currentPath)
+    {
+        using var dialog = new OpenFileDialog
+        {
+            Title = "Choose Privacy Curtain Image or GIF",
+            Filter = "Curtain images (*.png;*.jpg;*.jpeg;*.bmp;*.gif)|*.png;*.jpg;*.jpeg;*.bmp;*.gif|All files (*.*)|*.*",
+            CheckFileExists = true,
+            Multiselect = false,
+            RestoreDirectory = true,
+        };
+
+        if (!string.IsNullOrWhiteSpace(currentPath))
+        {
+            try
+            {
+                var directory = Path.GetDirectoryName(currentPath.Trim());
+                if (!string.IsNullOrWhiteSpace(directory) && Directory.Exists(directory))
+                {
+                    dialog.InitialDirectory = directory;
+                }
+            }
+            catch (ArgumentException)
+            {
+            }
+        }
+
+        return dialog.ShowDialog(FindForm()) == DialogResult.OK ? dialog.FileName : null;
+    }
+
     private Color? DefaultPickColor(Color initialColor)
     {
         using var dialog = new ColorDialog
@@ -1046,6 +1323,15 @@ public sealed class AppearancePage : SettingsPageBase
         catch (Exception ex)
         {
             statusLabel.Text = $"Could not open '{path}': {ex.Message}";
+        }
+    }
+
+    private void DefaultConfigureObs()
+    {
+        using var dialog = new ObsSettingsDialog(CurrentTheme, AppPaths.DefaultObsSettingsPath);
+        if (dialog.ShowDialog(FindForm()) == DialogResult.OK)
+        {
+            statusLabel.Text = "Saved OBS Privacy Scene settings to obs.json.";
         }
     }
 

@@ -4,67 +4,41 @@ using DeviceControl.Core.Models;
 
 namespace DeviceControl.App.Windows.Startup;
 
-/// <summary>What <see cref="ConfigBootstrapper.EnsureFileExists"/> did.</summary>
 public enum ConfigBootstrapOutcome
 {
-    /// <summary>The configuration file was already present and was left alone.</summary>
     Existing,
 
-    /// <summary>A default configuration was written.</summary>
     Created,
 
-    /// <summary>The file is missing and could not be created.</summary>
     Failed,
 }
 
-/// <summary>Outcome of the configuration bootstrap step.</summary>
 public sealed record ConfigBootstrapResult(
     ConfigBootstrapOutcome Outcome,
     string Path,
     IReadOnlyList<ConfigError> Errors)
 {
-    /// <summary>True when a usable file exists after the call.</summary>
     public bool HasFile => Outcome is ConfigBootstrapOutcome.Existing or ConfigBootstrapOutcome.Created;
 }
 
-/// <summary>
-/// Outcome of <see cref="ConfigBootstrapper.RestoreDefaults"/>. <see cref="BackupPath"/> is
-/// the timestamped copy of the replaced file, or null when there was no file to back up.
-/// </summary>
 public sealed record ConfigRestoreResult(
     bool Success,
     string Path,
     string? BackupPath,
     IReadOnlyList<ConfigError> Errors);
 
-/// <summary>
-/// Creates the configuration directory and a default document when the file is missing, and
-/// rewrites it on request. The default is schema version 1, logging at <c>info</c>, panic on
-/// every device family, and a usable mic layout: <c>mic.toggle</c> on
-/// <see cref="ToggleMicHotkey"/> and <c>mic.off</c> on <see cref="MuteMicHotkey"/>. It doubles
-/// as the schema example a user edits for their own hotkeys. An existing file is never
-/// rewritten by <see cref="EnsureFileExists"/>.
-/// </summary>
 public static class ConfigBootstrapper
 {
-    /// <summary>Hotkey in the default document that toggles the microphone.</summary>
     public const string ToggleMicHotkey = "Ctrl+Alt+M";
 
-    /// <summary>Hotkey in the default document that always mutes the microphone.</summary>
     public const string MuteMicHotkey = "Ctrl+Alt+O";
 
-    /// <summary>Action bound to <see cref="ToggleMicHotkey"/>.</summary>
     public const string ToggleMicAction = "mic.toggle";
 
-    /// <summary>Action bound to <see cref="MuteMicHotkey"/>.</summary>
     public const string MuteMicAction = "mic.off";
 
-    /// <summary>Upper bound on timestamp collisions when naming a backup file.</summary>
     private const int MaxBackupAttempts = 100;
 
-    /// <summary>
-    /// Ensures <paramref name="path"/> exists. Existing files are never rewritten.
-    /// </summary>
     public static ConfigBootstrapResult EnsureFileExists(string path)
     {
         if (string.IsNullOrWhiteSpace(path))
@@ -96,11 +70,6 @@ public static class ConfigBootstrapper
             : new ConfigBootstrapResult(ConfigBootstrapOutcome.Failed, path, save.Errors);
     }
 
-    /// <summary>
-    /// Writes the built-in default document to <paramref name="path"/> and keeps the current
-    /// file as a timestamped backup. The current file is never parsed, so this also works
-    /// when it is invalid — which is the point: it is the way back from a broken config.
-    /// </summary>
     public static ConfigRestoreResult RestoreDefaults(string path)
     {
         if (string.IsNullOrWhiteSpace(path))
@@ -151,11 +120,6 @@ public static class ConfigBootstrapper
             : new ConfigRestoreResult(false, fullPath, backupPath, save.Errors);
     }
 
-    /// <summary>
-    /// The default document: schema version 1, logging at <c>info</c>, panic on every device
-    /// family, and the recommended mic layout. The two actions are declared explicitly so the
-    /// file also serves as the schema example; built-in ids would load without declarations.
-    /// </summary>
     public static ConfigDocument CreateDefault() =>
         new()
         {
@@ -188,10 +152,6 @@ public static class ConfigBootstrapper
             },
         };
 
-    /// <summary>
-    /// Names the backup of <paramref name="fullPath"/> for the current local time. A second
-    /// restore within the same second gets <c>-2</c>, <c>-3</c>, and so on.
-    /// </summary>
     private static string NextBackupPath(string fullPath)
     {
         var stamp = DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture);

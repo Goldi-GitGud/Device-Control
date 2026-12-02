@@ -3,10 +3,6 @@ using DeviceControl.Core.Models;
 
 namespace DeviceControl.App.Windows.Ui;
 
-/// <summary>
-/// WinForms-free session controller managing page ordering, navigation lifecycle,
-/// dirty state tracking, validation, save/reload, and discard semantics.
-/// </summary>
 public sealed class SettingsSessionController : IDisposable
 {
     private readonly ISettingsHostServices services;
@@ -20,9 +16,6 @@ public sealed class SettingsSessionController : IDisposable
     private bool suppressDirtyNotifications;
     private int disposed;
 
-    /// <summary>
-    /// Initializes the controller, validating and sorting <paramref name="pages"/>.
-    /// </summary>
     public SettingsSessionController(ISettingsHostServices services, IReadOnlyList<ISettingsPage> pages)
     {
         ArgumentNullException.ThrowIfNull(services);
@@ -67,40 +60,26 @@ public sealed class SettingsSessionController : IDisposable
         }
     }
 
-    /// <summary>Ordered settings pages managed by this session.</summary>
     public IReadOnlyList<ISettingsPage> Pages => pages;
 
-    /// <summary>Currently selected page, or null if none is selected.</summary>
     public ISettingsPage? ActivePage => activePage;
 
-    /// <summary>Last successfully loaded or saved configuration document.</summary>
     public ConfigDocument BaselineConfig => baselineConfig;
 
-    /// <summary>True when any page holds unapplied edits.</summary>
     public bool HasUnsavedChanges => pages.Any(page => page.IsDirty);
 
-    /// <summary>Validation, save, load, or reload errors from the last operation.</summary>
     public IReadOnlyList<ConfigError> LastErrors => lastErrors;
 
-    /// <summary>Warnings returned by the last successful reload.</summary>
     public IReadOnlyList<string> LastWarnings => lastWarnings;
 
-    /// <summary>Human-readable summary of the last operation, if any.</summary>
     public string? LastStatusMessage => lastStatusMessage;
 
-    /// <summary>Raised when dirty state changes across the session.</summary>
     public event EventHandler? DirtyChanged;
 
-    /// <summary>Raised when <see cref="ActivePage"/> changes.</summary>
     public event EventHandler? ActivePageChanged;
 
-    /// <summary>Raised when session errors, warnings, status, or dirty state update.</summary>
     public event EventHandler? StateChanged;
 
-    /// <summary>
-    /// Loads configuration from <see cref="ISettingsHostServices.LoadConfig"/> and populates all pages.
-    /// When loading fails, falls back to a default <see cref="ConfigDocument"/> so the user can recover.
-    /// </summary>
     public void Load()
     {
         ThrowIfDisposed();
@@ -138,9 +117,6 @@ public sealed class SettingsSessionController : IDisposable
         StateChanged?.Invoke(this, EventArgs.Empty);
     }
 
-    /// <summary>
-    /// Navigates to the page identified by <paramref name="pageId"/>.
-    /// </summary>
     public bool SelectPage(string pageId)
     {
         ThrowIfDisposed();
@@ -177,10 +153,6 @@ public sealed class SettingsSessionController : IDisposable
         return true;
     }
 
-    /// <summary>
-    /// Validates all pages, validates the folded draft against Core schema rules, saves to disk,
-    /// and reloads the running host. Preserves user edits on any failure.
-    /// </summary>
     public SettingsSaveOutcome Apply()
     {
         ThrowIfDisposed();
@@ -249,9 +221,6 @@ public sealed class SettingsSessionController : IDisposable
         return outcome;
     }
 
-    /// <summary>
-    /// Reverts all pages back to <see cref="BaselineConfig"/> and clears validation errors.
-    /// </summary>
     public void DiscardChanges()
     {
         ThrowIfDisposed();
@@ -270,7 +239,6 @@ public sealed class SettingsSessionController : IDisposable
         StateChanged?.Invoke(this, EventArgs.Empty);
     }
 
-    /// <inheritdoc />
     public void Dispose()
     {
         if (Interlocked.Exchange(ref disposed, 1) != 0)

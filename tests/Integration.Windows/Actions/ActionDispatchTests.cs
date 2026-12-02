@@ -9,15 +9,6 @@ using RecordingLogger = DeviceControl.Integration.Windows.State.RecordingLogger;
 
 namespace DeviceControl.Integration.Windows.Actions;
 
-/// <summary>
-/// The <c>action</c> operation over the real pipe: what the router refuses before anything is
-/// touched, and what it returns when an executor runs.
-/// </summary>
-/// <remarks>
-/// The executor is a stub here on purpose. The camera handler's own tests own the hardware path;
-/// these tests own the contract: a bad payload never reaches an executor, a family this build
-/// does not own is refused, and the response carries the readback rather than the request.
-/// </remarks>
 public sealed class ActionDispatchTests
 {
     private static IpcClient NewClient(RunningIpcServer server) =>
@@ -248,10 +239,6 @@ public sealed class ActionDispatchTests
         Assert.Contains(server.Logger.Entries, entry => entry.Event == "ipc.request.timeout");
     }
 
-    /// <summary>
-    /// Answers only for the camera family, like the production executor will until the network
-    /// milestone joins it.
-    /// </summary>
     private sealed class StubExecutor : IActionCommandExecutor
     {
         public List<ActionCommand> Calls { get; } = [];

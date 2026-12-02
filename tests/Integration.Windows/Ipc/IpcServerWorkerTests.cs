@@ -6,10 +6,6 @@ using Xunit;
 
 namespace DeviceControl.Integration.Windows.Ipc;
 
-/// <summary>
-/// Drives the real pipe server over a real named pipe: no in-process transport double, so
-/// the DACL, the accept loop, the identity check and the framing are all exercised.
-/// </summary>
 public sealed class IpcServerWorkerTests
 {
     private static string NewCorrelationId() => Guid.NewGuid().ToString("D");

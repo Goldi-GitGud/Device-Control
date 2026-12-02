@@ -99,7 +99,7 @@ public sealed class AppHostM3WiringTests
             Assert.Equal("Off: Mic, Cam, BT, WiFi, Eth", hostSnapshot.DeviceStatusSummary);
 
             var balloon = Assert.Single(sink.Messages);
-            Assert.Equal("Panic: All off", balloon.Title);
+            Assert.Equal("Lockdown: All off", balloon.Title);
             Assert.Equal("All off (5/5): Mic, Camera, Bluetooth, WiFi, Ethernet.", balloon.Message);
         }
         finally
@@ -313,7 +313,7 @@ public sealed class AppHostM3WiringTests
             Assert.Contains("Recovery is not enabled in this session.", completed.Result.Message, StringComparison.Ordinal);
 
             var balloon = Assert.Single(sink.Messages);
-            Assert.Equal("Unpanic: Restore failed", balloon.Title);
+            Assert.Equal("Lockdown: Restore failed", balloon.Title);
             Assert.Contains("Recovery is not enabled in this session.", balloon.Message, StringComparison.Ordinal);
         }
         finally

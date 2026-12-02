@@ -4,10 +4,6 @@ using System.Runtime.InteropServices;
 
 namespace DeviceControl.App.Windows.Hotkeys;
 
-/// <summary>
-/// A message-only window (<c>HWND_MESSAGE</c>) that belongs to the thread that creates it.
-/// All members except <see cref="Handle"/> must be used from that thread.
-/// </summary>
 internal sealed class MessageOnlyWindow : IDisposable
 {
     private const string ClassName = "DeviceControl.App.Windows.Hotkeys.MessageWindow";

@@ -158,8 +158,8 @@ public sealed class PanicConcurrencyStressTests
 
         Assert.Equal("Off: Mic, Cam, BT, WiFi, Eth", host.Snapshot().DeviceStatusSummary);
 
-        var panicBalloon = Assert.Single(sink.Messages, m => m.Title.StartsWith("Panic:", StringComparison.Ordinal));
-        Assert.Equal("Panic: All off", panicBalloon.Title);
+        var panicBalloon = Assert.Single(sink.Messages, m => m.Title.StartsWith("Lockdown:", StringComparison.Ordinal));
+        Assert.Equal("Lockdown: All off", panicBalloon.Title);
         Assert.Equal("All off (5/5): Mic, Camera, Bluetooth, WiFi, Ethernet.", panicBalloon.Message);
         Assert.DoesNotContain(
             sink.Messages,
@@ -232,7 +232,7 @@ public sealed class PanicConcurrencyStressTests
             burstCount - 1,
             panicCompletions.Count(c => c.Result.Failure == ActionFailureKind.SuppressedByRepeatGuard));
         Assert.Equal(5, Volatile.Read(ref memberCalls));
-        Assert.Single(sink.Messages, m => m.Title == "Panic: All off");
+        Assert.Single(sink.Messages, m => m.Title == "Lockdown: All off");
 
         clock.Advance(window + TimeSpan.FromMilliseconds(1));
         hotkeys.Raise(combo, ConfigActionCatalog.PanicAll);
@@ -243,7 +243,7 @@ public sealed class PanicConcurrencyStressTests
 
         Assert.Equal(2, panicCompletions.Count(c => c.Result.Status == ActionStatus.Ok && c.Result.Failure is null));
         Assert.Equal(10, Volatile.Read(ref memberCalls));
-        Assert.Equal(2, sink.Messages.Count(m => m.Title == "Panic: All off"));
+        Assert.Equal(2, sink.Messages.Count(m => m.Title == "Lockdown: All off"));
 
         host.Shutdown();
     }

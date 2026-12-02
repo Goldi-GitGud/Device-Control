@@ -1,4 +1,4 @@
-# VM Crash & Power-Loss Matrix Harness
+# VM Crash & Power-Loss Matrix Harness (`M5-2b`)
 
 > **WARNING — DISPOSABLE VM ONLY**
 > `Invoke-VmCrashMatrix.ps1` force-kills `DeviceControl.App.Windows` and `DeviceControlService`, stops/restarts the Windows service, and verifies recovery state files.
@@ -6,7 +6,7 @@
 
 ## Purpose
 
-Automates crash, service-termination, and post-reboot recovery testing inside a clean disposable Windows VM.
+Automates the owner-run **Task M5-2b** crash, service-termination, and post-reboot recovery matrix inside a clean disposable Windows VM (see `TASKS.md` `M5-2b` and `PLAN.md` §8).
 
 ## Prerequisites (Inside the Disposable VM)
 
@@ -66,4 +66,4 @@ Polls up to **160 s** for the 120 s boot-grace timer in `RecoveryCoordinator` to
 
 ## Output & Matrix Evidence
 
-Every step logs `[INFO]`, `[PASS]`, or `[FAIL]` with timestamps, observed durations, and recent `service.log` proof lines.
+Every step logs `[INFO]`, `[PASS]`, or `[FAIL]` with timestamps, observed durations, and recent `service.log` proof lines so outcomes can be pasted directly into `docs/test-matrix.md` for `M5-2b`.

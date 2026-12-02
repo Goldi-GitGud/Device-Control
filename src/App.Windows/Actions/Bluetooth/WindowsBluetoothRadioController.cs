@@ -3,28 +3,8 @@ using Windows.Devices.Radios;
 
 namespace DeviceControl.App.Windows.Actions.Bluetooth;
 
-/// <summary>
-/// The real radio controller: WinRT <c>Windows.Devices.Radios</c> from the user session.
-/// </summary>
-/// <remarks>
-/// <para>
-/// <b>Nothing here is cached.</b> A radio can disappear (a dongle is removed) or be held by a
-/// hardware switch between two calls, so every read enumerates again. The M0/M3-2 probe showed
-/// that a fresh <c>Radio.GetRadiosAsync()</c> is what the operating system actually reports, while
-/// the <c>State</c> of an old <c>Radio</c> object can lag a change.
-/// </para>
-/// <para>
-/// <b>Only an accepted request is reported as accepted.</b> <c>SetStateAsync</c> returning
-/// <see cref="RadioAccessStatus.Allowed"/> means the platform took the request; the caller still
-/// has to wait for and read back the new state before claiming anything.
-/// </para>
-/// </remarks>
 public sealed class WindowsBluetoothRadioController : IBluetoothRadioController
 {
-    /// <summary>
-    /// How long a state change is given to appear. The reference host measured 259 ms off and
-    /// 889 ms on; five seconds covers a slow reconnect without hiding a real failure.
-    /// </summary>
     public static readonly TimeSpan DefaultReadbackTimeout = TimeSpan.FromSeconds(5);
 
     private static readonly TimeSpan DefaultPollInterval = TimeSpan.FromMilliseconds(100);
@@ -32,9 +12,6 @@ public sealed class WindowsBluetoothRadioController : IBluetoothRadioController
     private readonly TimeSpan readbackTimeout;
     private readonly TimeSpan pollInterval;
 
-    /// <summary>Creates the controller.</summary>
-    /// <param name="readbackTimeout">Bounded wait for a state change; defaults to five seconds.</param>
-    /// <param name="pollInterval">Delay between readbacks; defaults to 100 ms.</param>
     public WindowsBluetoothRadioController(
         TimeSpan? readbackTimeout = null,
         TimeSpan? pollInterval = null)
@@ -43,7 +20,6 @@ public sealed class WindowsBluetoothRadioController : IBluetoothRadioController
         this.pollInterval = pollInterval ?? DefaultPollInterval;
     }
 
-    /// <inheritdoc />
     public async ValueTask<IReadOnlyList<BluetoothRadio>> EnumerateAsync(
         CancellationToken cancellationToken)
     {
@@ -68,7 +44,6 @@ public sealed class WindowsBluetoothRadioController : IBluetoothRadioController
         return bluetooth;
     }
 
-    /// <inheritdoc />
     public async ValueTask<BluetoothRadioSetResult> SetPowerAsync(
         string id,
         BluetoothRadioPower target,
@@ -111,7 +86,6 @@ public sealed class WindowsBluetoothRadioController : IBluetoothRadioController
             : BluetoothRadioSetResult.Refused("the platform refused the change: " + status);
     }
 
-    /// <inheritdoc />
     public async ValueTask<BluetoothRadioPower> ReadPowerAsync(
         string id,
         CancellationToken cancellationToken)
@@ -128,7 +102,6 @@ public sealed class WindowsBluetoothRadioController : IBluetoothRadioController
         return BluetoothRadioPower.Unknown;
     }
 
-    /// <inheritdoc />
     public async ValueTask<BluetoothRadioPower> WaitForPowerAsync(
         string id,
         BluetoothRadioPower expected,

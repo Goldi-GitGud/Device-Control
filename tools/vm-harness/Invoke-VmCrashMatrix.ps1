@@ -5,7 +5,7 @@
 .DESCRIPTION
     Automates the four M5-2b crash/recovery scenarios inside a DISPOSABLE VM ONLY:
       - AppKill          : Hard-kills DeviceControl.App.Windows while state.json is populated and
-                           verifies the ~64 s watchdog clears state.json (up to 110 s).
+                           verifies crash recovery clears state.json (sub-second via PID exit, or ~60 s watchdog fallback, up to 110 s).
       - ServiceStop      : Stops DeviceControlService while state.json is populated, verifies
                            state.json persists while stopped, restarts the service, and verifies
                            recovery behavior.
@@ -286,7 +286,7 @@ function Show-ServiceLogTail {
 }
 
 function Invoke-AppKillScenario {
-    Write-Step 'INFO' 'Starting scenario: AppKill (watchdog crash-restore test)'
+    Write-Step 'INFO' 'Starting scenario: AppKill (PID-exit / watchdog crash-restore test)'
 
     $service = Get-ServiceInfo
     if (-not $service.Installed -or $service.State -ne 'RUNNING') {
@@ -319,12 +319,12 @@ function Invoke-AppKillScenario {
     }
     Write-Step 'PASS' 'Tray app terminated cleanly via Stop-Process -Force.'
 
-    Write-Step 'INFO' 'Polling up to 110s for watchdog (~64s) restore to clear state.json...'
+    Write-Step 'INFO' 'Polling up to 110s for PID-exit (sub-second) or watchdog (~60s) restore to clear state.json...'
     $waitResult = Wait-ForStateCleared -Path $StateFile -TimeoutSeconds 110 -RequireServiceRunning
     Show-ServiceLogTail -LogPath $ServiceLog -TailLines 20 -FilterRecoveryProof
 
     if (-not $waitResult.Cleared) {
-        throw ("Watchdog restore did not clear state.json within 110s ({0})." -f $waitResult.FailureReason)
+        throw ("Crash recovery did not clear state.json within 110s ({0})." -f $waitResult.FailureReason)
     }
 
     $corrupt = @(Get-CorruptStateFiles -Path $StateFile)
@@ -332,7 +332,7 @@ function Invoke-AppKillScenario {
         throw ("Unexpected quarantined state file(s) found: {0}" -f (($corrupt | ForEach-Object { $_.Name }) -join ', '))
     }
 
-    Write-Step 'PASS' ("AppKill complete: state.json cleared by watchdog in {0}s (expected ~64s)." -f $waitResult.ElapsedSeconds)
+    Write-Step 'PASS' ("AppKill complete: state.json cleared by crash recovery in {0}s." -f $waitResult.ElapsedSeconds)
 }
 
 function Invoke-ServiceStopScenario {

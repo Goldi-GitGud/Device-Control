@@ -17,18 +17,12 @@ using Xunit;
 
 namespace DeviceControl.Integration.Windows.Acceptance;
 
-/// <summary>
-/// The M1 acceptance tests share desktop-wide resources (a raw input listener window per
-/// host, and the product log file of this process). Running them one at a time keeps the
-/// evidence they collect deterministic; they are still fast because each host is disposable.
-/// </summary>
 [CollectionDefinition(Name, DisableParallelization = true)]
 public sealed class AcceptanceCollection
 {
     public const string Name = "M1-8 acceptance";
 }
 
-/// <summary>Disposable scratch directory under the temp folder.</summary>
 internal sealed class TempDirectory : IDisposable
 {
     internal TempDirectory(string purpose)
@@ -80,7 +74,6 @@ internal sealed class TempDirectory : IDisposable
     }
 }
 
-/// <summary>Notification sink that records everything instead of showing a balloon.</summary>
 internal sealed class RecordingNotificationSink : INotificationSink
 {
     private readonly List<(string Title, string Message)> messages = new();
@@ -110,7 +103,6 @@ internal sealed class RecordingNotificationSink : INotificationSink
     }
 }
 
-/// <summary>Action handler that records its context and returns a fixed result.</summary>
 internal sealed class RecordingActionHandler : IActionHandler
 {
     private readonly ActionHandlerResult result;
@@ -138,7 +130,6 @@ internal sealed class RecordingActionHandler : IActionHandler
     }
 }
 
-/// <summary>Records stop/play calls without touching an audio device.</summary>
 internal sealed class RecordingAudioPlayer : IAudioPlayer
 {
     private readonly List<string> calls = new();
@@ -174,7 +165,6 @@ internal sealed class RecordingAudioPlayer : IAudioPlayer
     }
 }
 
-/// <summary>Builds config documents with the same serializer the product uses.</summary>
 internal static class AcceptanceConfig
 {
     internal static ConfigAction LaunchAction(string actionId, string executable) => new()
@@ -212,10 +202,6 @@ internal static class AcceptanceConfig
     };
 }
 
-/// <summary>
-/// Feeds synthesized raw input buffers through the provider's public
-/// <c>ProcessRawInputBuffer</c> path (the same decode path as <c>WM_INPUT</c>).
-/// </summary>
 internal static class SyntheticKeys
 {
     internal const int VkK = 0x4B;
@@ -226,10 +212,6 @@ internal static class SyntheticKeys
     private const int MakeControl = 0x1D;
     private const int MakeAlt = 0x38;
 
-    /// <summary>
-    /// Presses Ctrl+Alt+key, then releases everything. Returns true when the key-down
-    /// completed a binding (i.e. the provider raised <c>Pressed</c>).
-    /// </summary>
     internal static bool PressCtrlAlt(
         RawInputHotkeyProvider provider,
         int keyVirtualKey,
@@ -256,10 +238,6 @@ internal static class SyntheticKeys
         provider.ProcessRawInputBuffer(TestRawInput.Keyboard(virtualKey, makeCode, keyDown));
 }
 
-/// <summary>
-/// A production <see cref="AppHost"/> wired to a real <see cref="RawInputHotkeyProvider"/>
-/// and a real <see cref="ActionDispatcher"/>, plus records of what happened.
-/// </summary>
 internal sealed class AcceptanceHost : IDisposable
 {
     private readonly List<ActionCompleted> completions = new();
@@ -377,7 +355,6 @@ internal sealed class AcceptanceHost : IDisposable
     }
 }
 
-/// <summary>One parsed action log line (JSON Lines).</summary>
 internal sealed record ActionLogLine(
     DateTimeOffset Timestamp,
     string Level,
@@ -390,7 +367,6 @@ internal sealed record ActionLogLine(
     string? Message,
     string Raw);
 
-/// <summary>Reads the product's JSON Lines log without holding the sink's file.</summary>
 internal static class ActionLogFile
 {
     internal static IReadOnlyList<ActionLogLine> Read(string path, long offset = 0)
@@ -545,10 +521,6 @@ internal static class AcceptanceSupport
     internal static string DescribeErrors(IReadOnlyList<ConfigError> errors) =>
         errors.Count == 0 ? "(none)" : string.Join("; ", errors.Select(error => error.ToString()));
 
-    /// <summary>
-    /// Parses "process &lt;pid&gt; started (&lt;file&gt;)" and asserts the pid is a real,
-    /// foreign process id produced by the launch handler.
-    /// </summary>
     internal static int ParseVerifiedProcessId(ActionResult result)
     {
         var verified = result.VerifiedState;
@@ -570,7 +542,6 @@ internal static class AcceptanceSupport
         return processId;
     }
 
-    /// <summary>Waits for a launched process to exit so the test leaves nothing behind.</summary>
     internal static void WaitForProcessToExit(int processId)
     {
         try
@@ -586,7 +557,6 @@ internal static class AcceptanceSupport
         }
     }
 
-    /// <summary>A valid 16-bit mono PCM WAV holding a short stretch of silence.</summary>
     internal static byte[] SilentWav(int sampleRate = 8000, int milliseconds = 100)
     {
         const short channels = 1;

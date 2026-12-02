@@ -4,13 +4,6 @@ using DeviceControl.Core.Ipc;
 
 namespace DeviceControl.Core.Tests.Ipc;
 
-/// <summary>
-/// Builds raw frames for tests.
-/// </summary>
-/// <remarks>
-/// Deliberately does not use <c>IpcCodec.Encode</c>: a decoding test must be able to present
-/// bytes the encoder would never produce.
-/// </remarks>
 internal static class IpcTestFrames
 {
     internal const string CorrelationId = "0f8fad5b-d9cb-469f-a165-70867728950e";

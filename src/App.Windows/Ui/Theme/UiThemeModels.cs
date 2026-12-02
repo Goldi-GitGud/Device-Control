@@ -4,81 +4,73 @@ using DeviceControl.Core.Config;
 
 namespace DeviceControl.App.Windows.Ui.Theme;
 
-/// <summary>
-/// Built-in and custom UI theme presets supported by the Windows settings shell.
-/// </summary>
 public enum UiThemePreset
 {
-    /// <summary>Follow the operating system's native WinForms colors and fonts.</summary>
     System,
 
-    /// <summary>Modern high-contrast light palette.</summary>
     Light,
 
-    /// <summary>Modern dark palette with native dark window chrome.</summary>
     Dark,
 
-    /// <summary>User-customized palette based on explicit hex colors and optional font settings.</summary>
     Custom,
 }
 
-/// <summary>
-/// Immutable color and typography specification for the WinForms UI theme engine.
-/// </summary>
+public enum CurtainImageScaleMode
+{
+    Fit,
+
+    Stretch,
+
+    Center,
+}
+
+public enum CurtainMonitorScope
+{
+    AllMonitors,
+
+    PrimaryOnly,
+}
+
 public sealed record UiTheme
 {
-    /// <summary>Selected theme preset.</summary>
     public UiThemePreset Preset { get; init; } = UiThemePreset.System;
 
-    /// <summary>Window and page background color in <c>#RRGGBB</c> format.</summary>
     public string Background { get; init; } = "#F5F6F8";
 
-    /// <summary>Elevated panel and container surface color in <c>#RRGGBB</c> format.</summary>
     public string Surface { get; init; } = "#FFFFFF";
 
-    /// <summary>Card, button, and header surface color in <c>#RRGGBB</c> format.</summary>
     public string Card { get; init; } = "#EAEDF2";
 
-    /// <summary>Text input and list surface color in <c>#RRGGBB</c> format.</summary>
     public string InputBackground { get; init; } = "#FFFFFF";
 
-    /// <summary>Primary foreground text color in <c>#RRGGBB</c> format.</summary>
     public string Text { get; init; } = "#1B1E23";
 
-    /// <summary>Secondary/muted foreground text color in <c>#RRGGBB</c> format.</summary>
     public string MutedText { get; init; } = "#5A6270";
 
-    /// <summary>Accent fill and active highlight color in <c>#RRGGBB</c> format.</summary>
     public string Accent { get; init; } = "#0067C0";
 
-    /// <summary>Foreground text color rendered on <see cref="Accent"/> in <c>#RRGGBB</c> format.</summary>
     public string AccentText { get; init; } = "#FFFFFF";
 
-    /// <summary>Subtle border and divider color in <c>#RRGGBB</c> format.</summary>
     public string Border { get; init; } = "#D0D7DE";
 
-    /// <summary>Warning/status banner background color in <c>#RRGGBB</c> format.</summary>
     public string WarningBackground { get; init; } = "#FFF4CE";
 
-    /// <summary>Warning/status banner text color in <c>#RRGGBB</c> format.</summary>
     public string WarningText { get; init; } = "#664D03";
 
-    /// <summary>Error banner background color in <c>#RRGGBB</c> format.</summary>
     public string ErrorBackground { get; init; } = "#FDE7E9";
 
-    /// <summary>Error banner text color in <c>#RRGGBB</c> format.</summary>
     public string ErrorText { get; init; } = "#842029";
 
-    /// <summary>Optional custom font family name, or <c>null</c> to keep baseline families.</summary>
     public string? FontFamily { get; init; }
 
-    /// <summary>Optional base font size in points (<c>[8, 20]</c>), or <c>null</c> to keep baseline sizes.</summary>
     public float? FontSize { get; init; }
 
-    /// <summary>
-    /// True when the theme uses a dark palette (the <see cref="UiThemePreset.Dark"/> preset,
-    /// or <see cref="UiThemePreset.Custom"/> with a dark background luminance below <c>0.45</c>).
-    /// </summary>
+    public string? CurtainImagePath { get; init; }
+
+    public CurtainImageScaleMode CurtainImageScaleMode { get; init; } = CurtainImageScaleMode.Fit;
+
+    public CurtainMonitorScope CurtainMonitorScope { get; init; } = CurtainMonitorScope.AllMonitors;
+
     [JsonIgnore]
     public bool IsDark =>
         Preset == UiThemePreset.Dark ||
@@ -86,13 +78,11 @@ public sealed record UiTheme
          UiThemeColors.TryParseHex(Background, out var backgroundColor) &&
          UiThemeColors.GetLuminance(backgroundColor) < 0.45);
 
-    /// <summary>Built-in default theme that preserves native Windows system appearance.</summary>
     public static UiTheme SystemDefault { get; } = new()
     {
         Preset = UiThemePreset.System,
     };
 
-    /// <summary>Built-in modern light theme preset.</summary>
     public static UiTheme Light { get; } = new()
     {
         Preset = UiThemePreset.Light,
@@ -111,7 +101,6 @@ public sealed record UiTheme
         ErrorText = "#842029",
     };
 
-    /// <summary>Built-in modern dark theme preset.</summary>
     public static UiTheme Dark { get; } = new()
     {
         Preset = UiThemePreset.Dark,
@@ -130,7 +119,6 @@ public sealed record UiTheme
         ErrorText = "#F8A5AE",
     };
 
-    /// <summary>Returns the built-in palette corresponding to <paramref name="preset"/>.</summary>
     public static UiTheme ForPreset(UiThemePreset preset) =>
         preset switch
         {
@@ -142,20 +130,12 @@ public sealed record UiTheme
         };
 }
 
-/// <summary>
-/// Color parsing, formatting, normalization, and validation helpers for <see cref="UiTheme"/>.
-/// </summary>
 public static class UiThemeColors
 {
-    /// <summary>Minimum allowed custom base font size in points.</summary>
     public const float MinFontSize = 8f;
 
-    /// <summary>Maximum allowed custom base font size in points.</summary>
     public const float MaxFontSize = 20f;
 
-    /// <summary>
-    /// Parses a <c>#RRGGBB</c> hex string into a <see cref="Color"/>.
-    /// </summary>
     public static bool TryParseHex(string? value, out Color color)
     {
         color = Color.Empty;
@@ -189,18 +169,12 @@ public static class UiThemeColors
         return true;
     }
 
-    /// <summary>Formats <paramref name="color"/> as an uppercase <c>#RRGGBB</c> string.</summary>
     public static string FormatHex(Color color) =>
         string.Create(CultureInfo.InvariantCulture, $"#{color.R:X2}{color.G:X2}{color.B:X2}");
 
-    /// <summary>Computes perceived normalized luminance in <c>[0, 1]</c> for <paramref name="color"/>.</summary>
     public static double GetLuminance(Color color) =>
         (0.2126 * color.R + 0.7152 * color.G + 0.0722 * color.B) / 255.0;
 
-    /// <summary>
-    /// Returns a copy of <paramref name="theme"/> with valid hex strings normalized to uppercase
-    /// <c>#RRGGBB</c> and blank <see cref="UiTheme.FontFamily"/> normalized to <c>null</c>.
-    /// </summary>
     public static UiTheme Normalize(UiTheme theme)
     {
         ArgumentNullException.ThrowIfNull(theme);
@@ -221,12 +195,10 @@ public static class UiThemeColors
             ErrorBackground = NormalizeHex(theme.ErrorBackground),
             ErrorText = NormalizeHex(theme.ErrorText),
             FontFamily = string.IsNullOrWhiteSpace(theme.FontFamily) ? null : theme.FontFamily.Trim(),
+            CurtainImagePath = string.IsNullOrWhiteSpace(theme.CurtainImagePath) ? null : theme.CurtainImagePath.Trim(),
         };
     }
 
-    /// <summary>
-    /// Validates <paramref name="theme"/> and returns readable error messages for any invalid fields.
-    /// </summary>
     public static IReadOnlyList<string> Validate(UiTheme theme)
     {
         ArgumentNullException.ThrowIfNull(theme);
@@ -246,10 +218,6 @@ public static class UiThemeColors
         return messages;
     }
 
-    /// <summary>
-    /// Validates <paramref name="theme"/> and returns field-level <see cref="ConfigError"/> items
-    /// rooted under <c>$.theme</c>.
-    /// </summary>
     public static IReadOnlyList<ConfigError> ValidateErrors(UiTheme theme)
     {
         ArgumentNullException.ThrowIfNull(theme);
@@ -283,6 +251,31 @@ public static class UiThemeColors
                 string.Create(
                     CultureInfo.InvariantCulture,
                     $"Font size ({fontSize}) must be between {MinFontSize:0} and {MaxFontSize:0} points.")));
+        }
+
+        if (!Enum.IsDefined(theme.CurtainImageScaleMode))
+        {
+            errors.Add(new ConfigError(
+                "$.theme.curtainImageScaleMode",
+                $"Unknown Privacy Curtain scale mode '{theme.CurtainImageScaleMode}'."));
+        }
+
+        if (!Enum.IsDefined(theme.CurtainMonitorScope))
+        {
+            errors.Add(new ConfigError(
+                "$.theme.curtainMonitorScope",
+                $"Unknown Privacy Curtain monitor scope '{theme.CurtainMonitorScope}'."));
+        }
+
+        if (theme.CurtainImagePath is { } curtainPath)
+        {
+            var trimmedCurtainPath = curtainPath.Trim();
+            if (trimmedCurtainPath.Length > 1024 || trimmedCurtainPath.IndexOf('\0') >= 0)
+            {
+                errors.Add(new ConfigError(
+                    "$.theme.curtainImagePath",
+                    "Privacy Curtain image path must not contain null bytes or exceed 1024 characters."));
+            }
         }
 
         return errors;

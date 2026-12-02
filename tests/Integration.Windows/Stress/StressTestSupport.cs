@@ -3,19 +3,12 @@ using Xunit;
 
 namespace DeviceControl.Integration.Windows.Stress;
 
-/// <summary>
-/// Serializes M3-7 stress and soak tests within this collection so concurrent stress bursts and
-/// process-wide handle/memory measurements do not contend with each other.
-/// </summary>
 [CollectionDefinition(Name, DisableParallelization = true)]
 public sealed class StressCollection
 {
     public const string Name = "M3-7 Stress";
 }
 
-/// <summary>
-/// Shared helpers and test doubles for M3-7 concurrency and soak tests.
-/// </summary>
 internal static class StressTestSupport
 {
     public static readonly TimeSpan WaitTimeout = TimeSpan.FromSeconds(5);
@@ -78,9 +71,6 @@ internal static class StressTestSupport
         };
 }
 
-/// <summary>
-/// Disposable temporary directory with retry cleanup for file-backed stress tests.
-/// </summary>
 internal sealed class TempStressDirectory : IDisposable
 {
     public TempStressDirectory(string purpose)
@@ -117,9 +107,6 @@ internal sealed class TempStressDirectory : IDisposable
     }
 }
 
-/// <summary>
-/// Delegate-backed <see cref="IActionHandler"/> for deterministic concurrency and soak simulations.
-/// </summary>
 internal sealed class StressDelegateActionHandler : IActionHandler
 {
     private readonly Func<ActionContext, CancellationToken, ValueTask<ActionHandlerResult>> _execute;
@@ -140,9 +127,6 @@ internal sealed class StressDelegateActionHandler : IActionHandler
         _execute(context, cancellationToken);
 }
 
-/// <summary>
-/// Deterministic <see cref="TimeProvider"/> for repeat-guard and dispatcher timing tests.
-/// </summary>
 internal sealed class StressManualTimeProvider : TimeProvider
 {
     private readonly object _gate = new();

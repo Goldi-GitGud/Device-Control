@@ -3,35 +3,8 @@ using System.Text.Json;
 
 namespace DeviceControl.Core.Ipc;
 
-/// <summary>
-/// Encodes and decodes the wire format: a 4-byte little-endian length prefix followed by a
-/// UTF-8 JSON envelope.
-/// </summary>
-/// <remarks>
-/// <para>
-/// <b>Decode never throws</b> for bad input. Every rejection is an <see cref="IpcDecodeResult"/>
-/// with a fixed <see cref="IpcErrorCode"/>, which is what lets a server answer a hostile frame
-/// with a typed error instead of dropping the connection with no explanation.
-/// </para>
-/// <para>
-/// <b>Encode throws</b> on a contract violation, because that is a programmer error: the
-/// caller built an envelope this build would itself reject.
-/// </para>
-/// <para>
-/// The length prefix is checked against <see cref="IpcProtocol.MaxFrameBytes"/> before any
-/// body allocation, so a declared length cannot be used to exhaust memory.
-/// </para>
-/// </remarks>
 public static class IpcCodec
 {
-    /// <summary>Serializes and frames one envelope.</summary>
-    /// <param name="envelope">The envelope to send.</param>
-    /// <returns>The complete frame, prefix included.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="envelope"/> is null.</exception>
-    /// <exception cref="ArgumentException">
-    /// The envelope breaks a contract rule, or its serialized body exceeds
-    /// <see cref="IpcProtocol.MaxFrameBytes"/>.
-    /// </exception>
     public static byte[] Encode(IpcEnvelope envelope)
     {
         ArgumentNullException.ThrowIfNull(envelope);
@@ -57,9 +30,6 @@ public static class IpcCodec
         return frame;
     }
 
-    /// <summary>Decodes a complete frame, prefix included.</summary>
-    /// <param name="frame">The frame bytes.</param>
-    /// <returns>The envelope, or a typed failure.</returns>
     public static IpcDecodeResult Decode(ReadOnlySpan<byte> frame)
     {
         if (frame.Length < IpcProtocol.LengthPrefixBytes)
@@ -95,9 +65,6 @@ public static class IpcCodec
         return DecodeBody(body);
     }
 
-    /// <summary>Decodes a JSON body that has already been separated from its prefix.</summary>
-    /// <param name="body">UTF-8 JSON bytes.</param>
-    /// <returns>The envelope, or a typed failure.</returns>
     public static IpcDecodeResult DecodeBody(ReadOnlySpan<byte> body)
     {
         if (body.IsEmpty)
@@ -150,10 +117,6 @@ public static class IpcCodec
         return IpcDecodeResult.Success(envelope);
     }
 
-    /// <summary>
-    /// Checks every rule that does not depend on the JSON reader, and returns the first
-    /// violation or null.
-    /// </summary>
     internal static IpcError? Validate(IpcEnvelope envelope)
     {
         if (!IsCorrelationId(envelope.CorrelationId))
@@ -210,14 +173,6 @@ public static class IpcCodec
     private static bool IsCorrelationId(string? value)
         => value is { Length: 36 } && Guid.TryParseExact(value, "D", out _);
 
-    /// <summary>
-    /// Returns <paramref name="value"/> only when it is a usable correlation id.
-    /// </summary>
-    /// <remarks>
-    /// A responder echoes whatever this returns into an error envelope, and
-    /// <see cref="Encode"/> would reject an invalid id. Reporting null instead keeps the
-    /// responder from throwing while trying to describe a hostile frame.
-    /// </remarks>
     private static string? RecoverableCorrelationId(string? value)
         => IsCorrelationId(value) ? value : null;
 
@@ -227,10 +182,6 @@ public static class IpcCodec
     private static string PathSuffix(JsonException exception)
         => string.IsNullOrEmpty(exception.Path) ? string.Empty : " at " + exception.Path;
 
-    /// <summary>
-    /// Recovers the correlation id from a body that failed strict parsing, so the responder can
-    /// match its error to the caller's request. Returns null when even that fails.
-    /// </summary>
     private static string? ProbeCorrelationId(ReadOnlySpan<byte> body)
     {
         try
@@ -248,7 +199,6 @@ public static class IpcCodec
         }
     }
 
-    /// <summary>Single-field view used only by <see cref="ProbeCorrelationId"/>.</summary>
     private sealed record CorrelationProbe
     {
         public string? CorrelationId { get; init; }

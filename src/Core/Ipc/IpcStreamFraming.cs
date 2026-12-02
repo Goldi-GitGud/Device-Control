@@ -2,40 +2,8 @@ using System.Buffers.Binary;
 
 namespace DeviceControl.Core.Ipc;
 
-/// <summary>
-/// Reads and writes length-prefixed frames over any <see cref="Stream"/>.
-/// </summary>
-/// <remarks>
-/// <para>
-/// <b>Reading classifies an outcome three ways, and the difference is load-bearing.</b> A
-/// complete frame leaves the stream in sync even when the frame broke a contract rule, so the
-/// caller can answer with an error and keep the connection. A desynchronised stream cannot be
-/// reused: the declared length was impossible, or the peer stopped mid-frame, so the position
-/// of the next prefix is unknown. The caller must close it instead of reading on.
-/// </para>
-/// <para>
-/// <b>The declared length is checked before the body is allocated.</b> An oversized length is
-/// refused without a buffer, so a hostile prefix cannot turn into a large allocation.
-/// </para>
-/// <para>
-/// <b>Transport faults are not protocol faults.</b> An <see cref="IOException"/> from the
-/// underlying stream — a broken pipe, a reset — propagates, and the caller treats it as a
-/// disconnect. Cancellation propagates the same way.
-/// </para>
-/// <para>
-/// <b>Reads have no timeout of their own.</b> A peer that sends a prefix and then stalls is
-/// indistinguishable from a slow one here, so the caller supplies a cancellation token with a
-/// deadline.
-/// </para>
-/// </remarks>
 public static class IpcStreamFraming
 {
-    /// <summary>Reads exactly one frame, or reports why it could not.</summary>
-    /// <param name="stream">The connected stream. The caller owns its lifetime.</param>
-    /// <param name="cancellationToken">Deadline for the frame, if the caller wants one.</param>
-    /// <returns>A frame, a clean disconnect, or a fatal desynchronisation.</returns>
-    /// <exception cref="IOException">The underlying stream failed in transport.</exception>
-    /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> fired.</exception>
     public static async ValueTask<IpcFrameReadResult> ReadAsync(
         Stream stream,
         CancellationToken cancellationToken)
@@ -98,17 +66,6 @@ public static class IpcStreamFraming
         return IpcFrameReadResult.FromFrame(IpcCodec.DecodeBody(body));
     }
 
-    /// <summary>Frames and writes one envelope, then flushes.</summary>
-    /// <param name="stream">The connected stream. The caller owns its lifetime.</param>
-    /// <param name="envelope">The envelope to send.</param>
-    /// <param name="cancellationToken">Deadline for the write, if the caller wants one.</param>
-    /// <exception cref="ArgumentNullException">A parameter is null.</exception>
-    /// <exception cref="ArgumentException">
-    /// The envelope breaks the contract or exceeds <see cref="IpcProtocol.MaxFrameBytes"/>.
-    /// This is a defect in this build, not bad input, so it throws rather than reports.
-    /// </exception>
-    /// <exception cref="IOException">The underlying stream failed in transport.</exception>
-    /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> fired.</exception>
     public static async ValueTask WriteAsync(
         Stream stream,
         IpcEnvelope envelope,

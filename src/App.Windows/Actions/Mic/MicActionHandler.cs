@@ -3,62 +3,18 @@ using DeviceControl.Core.Audio;
 
 namespace DeviceControl.App.Windows.Actions.Mic;
 
-/// <summary>
-/// The mic cut: mute every active capture endpoint (L1) in the user session, read the state
-/// back, and keep new endpoints muted while the mic is off.
-/// </summary>
-/// <remarks>
-/// <para>
-/// <b>Mechanism.</b> <c>endpoint-mute</c>, the L1 mechanism selected for the mic (PLAN §5/§6,
-/// owner decision 4). L2 all-capture device disable is deliberately not implemented: it did not
-/// stop capture on the reference host and adds a permanent-lockout risk (D33).
-/// </para>
-/// <para>
-/// <b>Every endpoint, then readback.</b> One result item is produced per active capture
-/// endpoint. A change is accepted only when a readback returns the requested state; the wait is
-/// bounded and allows for an endpoint that reports the new mute late
-/// (<see cref="CaptureEndpointMute"/>). If an endpoint still disagrees after that wait, the
-/// result is <c>Partial</c> or <c>Failed</c> with the endpoint and reason in the detail; there is
-/// no silent fallback to L2 and no success claim.
-/// </para>
-/// <para>
-/// <b>Off-state guard.</b> After a successful or partial off, a timer re-scans for newly active
-/// capture endpoints and mutes them until an <c>mic.on</c> succeeds. The guard never unmutes and
-/// never claims success: every failure is reported through the diagnostics sink. It runs only
-/// while the app is alive; reboot and crash recovery belong to the service (M2-5).
-/// </para>
-/// <para>
-/// <b>Why endpoint mute.</b> Mute is a property of the endpoint, not of an individual stream, so
-/// an application already recording and an application that opens the microphone afterwards are
-/// both silenced. That property is what the M0 functional check measured.
-/// </para>
-/// </remarks>
 public sealed class MicActionHandler : IActionHandler, IDisposable
 {
-    /// <summary>The stable mechanism label reported to the dispatcher and the tray.</summary>
     public const string MechanismName = "endpoint-mute";
 
-    /// <summary>The off action registered by <see cref="MicActionHandlerProvider"/>.</summary>
     public const string OffActionId = "mic.off";
 
-    /// <summary>The on action registered by <see cref="MicActionHandlerProvider"/>.</summary>
     public const string OnActionId = "mic.on";
 
-    /// <summary>The toggle action registered by <see cref="MicActionHandlerProvider"/>.</summary>
     public const string ToggleActionId = "mic.toggle";
 
-    /// <summary>
-    /// How often the off-state guard re-scans for new capture endpoints. Two seconds is fast
-    /// enough that a hot-plugged microphone is muted before a typical call starts, and cheap
-    /// enough that the scan is not noticeable.
-    /// </summary>
     public static readonly TimeSpan DefaultGuardInterval = TimeSpan.FromSeconds(2);
 
-    /// <summary>
-    /// Minimum gap between repeated guard failure lines. A guard that cannot mute (for example
-    /// while the audio service is restarting) retries every tick; the first failure is always
-    /// reported, and the rest are rate-limited so a broken endpoint cannot fill the log.
-    /// </summary>
     private static readonly long GuardFailureReportIntervalTicks = TimeSpan.FromSeconds(30).Ticks;
 
     private readonly ICaptureEndpointSource source;
@@ -72,19 +28,6 @@ public sealed class MicActionHandler : IActionHandler, IDisposable
     private long lastGuardFailureReportTicks;
     private int disposed;
 
-    /// <summary>
-    /// Creates the handler.
-    /// </summary>
-    /// <param name="source">Endpoint source; defaults to the real Core Audio implementation.</param>
-    /// <param name="diagnostics">Sink for guard messages. A guard failure is never silent.</param>
-    /// <param name="guardInterval">
-    /// Off-state guard period. Zero or a negative value arms the guard without a timer, which is
-    /// the deterministic test path.
-    /// </param>
-    /// <param name="mute">
-    /// Set-and-verify helper; defaults to a one-second bounded wait shared by the app and the
-    /// service. Tests pass a zero-timeout instance to skip the wait.
-    /// </param>
     public MicActionHandler(
         ICaptureEndpointSource? source = null,
         Action<string>? diagnostics = null,
@@ -97,10 +40,8 @@ public sealed class MicActionHandler : IActionHandler, IDisposable
         this.mute = mute ?? CaptureEndpointMute.Default;
     }
 
-    /// <inheritdoc />
     public string Mechanism => MechanismName;
 
-    /// <inheritdoc />
     public ValueTask<ActionHandlerResult> ExecuteAsync(
         ActionContext context,
         CancellationToken cancellationToken)
@@ -127,10 +68,6 @@ public sealed class MicActionHandler : IActionHandler, IDisposable
         }
     }
 
-    /// <summary>
-    /// Disarms the off-state capture guard without mutating any endpoint. Called before
-    /// service-driven restore or app shutdown so the guard does not re-mute an unmuted mic.
-    /// </summary>
     public void DisarmGuard()
     {
         lock (gate)
@@ -139,12 +76,8 @@ public sealed class MicActionHandler : IActionHandler, IDisposable
         }
     }
 
-    /// <summary>
-    /// Runs one guard scan immediately. Test seam: the timer path calls the same method.
-    /// </summary>
     internal void RunGuardNow() => GuardTick(null);
 
-    /// <inheritdoc />
     public void Dispose()
     {
         if (Interlocked.Exchange(ref disposed, 1) != 0)

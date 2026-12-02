@@ -6,18 +6,12 @@ using DeviceControl.Core.Logging;
 
 namespace DeviceControl.App.Windows.Ui.Logs;
 
-/// <summary>
-/// Reads structured JSON Lines log files (<c>*.log</c>, <c>*.jsonl</c>) from the application and
-/// service log directories without failing on active file locks, missing directories, or corrupt lines.
-/// </summary>
 public sealed class LocalLogReader
 {
-    /// <summary>Default cap on retained entries returned to the UI.</summary>
     public const int DefaultMaxEntries = 2000;
 
     private static readonly JsonSerializerOptions ReadOptions = CreateReadOptions();
 
-    /// <summary>Initializes a reader retaining up to <paramref name="maxEntries"/> newest entries.</summary>
     public LocalLogReader(int maxEntries = DefaultMaxEntries)
     {
         if (maxEntries <= 0)
@@ -28,17 +22,14 @@ public sealed class LocalLogReader
         MaxEntries = maxEntries;
     }
 
-    /// <summary>Maximum number of entries retained after sorting newest-first.</summary>
     public int MaxEntries { get; }
 
-    /// <summary>Reads logs from <see cref="ISettingsHostServices.AppLogDirectory"/> and <see cref="ISettingsHostServices.ServiceLogDirectory"/>.</summary>
     public LogReadResult Read(ISettingsHostServices services, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(services);
         return Read(services.AppLogDirectory, services.ServiceLogDirectory, cancellationToken);
     }
 
-    /// <summary>Reads logs from explicit application and service log directories.</summary>
     public LogReadResult Read(
         string? appLogDirectory,
         string? serviceLogDirectory,
@@ -86,7 +77,6 @@ public sealed class LocalLogReader
         };
     }
 
-    /// <summary>Asynchronously reads logs off the UI thread.</summary>
     public Task<LogReadResult> ReadAsync(ISettingsHostServices services, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(services);

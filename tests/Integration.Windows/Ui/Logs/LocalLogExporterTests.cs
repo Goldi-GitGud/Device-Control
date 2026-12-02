@@ -194,6 +194,80 @@ public sealed class LocalLogExporterTests
         }
     }
 
+    [Fact]
+    public void ExportToZipAndDirectory_MasksUserProfilePathsInRawAppAndServiceLogs()
+    {
+        using var temp = new TempUiDirectory("log-exporter-scrub");
+        var appDir = temp.PathFor("app-logs");
+        var serviceDir = temp.PathFor("service-logs");
+        Directory.CreateDirectory(appDir);
+        Directory.CreateDirectory(serviceDir);
+
+        var currentProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        var currentUserSegment = string.IsNullOrWhiteSpace(currentProfile)
+            ? null
+            : Path.GetFileName(currentProfile.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+
+        var appJsonLine = LogJson.Serialize(new LogEntry
+        {
+            Timestamp = DateTimeOffset.UtcNow,
+            Level = LogLevel.Information,
+            Event = "launch",
+            Message = @"Started C:\Users\bob.example\Tools\tool.exe from " + (currentProfile ?? @"C:\Users\bob.example"),
+            Detail = @"C:\Users\alice.example\notes.txt",
+        });
+        var servicePlainLine = @"2026-12-01 INFO Restored state for C:\Users\charlie.example\AppData\Local\DeviceControl and " + (currentProfile ?? @"C:\Users\charlie.example");
+
+        File.WriteAllText(Path.Combine(appDir, "app.log"), appJsonLine + "\n", new UTF8Encoding(false));
+        File.WriteAllText(Path.Combine(serviceDir, "service.log"), servicePlainLine + "\n", new UTF8Encoding(false));
+
+        var services = new FakeSettingsHostServices
+        {
+            ConfigPath = temp.PathFor("missing.json"),
+            AppLogDirectory = appDir,
+            ServiceLogDirectory = serviceDir,
+        };
+
+        var exporter = new LocalLogExporter();
+        var zipPath = temp.PathFor("scrubbed.zip");
+        exporter.ExportToZip(services, zipPath);
+
+        using (var archive = ZipFile.OpenRead(zipPath))
+        {
+            var exportedApp = ReadEntryText(archive.GetEntry("app-logs/app.log")!);
+            var exportedService = ReadEntryText(archive.GetEntry("service-logs/service.log")!);
+
+            Assert.Contains("%USERPROFILE%", exportedApp, StringComparison.Ordinal);
+            Assert.Contains("%USERPROFILE%", exportedService, StringComparison.Ordinal);
+            Assert.DoesNotContain("bob.example", exportedApp, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("alice.example", exportedApp, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("charlie.example", exportedService, StringComparison.OrdinalIgnoreCase);
+            if (!string.IsNullOrWhiteSpace(currentProfile))
+            {
+                Assert.DoesNotContain(currentProfile, exportedApp, StringComparison.OrdinalIgnoreCase);
+                Assert.DoesNotContain(currentProfile.Replace("\\", "\\\\", StringComparison.Ordinal), exportedApp, StringComparison.OrdinalIgnoreCase);
+                Assert.DoesNotContain(currentProfile, exportedService, StringComparison.OrdinalIgnoreCase);
+            }
+
+            if (!string.IsNullOrWhiteSpace(currentUserSegment) && currentUserSegment.Length >= 3)
+            {
+                Assert.DoesNotContain(@"Users\" + currentUserSegment, exportedApp, StringComparison.OrdinalIgnoreCase);
+                Assert.DoesNotContain(@"Users\\" + currentUserSegment, exportedApp, StringComparison.OrdinalIgnoreCase);
+            }
+        }
+
+        var outputDir = temp.PathFor("scrubbed-dir");
+        exporter.ExportToDirectory(services, outputDir);
+        var dirApp = File.ReadAllText(Path.Combine(outputDir, "app-logs", "app.log"), Encoding.UTF8);
+        var dirService = File.ReadAllText(Path.Combine(outputDir, "service-logs", "service.log"), Encoding.UTF8);
+
+        Assert.DoesNotContain("bob.example", dirApp, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("alice.example", dirApp, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("charlie.example", dirService, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("%USERPROFILE%", dirApp, StringComparison.Ordinal);
+        Assert.Contains("%USERPROFILE%", dirService, StringComparison.Ordinal);
+    }
+
     private static string ReadEntryText(ZipArchiveEntry entry)
     {
         using var stream = entry.Open();

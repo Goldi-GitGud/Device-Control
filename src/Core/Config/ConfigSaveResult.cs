@@ -1,6 +1,5 @@
 namespace DeviceControl.Core.Config;
 
-/// <summary>Outcome of an atomic configuration save.</summary>
 public sealed class ConfigSaveResult
 {
     private ConfigSaveResult(bool isSuccess, IReadOnlyList<ConfigError> errors)
@@ -9,10 +8,8 @@ public sealed class ConfigSaveResult
         Errors = errors;
     }
 
-    /// <summary>True when the file was replaced successfully.</summary>
     public bool IsSuccess { get; }
 
-    /// <summary>Validation or I/O problems. Empty on success.</summary>
     public IReadOnlyList<ConfigError> Errors { get; }
 
     internal static ConfigSaveResult Ok() => new(true, Array.Empty<ConfigError>());

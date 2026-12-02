@@ -147,4 +147,38 @@ public sealed class HotkeyParserTests
         Assert.Null(success.Error);
         Assert.Equal(HotkeyKey.M, success.Combo.Key);
     }
+
+    [Theory]
+    [InlineData("Ctrl+Alt+Num0", HotkeyKey.Num0, "Ctrl+Alt+Num0", "alt+ctrl+num0")]
+    [InlineData("Ctrl+Alt+Numpad5", HotkeyKey.Num5, "Ctrl+Alt+Num5", "alt+ctrl+num5")]
+    [InlineData("Ctrl+Shift+NumAdd", HotkeyKey.NumAdd, "Ctrl+Shift+NumAdd", "ctrl+numadd+shift")]
+    [InlineData("Ctrl+Alt+NumpadSubtract", HotkeyKey.NumSubtract, "Ctrl+Alt+NumSubtract", "alt+ctrl+numsubtract")]
+    [InlineData("Ctrl+Alt+NumMultiply", HotkeyKey.NumMultiply, "Ctrl+Alt+NumMultiply", "alt+ctrl+nummultiply")]
+    [InlineData("Ctrl+Alt+NumDivide", HotkeyKey.NumDivide, "Ctrl+Alt+NumDivide", "alt+ctrl+numdivide")]
+    [InlineData("Ctrl+Alt+NumDecimal", HotkeyKey.NumDecimal, "Ctrl+Alt+NumDecimal", "alt+ctrl+numdecimal")]
+    public void TryParse_AcceptsNumpadKeysAndAliasesDistinctFromTopRowDigits(
+        string text,
+        HotkeyKey expectedKey,
+        string expectedDisplay,
+        string expectedCanonical)
+    {
+        Assert.True(HotkeyParser.TryParse(text, out var combo, out var error), error);
+        Assert.Equal(expectedKey, combo.Key);
+        Assert.Equal(expectedDisplay, combo.Display);
+        Assert.Equal(expectedCanonical, combo.Canonical);
+
+        // Numpad numbers must not collide with top-row digits.
+        Assert.NotEqual(HotkeyParser.Parse("Ctrl+Alt+0").Canonical, HotkeyParser.Parse("Ctrl+Alt+Num0").Canonical);
+    }
+
+    [Theory]
+    [InlineData("Control+Alt+M", "Ctrl")]
+    [InlineData("Windows+M", "Win")]
+    [InlineData("Meta+K", "Win")]
+    [InlineData("Option+K", "Alt")]
+    public void TryParse_IncludesSuggestedCanonicalModifierForCommonModifierAliases(string text, string expectedSuggestion)
+    {
+        Assert.False(HotkeyParser.TryParse(text, out _, out var error));
+        Assert.Contains($"use '{expectedSuggestion}' for the modifier", error, StringComparison.Ordinal);
+    }
 }

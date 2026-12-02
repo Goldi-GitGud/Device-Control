@@ -4,10 +4,6 @@ using DeviceControl.Core.Hotkeys;
 
 namespace DeviceControl.App.Windows.Ui.Shortcuts;
 
-/// <summary>
-/// Composite WinForms control supporting direct hotkey text entry alongside an explicitly
-/// armed <c>Record</c> toggle mode powered by <see cref="HotkeyCaptureDecoder"/>.
-/// </summary>
 public sealed class HotkeyCaptureBox : UserControl
 {
     private readonly CaptureTextBox textBox;
@@ -20,7 +16,6 @@ public sealed class HotkeyCaptureBox : UserControl
     private string preRecordText = string.Empty;
     private string? lastCaptureError;
 
-    /// <summary>Initializes the hotkey capture text box and Record toggle button.</summary>
     public HotkeyCaptureBox()
     {
         SuspendLayout();
@@ -76,12 +71,10 @@ public sealed class HotkeyCaptureBox : UserControl
         ResumeLayout(performLayout: true);
     }
 
-    /// <summary>True when keyboard capture is explicitly armed.</summary>
     [Browsable(false)]
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     public bool IsRecording => isRecording;
 
-    /// <summary>Current text displayed in the hotkey input box.</summary>
     [Browsable(false)]
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     public string HotkeyText
@@ -119,21 +112,16 @@ public sealed class HotkeyCaptureBox : UserControl
         }
     }
 
-    /// <summary>Most recent key-capture validation error produced while armed, if any.</summary>
     [Browsable(false)]
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     public string? LastCaptureError => lastCaptureError;
 
-    /// <summary>Raised when <see cref="HotkeyText"/> changes (by typing, capture, clear, or assignment).</summary>
     public event EventHandler? HotkeyTextChanged;
 
-    /// <summary>Raised when <see cref="IsRecording"/> toggles.</summary>
     public event EventHandler? RecordingChanged;
 
-    /// <summary>Raised when <see cref="LastCaptureError"/> updates.</summary>
     public event EventHandler? CaptureErrorChanged;
 
-    /// <summary>Arms or disarms shortcut recording mode.</summary>
     public void SetRecording(bool recording)
     {
         if (recording == isRecording)
@@ -163,14 +151,9 @@ public sealed class HotkeyCaptureBox : UserControl
         }
     }
 
-    /// <summary>Validates the current <see cref="HotkeyText"/> using <see cref="HotkeyParser.TryParse"/>.</summary>
     public bool TryGetCombo(out HotkeyCombo combo, out string? error) =>
         HotkeyParser.TryParse(HotkeyText, out combo, out error);
 
-    /// <summary>
-    /// Processes a WinForms key-down event through <see cref="HotkeyCaptureDecoder"/>.
-    /// Returns true when the key was handled by armed capture mode and suppressed from typing.
-    /// </summary>
     public bool HandleCaptureKeyDown(Keys keyData, HotkeyModifiers extraModifiers = HotkeyModifiers.None)
     {
         if (!isRecording)
@@ -227,9 +210,6 @@ public sealed class HotkeyCaptureBox : UserControl
         }
     }
 
-    /// <summary>
-    /// Updates modifier preview when keys are released while armed.
-    /// </summary>
     public void HandleCaptureKeyUp(Keys keyData)
     {
         if (!isRecording)
@@ -259,7 +239,6 @@ public sealed class HotkeyCaptureBox : UserControl
                 : preRecordText);
     }
 
-    /// <inheritdoc />
     protected override void Dispose(bool disposing)
     {
         if (disposing)

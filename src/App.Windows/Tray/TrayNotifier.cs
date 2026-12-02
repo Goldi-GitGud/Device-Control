@@ -3,33 +3,14 @@ using System.Windows.Forms;
 
 namespace DeviceControl.App.Windows.Tray;
 
-/// <summary>
-/// Shows tray balloons and never throws.
-/// <para>
-/// When the icon is not attached yet the notification is queued and flushed as soon as the
-/// icon is attached, so an early startup message is not lost. When the icon exists but cannot
-/// be shown (headless session, Focus Assist, a disposed icon) the notification is written
-/// through the fallback delegate instead. Calls arriving from dispatcher threads are
-/// marshalled onto the UI thread when a synchronizer is available.
-/// </para>
-/// <para>
-/// Every decision is recorded through <see cref="TrayDiagnostics"/>: queued, flushed, balloon
-/// issued, and fallback. That is the only evidence available when Windows silently suppresses
-/// a balloon (for example while Focus Assist is on); no extra UI is added.
-/// </para>
-/// </summary>
 public sealed class TrayNotifier : INotificationSink
 {
-    /// <summary>How long a balloon stays up.</summary>
     public const int BalloonTimeoutMilliseconds = 5000;
 
-    /// <summary>Upper bound for a balloon message, to stay inside platform limits.</summary>
     public const int MaxMessageLength = 255;
 
-    /// <summary>Upper bound for a balloon title.</summary>
     public const int MaxTitleLength = 63;
 
-    /// <summary>Upper bound for messages queued before the icon exists.</summary>
     public const int MaxQueuedNotifications = 16;
 
     private readonly object gate = new();
@@ -40,11 +21,6 @@ public sealed class TrayNotifier : INotificationSink
     private ISynchronizeInvoke? uiDispatcher;
     private bool detached;
 
-    /// <summary>
-    /// Creates a notifier. All parts are optional: with no icon, every call is queued until
-    /// <see cref="Attach(NotifyIcon, ISynchronizeInvoke?)"/> runs. The fallback defaults to
-    /// <see cref="TrayDiagnostics"/>, and so do the decision diagnostics.
-    /// </summary>
     public TrayNotifier(
         NotifyIcon? icon = null,
         ISynchronizeInvoke? uiDispatcher = null,
@@ -58,7 +34,6 @@ public sealed class TrayNotifier : INotificationSink
         this.surface = surface ?? (icon is null ? null : new NotifyIconBalloonSurface(icon));
     }
 
-    /// <summary>True when there is an attached, visible icon.</summary>
     public bool IsIconVisible
     {
         get
@@ -70,14 +45,12 @@ public sealed class TrayNotifier : INotificationSink
         }
     }
 
-    /// <summary>Attaches the tray icon once it has been created and flushes queued messages.</summary>
     public void Attach(NotifyIcon notifyIcon, ISynchronizeInvoke? uiSynchronizer = null)
     {
         ArgumentNullException.ThrowIfNull(notifyIcon);
         Attach((IBalloonSurface)new NotifyIconBalloonSurface(notifyIcon), uiSynchronizer);
     }
 
-    /// <summary>Attaches an already built balloon surface and flushes queued messages.</summary>
     public void Attach(IBalloonSurface balloonSurface, ISynchronizeInvoke? uiSynchronizer = null)
     {
         ArgumentNullException.ThrowIfNull(balloonSurface);
@@ -102,10 +75,6 @@ public sealed class TrayNotifier : INotificationSink
         WriteDiagnostic("queued notifications flushed: " + queued.Length);
     }
 
-    /// <summary>
-    /// Drops the icon reference so late notifications fall back, and discards anything still
-    /// queued because there is no longer a surface that could show it.
-    /// </summary>
     public void Detach()
     {
         int dropped;
@@ -124,7 +93,6 @@ public sealed class TrayNotifier : INotificationSink
         }
     }
 
-    /// <inheritdoc />
     public void Show(string title, string message)
     {
         ArgumentNullException.ThrowIfNull(title);

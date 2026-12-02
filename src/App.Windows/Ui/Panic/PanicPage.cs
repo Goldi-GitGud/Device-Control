@@ -4,9 +4,6 @@ using DeviceControl.Core.Models;
 
 namespace DeviceControl.App.Windows.Ui.Panic;
 
-/// <summary>
-/// Settings page for editing which device families are included in <c>panic.all</c>.
-/// </summary>
 public sealed class PanicPage : SettingsPageBase
 {
     private static readonly CategoryDefinition[] CategoryDefinitions =
@@ -51,9 +48,6 @@ public sealed class PanicPage : SettingsPageBase
     private readonly Button resetDefaultsButton;
     private bool suppressCategoryChangeEvents;
 
-    /// <summary>
-    /// Initializes the panic membership editor page.
-    /// </summary>
     public PanicPage(ISettingsHostServices services)
     {
         ArgumentNullException.ThrowIfNull(services);
@@ -77,21 +71,21 @@ public sealed class PanicPage : SettingsPageBase
 
         var titleLabel = new Label
         {
-            Text = "Panic Action Membership (panic.all)",
+            Text = "Lockdown Membership (panic.all)",
             Font = headingFont,
             AutoSize = true,
             Margin = new Padding(0, 0, 0, 4),
-            AccessibleName = "Panic section heading",
+            AccessibleName = "Lockdown section heading",
         };
         rootLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         rootLayout.Controls.Add(titleLabel, 0, 0);
 
         introLabel = new Label
         {
-            Text = "Select the device families turned off when panic.all runs. Recorded devices are restored by panic.restore, when the app exits cleanly, or automatically by the LocalSystem service after a crash or reboot.",
+            Text = "Select the device families turned off when Lockdown (panic.all) runs. Recorded devices are restored by Restore All (panic.restore), when the app exits cleanly, or automatically by the LocalSystem service after a crash or reboot.",
             AutoSize = true,
             Margin = new Padding(0, 0, 0, 10),
-            AccessibleName = "Panic section description",
+            AccessibleName = "Lockdown section description",
         };
         wrappingLabels.Add(introLabel);
         rootLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
@@ -99,7 +93,7 @@ public sealed class PanicPage : SettingsPageBase
 
         connectivityWarningLabel = new Label
         {
-            Text = "Warning: Including WiFi or Ethernet will cut active network connectivity when panic.all runs. Use panic.restore or exit the app cleanly so the LocalSystem service restores your network adapters.",
+            Text = "Warning: Including WiFi or Ethernet will cut active network connectivity when Lockdown (panic.all) runs. Use Restore All (panic.restore) or exit the app cleanly so the LocalSystem service restores your network adapters.",
             AutoSize = true,
             Dock = DockStyle.Fill,
             Margin = new Padding(0),
@@ -116,17 +110,17 @@ public sealed class PanicPage : SettingsPageBase
 
         emptySelectionLabel = new Label
         {
-            Text = "Note: No device families are selected. This configuration is valid, and panic.all will have no enabled categories to turn off.",
+            Text = "Note: No device families are selected. This configuration is valid, and Lockdown (panic.all) will have no enabled categories to turn off.",
             AutoSize = true,
             Dock = DockStyle.Fill,
             Margin = new Padding(0),
             BackColor = SystemColors.Info,
             ForeColor = SystemColors.InfoText,
-            AccessibleName = "Empty panic selection message",
+            AccessibleName = "Empty lockdown selection message",
         };
         emptySelectionBanner = CreateBannerPanel(
             name: "emptySelectionBanner",
-            accessibleName: "Empty panic selection note",
+            accessibleName: "Empty lockdown selection note",
             label: emptySelectionLabel);
         rootLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         rootLayout.Controls.Add(emptySelectionBanner, 0, 3);
@@ -169,22 +163,15 @@ public sealed class PanicPage : SettingsPageBase
         ResumeLayout(performLayout: true);
     }
 
-    /// <inheritdoc />
     public override string PageId => "panic";
 
-    /// <inheritdoc />
-    public override string Title => "Panic";
+    public override string Title => "Lockdown";
 
-    /// <inheritdoc />
     public override int SortOrder => 30;
 
-    /// <summary>
-    /// Returns the currently checked device families in canonical <see cref="ConfigPanicCategory"/> order.
-    /// </summary>
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     public IReadOnlyList<ConfigPanicCategory> SelectedCategories => GetSelectedCategories();
 
-    /// <inheritdoc />
     public override void LoadFromConfig(ConfigDocument document)
     {
         ArgumentNullException.ThrowIfNull(document);
@@ -206,10 +193,8 @@ public sealed class PanicPage : SettingsPageBase
         });
     }
 
-    /// <inheritdoc />
     public override IReadOnlyList<ConfigError> ValidatePage() => Array.Empty<ConfigError>();
 
-    /// <inheritdoc />
     public override ConfigDocument ApplyToConfig(ConfigDocument document)
     {
         ArgumentNullException.ThrowIfNull(document);
@@ -229,7 +214,6 @@ public sealed class PanicPage : SettingsPageBase
         };
     }
 
-    /// <inheritdoc />
     protected override void Dispose(bool disposing)
     {
         if (disposing)

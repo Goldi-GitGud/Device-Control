@@ -1,19 +1,11 @@
 namespace DeviceControl.App.Windows.Startup;
 
-/// <summary>
-/// Runs shutdown steps exactly once, in order, even when one of them throws.
-/// <para>
-/// Shutdown can be requested from the tray menu, a second instance, the UI exception
-/// handler, or process teardown; all of those paths call the same sequence.
-/// </para>
-/// </summary>
 public sealed class ShutdownSequence
 {
     private readonly object gate = new();
     private readonly List<Action> steps = new();
     private bool completed;
 
-    /// <summary>True once <see cref="Run"/> has completed.</summary>
     public bool IsCompleted
     {
         get
@@ -25,7 +17,6 @@ public sealed class ShutdownSequence
         }
     }
 
-    /// <summary>Adds a step. Steps added after <see cref="Run"/> are ignored.</summary>
     public void Add(Action step)
     {
         ArgumentNullException.ThrowIfNull(step);
@@ -41,10 +32,6 @@ public sealed class ShutdownSequence
         }
     }
 
-    /// <summary>
-    /// Runs every step once. Returns true when this call performed the shutdown and
-    /// false when it had already run.
-    /// </summary>
     public bool Run()
     {
         Action[] pending;

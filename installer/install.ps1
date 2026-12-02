@@ -199,6 +199,7 @@ try {
     Set-DirectoryAcl -Path $script:InstallScriptsRoot
 
     # 6. Create All Users Start Menu shortcut unless -NoStartMenu.
+    $shortcutPath = $null
     if (-not $NoStartMenu.IsPresent) {
         $startMenuPrograms = [Environment]::GetFolderPath([Environment+SpecialFolder]::CommonPrograms)
         if ([string]::IsNullOrWhiteSpace($startMenuPrograms)) {
@@ -249,6 +250,7 @@ try {
     Set-ItemProperty -Path $uninstallRegPath -Name 'Publisher' -Value 'Device Control Contributors' -Type String
     Set-ItemProperty -Path $uninstallRegPath -Name 'DisplayVersion' -Value $Version -Type String
     Set-ItemProperty -Path $uninstallRegPath -Name 'InstallLocation' -Value $script:InstallParent -Type String
+    Set-ItemProperty -Path $uninstallRegPath -Name 'DisplayIcon' -Value $installedAppExe -Type String
     Set-ItemProperty -Path $uninstallRegPath -Name 'UninstallString' -Value $uninstallCommand -Type String
     Set-ItemProperty -Path $uninstallRegPath -Name 'NoModify' -Value 1 -Type DWord
     Set-ItemProperty -Path $uninstallRegPath -Name 'NoRepair' -Value 1 -Type DWord
@@ -298,15 +300,50 @@ try {
         }
     }
 
+    $hasMotw = $null -ne (Get-Item -LiteralPath $installedAppExe -Stream 'Zone.Identifier' -ErrorAction SilentlyContinue)
+    if ($hasMotw) {
+        Write-Host ''
+        Write-Host ("NOTE: '" + $installedAppExe + "' carries a browser Mark-of-the-Web (Zone.Identifier) stream, which can trigger a SmartScreen prompt or cancel on launch.")
+        Write-Host ("      After verifying SHA256SUMS.txt, you can clear it with: Get-ChildItem `"" + $script:InstallParent + "`" -Recurse -File | Unblock-File")
+    }
+
     # 9. Launch the installed tray app unless -NoLaunch.
     if (-not $NoLaunch.IsPresent) {
-        Write-Safety `
-            -Command ("Start-Process -FilePath `"" + $installedAppExe + "`" -WorkingDirectory `"" + $script:AppInstallRoot + "`"") `
-            -Effect "Starts the Device Control tray application." `
-            -Reversible "yes - close via tray menu or --shutdown" `
-            -Recovery ("`"" + $installedAppExe + "`" --shutdown")
+        $currentSessionId = [System.Diagnostics.Process]::GetCurrentProcess().SessionId
+        $explorerProcs = @(Get-Process -Name 'explorer' -ErrorAction SilentlyContinue | Where-Object { $_.SessionId -eq $currentSessionId })
+        $explorerExe = Join-Path $env:SystemRoot 'explorer.exe'
+        $useExplorer = ($explorerProcs.Count -gt 0) -and (Test-Path -LiteralPath $explorerExe)
 
-        Start-Process -FilePath $installedAppExe -WorkingDirectory $script:AppInstallRoot | Out-Null
+        if ($useExplorer) {
+            $launchTarget = if ($null -ne $shortcutPath -and (Test-Path -LiteralPath $shortcutPath)) { $shortcutPath } else { $installedAppExe }
+            Write-Safety `
+                -Command ("Start-Process -FilePath `"" + $explorerExe + "`" -ArgumentList '`"" + $launchTarget + "`"'") `
+                -Effect "Asks the desktop Explorer shell to launch the tray application as the signed-in user rather than elevated." `
+                -Reversible "yes - close via tray menu or --shutdown" `
+                -Recovery ("`"" + $installedAppExe + "`" --shutdown")
+        }
+        else {
+            Write-Safety `
+                -Command ("Start-Process -FilePath `"" + $installedAppExe + "`" -WorkingDirectory `"" + $script:AppInstallRoot + "`"") `
+                -Effect "Starts the Device Control tray application." `
+                -Reversible "yes - close via tray menu or --shutdown" `
+                -Recovery ("`"" + $installedAppExe + "`" --shutdown")
+        }
+
+        try {
+            if ($useExplorer) {
+                Start-Process -FilePath $explorerExe -ArgumentList ('"' + $launchTarget + '"') | Out-Null
+            }
+            else {
+                Start-Process -FilePath $installedAppExe -WorkingDirectory $script:AppInstallRoot | Out-Null
+            }
+        }
+        catch {
+            Write-Host ''
+            Write-Host ('WARNING: Installation completed and DeviceControlService is RUNNING, but launching the tray app failed: ' + $_.Exception.Message)
+            Write-Host ("         If SmartScreen/AV blocked the launch, verify SHA256SUMS.txt and run: Get-ChildItem `"" + $script:InstallParent + "`" -Recurse -File | Unblock-File")
+            Write-Host '         Then launch Device Control from the Start Menu.'
+        }
     }
 
     Write-Host ''

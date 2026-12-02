@@ -2,10 +2,6 @@ using System.Runtime.InteropServices;
 
 namespace DeviceControl.App.Windows.Hotkeys;
 
-/// <summary>
-/// Win32 entry points and constants used by the hotkey provider. Kept internal so the
-/// assembly surface stays limited to the provider types.
-/// </summary>
 internal static class Win32
 {
     internal const int WmQuit = 0x0012;
@@ -28,7 +24,6 @@ internal static class Win32
     internal const int ErrorHotkeyAlreadyRegistered = 1409;
     internal const int ErrorClassAlreadyExists = 1410;
 
-    /// <summary><c>HWND_MESSAGE</c>: parent handle that makes a window message-only.</summary>
     internal static readonly IntPtr HwndMessage = new(-3);
 
     [StructLayout(LayoutKind.Sequential)]
@@ -105,10 +100,6 @@ internal static class Win32
     [DllImport("user32.dll")]
     internal static extern short GetAsyncKeyState(int virtualKey);
 
-    /// <summary>
-    /// Physical state of a virtual key: true while it is held, independent of the raw input
-    /// message stream. Used to reconcile modifiers after a missed break event.
-    /// </summary>
     internal static bool IsKeyPhysicallyDown(int virtualKey) =>
         (GetAsyncKeyState(virtualKey) & 0x8000) != 0;
 

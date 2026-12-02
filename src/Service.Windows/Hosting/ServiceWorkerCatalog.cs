@@ -3,38 +3,8 @@ using DeviceControl.Core.Logging;
 
 namespace DeviceControl.Service.Windows.Hosting;
 
-/// <summary>
-/// Reflection-based discovery of <see cref="IServiceWorker"/> implementations in the
-/// <c>DeviceControl.Service.Windows</c> assembly.
-/// </summary>
-/// <remarks>
-/// <para>
-/// <b>How later tasks plug in.</b> Add a top-level public class with a public parameterless
-/// constructor that implements <see cref="IServiceWorker"/>. That is the whole contract:
-/// M2-2 (IPC server), M2-3 (state), M2-4 (mic guard), and M2-5 (recovery) do not edit any
-/// file under <c>Hosting/</c>. This keeps the host stable while privileged features land.
-/// </para>
-/// <para>
-/// <b>Determinism.</b> Workers are ordered by <see cref="Type.FullName"/> using an ordinal
-/// comparison, so start and stop order do not depend on metadata order or the file system.
-/// </para>
-/// <para>
-/// <b>Isolation.</b> A missing constructor, a throwing constructor, a type-load failure, or
-/// an unreadable assembly is logged and skipped. Discovery never throws; a bad worker cannot
-/// stop the service from starting.
-/// </para>
-/// </remarks>
 public static class ServiceWorkerCatalog
 {
-    /// <summary>
-    /// Discovers and constructs every eligible worker.
-    /// </summary>
-    /// <param name="logger">The service log used for discovery results and isolated failures.</param>
-    /// <returns>
-    /// Constructed workers in deterministic order, or an empty list when none are eligible.
-    /// Never null and never throws.
-    /// </returns>
-    /// <exception cref="ArgumentNullException"><paramref name="logger"/> is null.</exception>
     public static IReadOnlyList<IServiceWorker> Discover(ILogger logger)
     {
         ArgumentNullException.ThrowIfNull(logger);

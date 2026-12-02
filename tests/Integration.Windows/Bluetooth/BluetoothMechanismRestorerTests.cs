@@ -5,10 +5,6 @@ using Xunit;
 
 namespace DeviceControl.Integration.Windows.Bluetooth;
 
-/// <summary>
-/// The service-side radio undo (decision 10): the record names the prior radio state, every
-/// radio is put back, and only a verified readback removes the entry.
-/// </summary>
 public sealed class BluetoothMechanismRestorerTests
 {
     private static StateMechanismEntry Entry(string priorState = StateVocabulary.On) =>

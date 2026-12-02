@@ -1,50 +1,7 @@
 namespace DeviceControl.Core.Actions;
 
-/// <summary>
-/// Queues action requests and executes them with a per-request timeout, cancellation,
-/// repeat suppression, per-device serialization, and a completion callback.
-/// </summary>
-/// <remarks>
-/// <para>
-/// <see cref="EnqueueAsync"/> records the debounce timestamp and hands the request to the thread
-/// pool. It does not run the handler on the caller's thread, so a hotkey path can enqueue and
-/// return without blocking.
-/// </para>
-/// <para>
-/// The per-request budget starts when the request is accepted (that is, inside
-/// <see cref="EnqueueAsync"/>), not when the device queue turn arrives. A request that spends its
-/// whole budget waiting for the device queue is reported as
-/// <see cref="ActionFailureKind.TimedOut"/> without invoking its handler.
-/// <see cref="ActionResult.Duration"/> is always the acceptance-to-publication interval, so it
-/// includes the queue wait.
-/// </para>
-/// <para>
-/// The handler is invoked on a dedicated thread-pool task and the timeout covers that invocation,
-/// including a handler that blocks synchronously before returning its <see cref="ValueTask{TResult}"/>
-/// or one that ignores its cancellation token. A handler that outlives the budget is abandoned: it
-/// keeps running, but its eventual result is discarded and never published.
-/// </para>
-/// <para>
-/// Requests with the same <see cref="ActionRequest.DeviceKey"/> run one at a time in enqueue order.
-/// Requests with different device keys are independent and may run in parallel. This also means
-/// the same action id and target are never executed concurrently. The next same-device request is
-/// released only when the previous handler has actually returned, so an abandoned (timed-out)
-/// handler still owns the device until it finishes; a permanently hung handler blocks that device's
-/// queue, and queued requests then time out on their own budget.
-/// </para>
-/// <para>
-/// Every request that returns a result publishes exactly one completion event, including
-/// timeouts, cancellations, and repeat-guard suppressions. A suppressed request never invokes the
-/// handler and changes no state; the event carries
-/// <see cref="ActionFailureKind.SuppressedByRepeatGuard"/> so notifications can ignore it.
-/// </para>
-/// </remarks>
 public sealed class ActionDispatcher : IDisposable
 {
-    /// <summary>
-    /// The largest budget the timer infrastructure can represent
-    /// (<see cref="uint.MaxValue"/> - 1 milliseconds, about 49.7 days).
-    /// </summary>
     internal static readonly TimeSpan MaximumTimeout = TimeSpan.FromMilliseconds(uint.MaxValue - 1);
 
     private readonly ActionDispatcherOptions _options;
@@ -58,10 +15,6 @@ public sealed class ActionDispatcher : IDisposable
     private readonly CancellationTokenSource _shutdown = new();
     private int _disposed;
 
-    /// <summary>
-    /// Creates a dispatcher. <paramref name="timeProvider"/> defaults to <see cref="TimeProvider.System"/>;
-    /// tests can inject a fake clock for debounce and duration.
-    /// </summary>
     public ActionDispatcher(ActionDispatcherOptions? options = null, TimeProvider? timeProvider = null)
     {
         _options = options ?? new ActionDispatcherOptions();
@@ -69,18 +22,10 @@ public sealed class ActionDispatcher : IDisposable
         ValidateOptions(_options);
     }
 
-    /// <summary>The limits and defaults used by this dispatcher.</summary>
     public ActionDispatcherOptions Options => _options;
 
-    /// <summary>
-    /// Raised once for every request that returns a result. Event subscriber exceptions are
-    /// isolated and do not prevent the result from being returned.
-    /// </summary>
     public event Action<ActionCompleted>? Completed;
 
-    /// <summary>
-    /// Registers a synchronous completion observer. Dispose the returned subscription to remove it.
-    /// </summary>
     public IDisposable Subscribe(IActionObserver observer)
     {
         ArgumentNullException.ThrowIfNull(observer);
@@ -93,11 +38,6 @@ public sealed class ActionDispatcher : IDisposable
         return new ObserverSubscription(this, observer);
     }
 
-    /// <summary>
-    /// Enqueues an action request and returns its task. The call itself never waits for the handler.
-    /// </summary>
-    /// <param name="request">The action and target to execute.</param>
-    /// <param name="cancellationToken">Cancels the request while queued or executing.</param>
     public Task<ActionResult> EnqueueAsync(ActionRequest request, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -180,7 +120,6 @@ public sealed class ActionDispatcher : IDisposable
         return queued;
     }
 
-    /// <summary>Cancels in-flight handlers through their cancellation tokens.</summary>
     public void Dispose()
     {
         if (Interlocked.Exchange(ref _disposed, 1) != 0)
@@ -733,10 +672,6 @@ public sealed class ActionDispatcher : IDisposable
         }
     }
 
-    /// <summary>
-    /// Accepts <see cref="Timeout.InfiniteTimeSpan"/> (and an omitted value) as "no timeout" and
-    /// rejects budgets above the cancellation-timer maximum before a dispatch starts (D5).
-    /// </summary>
     private static TimeSpan? NormalizeTimeout(TimeSpan? timeout, string paramName)
     {
         if (timeout is not { } value)
@@ -804,7 +739,6 @@ public sealed class ActionDispatcher : IDisposable
         }
     }
 
-    /// <summary>Repeat-guard identity: the same action id on a different device is not a repeat.</summary>
     private readonly record struct ActionIdentity(string ActionId, string DeviceKey);
 
     private sealed class ObserverSubscription : IDisposable

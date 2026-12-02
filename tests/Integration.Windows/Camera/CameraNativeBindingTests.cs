@@ -6,11 +6,6 @@ using Xunit;
 
 namespace DeviceControl.Integration.Windows.Camera;
 
-/// <summary>
-/// Guards the CfgMgr32 and SetupAPI declarations against the failure mode a compiler cannot see:
-/// a wrong entry point name. <c>CmGetDevNodeStatus</c> was shipped against the real export
-/// <c>CM_Get_DevNode_Status</c> and only failed on the first camera action, inside the service.
-/// </summary>
 public sealed class CameraNativeBindingTests
 {
     [Fact]

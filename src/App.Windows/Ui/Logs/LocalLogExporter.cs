@@ -10,10 +10,6 @@ using DeviceControl.Core.Models;
 
 namespace DeviceControl.App.Windows.Ui.Logs;
 
-/// <summary>
-/// Exports a strictly local diagnostics bundle containing raw app/service log files,
-/// a sanitized configuration snapshot, and a JSON manifest. Never performs network I/O.
-/// </summary>
 public sealed partial class LocalLogExporter
 {
     private static readonly JsonSerializerOptions ManifestJsonOptions = new()
@@ -25,7 +21,6 @@ public sealed partial class LocalLogExporter
 
     private static readonly string[] RedactedArguments = ["<redacted>"];
 
-    /// <summary>Creates a local <c>.zip</c> diagnostics bundle at <paramref name="zipFilePath"/>.</summary>
     public LogExportResult ExportToZip(
         ISettingsHostServices services,
         string zipFilePath,
@@ -62,7 +57,7 @@ public sealed partial class LocalLogExporter
                     {
                         var entry = archive.CreateEntry("app-logs/" + fileName, CompressionLevel.Optimal);
                         using var entryStream = entry.Open();
-                        sourceStream.CopyTo(entryStream);
+                        CopyScrubbedLogStream(sourceStream, entryStream, cancellationToken);
                     },
                     cancellationToken);
 
@@ -74,7 +69,7 @@ public sealed partial class LocalLogExporter
                     {
                         var entry = archive.CreateEntry("service-logs/" + fileName, CompressionLevel.Optimal);
                         using var entryStream = entry.Open();
-                        sourceStream.CopyTo(entryStream);
+                        CopyScrubbedLogStream(sourceStream, entryStream, cancellationToken);
                     },
                     cancellationToken);
 
@@ -113,7 +108,6 @@ public sealed partial class LocalLogExporter
         }
     }
 
-    /// <summary>Asynchronously creates a local <c>.zip</c> diagnostics bundle off the UI thread.</summary>
     public Task<LogExportResult> ExportToZipAsync(
         ISettingsHostServices services,
         string zipFilePath,
@@ -125,7 +119,6 @@ public sealed partial class LocalLogExporter
         return Task.Run(() => ExportToZip(services, zipFilePath, cancellationToken), cancellationToken);
     }
 
-    /// <summary>Creates an uncompressed local diagnostics bundle directory at <paramref name="outputDirectoryPath"/>.</summary>
     public LogExportResult ExportToDirectory(
         ISettingsHostServices services,
         string outputDirectoryPath,
@@ -146,7 +139,7 @@ public sealed partial class LocalLogExporter
             services.AppLogDirectory,
             "app-logs",
             warnings,
-            (fileName, sourceStream) => CopyStreamToFile(sourceStream, Path.Combine(appDir, fileName)),
+            (fileName, sourceStream) => CopyScrubbedStreamToFile(sourceStream, Path.Combine(appDir, fileName), cancellationToken),
             cancellationToken);
 
         var serviceDir = Path.Combine(fullOutputDir, "service-logs");
@@ -155,7 +148,7 @@ public sealed partial class LocalLogExporter
             services.ServiceLogDirectory,
             "service-logs",
             warnings,
-            (fileName, sourceStream) => CopyStreamToFile(sourceStream, Path.Combine(serviceDir, fileName)),
+            (fileName, sourceStream) => CopyScrubbedStreamToFile(sourceStream, Path.Combine(serviceDir, fileName), cancellationToken),
             cancellationToken);
 
         var sanitizedConfig = BuildSanitizedConfigJson(services.ConfigPath, warnings, out var configIncluded);
@@ -182,10 +175,6 @@ public sealed partial class LocalLogExporter
         };
     }
 
-    /// <summary>
-    /// Masks any current user profile path or Windows <c>&lt;Drive&gt;:\Users\&lt;username&gt;</c> prefix
-    /// with <c>%USERPROFILE%</c>.
-    /// </summary>
     public static string MaskUserProfilePaths(string value)
     {
         if (string.IsNullOrEmpty(value))
@@ -198,6 +187,12 @@ public sealed partial class LocalLogExporter
         if (!string.IsNullOrWhiteSpace(currentProfile))
         {
             result = result.Replace(currentProfile, "%USERPROFILE%", StringComparison.OrdinalIgnoreCase);
+
+            var escapedProfile = currentProfile.Replace("\\", "\\\\", StringComparison.Ordinal);
+            if (!string.Equals(escapedProfile, currentProfile, StringComparison.Ordinal))
+            {
+                result = result.Replace(escapedProfile, "%USERPROFILE%", StringComparison.OrdinalIgnoreCase);
+            }
         }
 
         return WindowsUsersPathRegex().Replace(result, "%USERPROFILE%");
@@ -242,14 +237,46 @@ public sealed partial class LocalLogExporter
         return copiedCount;
     }
 
-    private static void CopyStreamToFile(Stream sourceStream, string destinationPath)
+    private static void CopyScrubbedStreamToFile(
+        Stream sourceStream,
+        string destinationPath,
+        CancellationToken cancellationToken)
     {
         using var destinationStream = new FileStream(
             destinationPath,
             FileMode.Create,
             FileAccess.Write,
             FileShare.None);
-        sourceStream.CopyTo(destinationStream);
+        CopyScrubbedLogStream(sourceStream, destinationStream, cancellationToken);
+    }
+
+    private static void CopyScrubbedLogStream(
+        Stream sourceStream,
+        Stream destinationStream,
+        CancellationToken cancellationToken)
+    {
+        using var reader = new StreamReader(
+            sourceStream,
+            Encoding.UTF8,
+            detectEncodingFromByteOrderMarks: true,
+            bufferSize: 4096,
+            leaveOpen: true);
+        using var writer = new StreamWriter(
+            destinationStream,
+            new UTF8Encoding(encoderShouldEmitUTF8Identifier: false),
+            bufferSize: 4096,
+            leaveOpen: true)
+        {
+            NewLine = "\n",
+        };
+
+        while (reader.ReadLine() is { } line)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            writer.WriteLine(MaskUserProfilePaths(line));
+        }
+
+        writer.Flush();
     }
 
     private static IReadOnlyList<string> EnumerateLogFiles(
@@ -439,6 +466,6 @@ public sealed partial class LocalLogExporter
         }
     }
 
-    [GeneratedRegex(@"(?i)\b[A-Z]:[\\/]Users[\\/][^\\/\r\n""]+")]
+    [GeneratedRegex(@"(?i)\b[A-Z]:(?:\\\\|[\\/])Users(?:\\\\|[\\/])[^\\/\r\n""]+")]
     private static partial Regex WindowsUsersPathRegex();
 }

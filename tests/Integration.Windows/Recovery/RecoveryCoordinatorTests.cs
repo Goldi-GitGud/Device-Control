@@ -1,3 +1,4 @@
+using DeviceControl.Core.Ipc;
 using DeviceControl.Integration.Windows.State;
 using DeviceControl.Service.Windows.Recovery;
 using DeviceControl.Service.Windows.State;
@@ -5,10 +6,6 @@ using Xunit;
 
 namespace DeviceControl.Integration.Windows.Recovery;
 
-/// <summary>
-/// The decision layer: what is recorded, when a record becomes abandoned, and which of the
-/// three automatic paths (boot grace, lost heartbeat, new app instance) restores it.
-/// </summary>
 public sealed class RecoveryCoordinatorTests
 {
     private const string NewerSchema =
@@ -16,10 +13,6 @@ public sealed class RecoveryCoordinatorTests
         + "\"appInstanceId\":\"9f1c2b7e-4a55-4c2e-9a1f-6d3f0c2b8e11\","
         + "\"devices\":[],\"mechanisms\":[],\"firewallRules\":[]}";
 
-    /// <summary>
-    /// Writes a record before the service starts, which is the only situation the boot grace
-    /// covers: a record made through <c>record</c> proves the app is alive and uses the watchdog.
-    /// </summary>
     private static async Task SeedMicAsync(RecoveryHarness harness) =>
         await harness.Store.SaveAsync(
             StateTestDirectory.Document(
@@ -276,11 +269,6 @@ public sealed class RecoveryCoordinatorTests
             entry => entry.Event == "recovery.state_refused");
     }
 
-    /// <summary>
-    /// A refusal used to latch for the rest of the service lifetime: the watchdog returned early
-    /// forever and only a restart could clear it. A file that is briefly corrupt or locked must
-    /// not disable recovery permanently.
-    /// </summary>
     [Fact]
     public async Task ATransientRefusedRestore_DoesNotDisableTheWatchdogForever()
     {
@@ -310,5 +298,157 @@ public sealed class RecoveryCoordinatorTests
         Assert.True(harness.Coordinator.Snapshot().StateUsable);
         Assert.Single(harness.Mic.Calls);
         Assert.Equal(0, harness.Coordinator.Snapshot().PendingCount);
+    }
+
+    [Fact]
+    public async Task ClientProcessExit_WithPendingRecord_RestoresImmediatelyViaRunLoop()
+    {
+        var watcher = new FakeClientProcessWatcher();
+        var restoredSignal = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var harness = new RecoveryHarness(
+            _ =>
+            {
+                restoredSignal.TrySetResult();
+                return RestoreAttempt.Restored("unmuted");
+            },
+            processWatcher: watcher);
+
+        await harness.Coordinator.InitializeAsync();
+        await harness.RecordMicAsync();
+        await harness.HeartbeatAsync(Guid.NewGuid(), callerProcessId: 4242);
+
+        var watch = Assert.Single(watcher.CreatedWatches);
+        Assert.Equal(4242u, watch.ProcessId);
+
+        using var loopCts = new CancellationTokenSource();
+        var runTask = harness.Coordinator.RunAsync(loopCts.Token);
+        try
+        {
+            watch.TriggerExit();
+            await restoredSignal.Task.WaitAsync(TimeSpan.FromSeconds(2));
+        }
+        finally
+        {
+            loopCts.Cancel();
+            await runTask;
+        }
+
+        Assert.Single(harness.Mic.Calls);
+        Assert.Equal(0, harness.Coordinator.Snapshot().PendingCount);
+        Assert.True(watch.IsDisposed);
+        Assert.Contains(
+            harness.Logger.Entries,
+            entry => entry.Event == "recovery.client_exited"
+                && entry.Message is not null
+                && entry.Message.Contains("client-process-exited", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task ClientProcessExit_WithNoPendingRecord_ReleasesWatchWithoutRestoring()
+    {
+        var watcher = new FakeClientProcessWatcher();
+        using var harness = new RecoveryHarness(processWatcher: watcher);
+        await harness.Coordinator.InitializeAsync();
+        await harness.HeartbeatAsync(Guid.NewGuid(), callerProcessId: 4242);
+
+        var watch = Assert.Single(watcher.CreatedWatches);
+        watch.TriggerExit();
+        await harness.Coordinator.TickAsync();
+
+        Assert.Empty(harness.Mic.Calls);
+        Assert.True(watch.IsDisposed);
+        Assert.Contains(
+            harness.Logger.Entries,
+            entry => entry.Event == "recovery.client_exited_clean");
+    }
+
+    [Fact]
+    public async Task ClientProcessExit_WhenRestorerFails_RespectsRetryInterval()
+    {
+        var watcher = new FakeClientProcessWatcher();
+        using var harness = new RecoveryHarness(
+            _ => RestoreAttempt.Failed("device busy"),
+            processWatcher: watcher);
+        await harness.Coordinator.InitializeAsync();
+        await harness.RecordMicAsync();
+        await harness.HeartbeatAsync(Guid.NewGuid(), callerProcessId: 4242);
+
+        var watch = Assert.Single(watcher.CreatedWatches);
+        watch.TriggerExit();
+        await harness.Coordinator.TickAsync();
+
+        Assert.Single(harness.Mic.Calls);
+        Assert.Equal(1, harness.Coordinator.Snapshot().PendingCount);
+        Assert.True(watch.IsDisposed);
+
+        await harness.Coordinator.TickAsync();
+        Assert.Single(harness.Mic.Calls);
+
+        harness.AnswerMic(_ => RestoreAttempt.Restored("unmuted"));
+        harness.Clock.Advance(TimeSpan.FromSeconds(31));
+        await harness.Coordinator.TickAsync();
+
+        Assert.Equal(2, harness.Mic.Calls.Count);
+        Assert.Equal(0, harness.Coordinator.Snapshot().PendingCount);
+    }
+
+    [Fact]
+    public async Task ClientProcessExit_StaleCallbackAfterNewInstance_IsIgnored()
+    {
+        var watcher = new FakeClientProcessWatcher();
+        using var harness = new RecoveryHarness(processWatcher: watcher);
+        await harness.Coordinator.InitializeAsync();
+
+        var first = Guid.NewGuid();
+        await harness.HeartbeatAsync(first, callerProcessId: 1111);
+        var staleCallback = watcher.CapturedCallbacks[0];
+
+        var second = Guid.NewGuid();
+        await harness.HeartbeatAsync(second, callerProcessId: 2222);
+        await harness.RecordMicAsync();
+
+        staleCallback();
+        await harness.Coordinator.TickAsync();
+
+        Assert.Empty(harness.Mic.Calls);
+        Assert.Equal(1, harness.Coordinator.Snapshot().PendingCount);
+        Assert.True(watcher.CreatedWatches[0].IsDisposed);
+        Assert.False(watcher.CreatedWatches[1].IsDisposed);
+    }
+
+    [Fact]
+    public async Task ClientProcessWatchFailure_FallsBackToWatchdogTimeout()
+    {
+        var watcher = new FakeClientProcessWatcher { ReturnNull = true };
+        using var harness = new RecoveryHarness(processWatcher: watcher);
+        await harness.Coordinator.InitializeAsync();
+        await harness.RecordMicAsync();
+        await harness.HeartbeatAsync(Guid.NewGuid(), callerProcessId: 4242);
+
+        Assert.Empty(watcher.CreatedWatches);
+        Assert.Contains(
+            harness.Logger.Entries,
+            entry => entry.Event == "recovery.process_watch_failed");
+
+        harness.Clock.Advance(TimeSpan.FromSeconds(61));
+        await harness.Coordinator.TickAsync();
+
+        Assert.Single(harness.Mic.Calls);
+        Assert.Equal(0, harness.Coordinator.Snapshot().PendingCount);
+    }
+
+    [Fact]
+    public async Task RepeatedHeartbeatsFromSameProcess_ReuseSingleWatch()
+    {
+        var watcher = new FakeClientProcessWatcher();
+        using var harness = new RecoveryHarness(processWatcher: watcher);
+        await harness.Coordinator.InitializeAsync();
+
+        var instanceId = Guid.NewGuid();
+        await harness.HeartbeatAsync(instanceId, callerProcessId: 4242);
+        await harness.HeartbeatAsync(instanceId, callerProcessId: 4242);
+
+        var watch = Assert.Single(watcher.CreatedWatches);
+        Assert.False(watch.IsDisposed);
     }
 }

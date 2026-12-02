@@ -3,10 +3,6 @@ using Xunit;
 
 namespace DeviceControl.Integration.Windows.Startup;
 
-/// <summary>
-/// The two one-shot flags must never be confused: <c>--shutdown</c> stops the app and
-/// <c>--restore</c> asks the service to undo, and neither creates a tray.
-/// </summary>
 public sealed class CommandLineOptionsTests
 {
     [Fact]

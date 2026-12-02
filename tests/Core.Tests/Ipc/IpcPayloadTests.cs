@@ -4,10 +4,6 @@ using Xunit;
 
 namespace DeviceControl.Core.Tests.Ipc;
 
-/// <summary>
-/// Operation payloads are part of the frozen wire contract, so they are read with the same
-/// strictness as the envelope: a misspelled or ambiguous field is a refusal, not a default.
-/// </summary>
 public sealed class IpcPayloadTests
 {
     private static JsonElement Element(string json) => JsonDocument.Parse(json).RootElement.Clone();

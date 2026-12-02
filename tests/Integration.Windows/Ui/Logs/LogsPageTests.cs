@@ -246,6 +246,17 @@ public sealed class LogsPageTests
         });
     }
 
+    [Fact]
+    public void FormatLayerDisplay_MapsKnownLayersAndPreservesUnknown()
+    {
+        Assert.Equal("Software / OS", LogsPage.FormatLayerDisplay("L1OperatingSystem"));
+        Assert.Equal("Hardware disable", LogsPage.FormatLayerDisplay("L2Device"));
+        Assert.Equal("User session", LogsPage.FormatLayerDisplay("UserSession"));
+        Assert.Equal("CustomLayer", LogsPage.FormatLayerDisplay("CustomLayer"));
+        Assert.Equal(string.Empty, LogsPage.FormatLayerDisplay(null));
+        Assert.Equal(string.Empty, LogsPage.FormatLayerDisplay(string.Empty));
+    }
+
     private static T? FindControl<T>(Control root, Func<T, bool> predicate) where T : Control
     {
         foreach (Control child in root.Controls)

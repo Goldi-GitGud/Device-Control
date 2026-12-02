@@ -5,40 +5,17 @@ using DeviceControl.Core.Logging;
 
 namespace DeviceControl.Service.Windows.Actions.Camera;
 
-/// <summary>
-/// The real camera device operations: SetupAPI enumeration, CfgMgr32 readback, and
-/// <c>pnputil</c> for the change.
-/// </summary>
-/// <remarks>
-/// <para>
-/// <b>Why two SetupAPI classes.</b> Modern webcams register under the Camera class; older ones
-/// register under Image. Scanning only one of them would miss a working camera on some hosts.
-/// Image is filtered to devices whose driver service is <c>usbvideo</c>, so a scanner that shares
-/// the class is never disabled by a camera action.
-/// </para>
-/// <para>
-/// <b>Bounded waits.</b> A device change is not instantaneous: the node may take a moment to
-/// report its new problem code. <see cref="WaitForStateAsync"/> polls for a short window and
-/// returns whatever it last read, so the caller can report an honest failure instead of claiming
-/// success from an exit code.
-/// </para>
-/// </remarks>
 public sealed class CameraDeviceController : ICameraDeviceController
 {
-    /// <summary>How long a change may take to become visible in the node status.</summary>
     internal static readonly TimeSpan VerificationWindow = TimeSpan.FromSeconds(4);
 
-    /// <summary>How often the node status is re-read inside the verification window.</summary>
     internal static readonly TimeSpan PollInterval = TimeSpan.FromMilliseconds(100);
 
-    /// <summary>Budget for one <c>pnputil</c> invocation.</summary>
     internal static readonly TimeSpan CommandTimeout = TimeSpan.FromSeconds(8);
 
-    /// <summary>Pinned path to Windows' built-in <c>pnputil.exe</c> inside System32.</summary>
     internal static readonly string PnputilExecutablePath =
         Path.Combine(Environment.SystemDirectory, "pnputil.exe");
 
-    /// <summary>How much command output is kept in a failure detail.</summary>
     private const int MaximumDetailLength = 500;
 
     private const int MaximumInstanceIdLength = 512;
@@ -50,13 +27,11 @@ public sealed class CameraDeviceController : ICameraDeviceController
 
     private readonly ILogger _logger;
 
-    /// <summary>Creates the controller over the service log.</summary>
     public CameraDeviceController(ILogger logger)
     {
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
     }
 
-    /// <inheritdoc />
     public IReadOnlyList<CameraDevice> Enumerate()
     {
         var devices = new List<CameraDevice>();
@@ -72,7 +47,6 @@ public sealed class CameraDeviceController : ICameraDeviceController
         return devices;
     }
 
-    /// <inheritdoc />
     public CameraDeviceState ReadState(string instanceId)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(instanceId);
@@ -120,7 +94,6 @@ public sealed class CameraDeviceController : ICameraDeviceController
             : CameraDeviceState.Unknown;
     }
 
-    /// <inheritdoc />
     public async ValueTask<CameraDeviceChange> SetEnabledAsync(
         string instanceId,
         bool enabled,
@@ -201,7 +174,6 @@ public sealed class CameraDeviceController : ICameraDeviceController
         };
     }
 
-    /// <inheritdoc />
     public async ValueTask<CameraDeviceState> WaitForStateAsync(
         string instanceId,
         CameraDeviceState expected,
@@ -226,10 +198,6 @@ public sealed class CameraDeviceController : ICameraDeviceController
         }
     }
 
-    /// <summary>
-    /// Builds the <c>pnputil</c> argument list for one change. Internal so a test can pin the
-    /// flags without disabling a real device.
-    /// </summary>
     internal static IReadOnlyList<string> BuildArguments(string instanceId, bool enabled) =>
     [
         enabled ? "/enable-device" : "/disable-device",

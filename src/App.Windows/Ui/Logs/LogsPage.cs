@@ -4,10 +4,6 @@ using DeviceControl.Core.Models;
 
 namespace DeviceControl.App.Windows.Ui.Logs;
 
-/// <summary>
-/// Settings page for viewing local application/service logs, configuring log verbosity,
-/// filtering entries, and exporting a local diagnostics zip bundle.
-/// </summary>
 public sealed class LogsPage : SettingsPageBase
 {
     private readonly ISettingsHostServices services;
@@ -39,14 +35,6 @@ public sealed class LogsPage : SettingsPageBase
     private CancellationTokenSource? exportCts;
     private bool isDisposed;
 
-    /// <summary>
-    /// Initializes the Logs page backed by <paramref name="services"/>.
-    /// </summary>
-    /// <param name="services">Host services providing config path and log directories.</param>
-    /// <param name="pickExportPath">
-    /// Optional delegate returning a target <c>.zip</c> path for exports; defaults to a
-    /// <see cref="SaveFileDialog"/> prompt.
-    /// </param>
     public LogsPage(ISettingsHostServices services, Func<string?>? pickExportPath = null)
     {
         ArgumentNullException.ThrowIfNull(services);
@@ -362,35 +350,25 @@ public sealed class LogsPage : SettingsPageBase
         ResumeLayout(performLayout: true);
     }
 
-    /// <inheritdoc />
     public override string PageId => "logs";
 
-    /// <inheritdoc />
     public override string Title => "Logs";
 
-    /// <inheritdoc />
     public override int SortOrder => 50;
 
-    /// <summary>Selected configuration log level from the settings dropdown.</summary>
     public ConfigLogLevel SelectedConfigLogLevel =>
         logLevelComboBox.SelectedItem is ConfigLogLevel level ? level : ConfigLogLevel.Info;
 
-    /// <summary>All loaded entries from the most recent refresh.</summary>
     public IReadOnlyList<LoadedLogEntry> AllEntries => allEntries;
 
-    /// <summary>Currently visible entries after applying active filter criteria.</summary>
     public IReadOnlyList<LoadedLogEntry> FilteredEntries => filteredEntries;
 
-    /// <summary>Metadata from the most recent log read operation, if any.</summary>
     public LogReadResult? LastReadResult => lastReadResult;
 
-    /// <summary>Metadata from the most recent bundle export operation, if any.</summary>
     public LogExportResult? LastExportResult => lastExportResult;
 
-    /// <summary>Local output path of the most recent bundle export, if any.</summary>
     public string? LastExportPath => lastExportResult?.OutputPath;
 
-    /// <inheritdoc />
     public override void LoadFromConfig(ConfigDocument document)
     {
         ArgumentNullException.ThrowIfNull(document);
@@ -401,7 +379,6 @@ public sealed class LogsPage : SettingsPageBase
         });
     }
 
-    /// <inheritdoc />
     public override ConfigDocument ApplyToConfig(ConfigDocument document)
     {
         ArgumentNullException.ThrowIfNull(document);
@@ -418,23 +395,18 @@ public sealed class LogsPage : SettingsPageBase
         };
     }
 
-    /// <inheritdoc />
     public override void OnNavigatedTo()
     {
         base.OnNavigatedTo();
         _ = RefreshAsync();
     }
 
-    /// <inheritdoc />
     public override void OnNavigatedFrom()
     {
         base.OnNavigatedFrom();
         CancelRefresh();
     }
 
-    /// <summary>
-    /// Builds the current <see cref="LogFilterCriteria"/> from the filter UI controls.
-    /// </summary>
     public LogFilterCriteria BuildFilterCriteria()
     {
         var source = sourceFilterComboBox.SelectedItem as string;
@@ -454,9 +426,6 @@ public sealed class LogsPage : SettingsPageBase
         };
     }
 
-    /// <summary>
-    /// Reloads logs asynchronously from disk without blocking the UI thread.
-    /// </summary>
     public async Task RefreshAsync(CancellationToken cancellationToken = default)
     {
         if (isDisposed || IsDisposed || Disposing)
@@ -515,9 +484,6 @@ public sealed class LogsPage : SettingsPageBase
         }
     }
 
-    /// <summary>
-    /// Prompts for a local <c>.zip</c> path and exports a sanitized diagnostics bundle asynchronously.
-    /// </summary>
     public async Task<LogExportResult?> ExportBundleAsync(CancellationToken cancellationToken = default)
     {
         if (isDisposed || IsDisposed || Disposing)
@@ -589,7 +555,6 @@ public sealed class LogsPage : SettingsPageBase
         }
     }
 
-    /// <summary>Applies the current filter controls to <see cref="AllEntries"/> and refreshes the grid.</summary>
     public void ApplyActiveFilters()
     {
         if (isDisposed || IsDisposed || Disposing)
@@ -603,7 +568,6 @@ public sealed class LogsPage : SettingsPageBase
         UpdateDetailPane();
     }
 
-    /// <inheritdoc />
     protected override void Dispose(bool disposing)
     {
         if (disposing && !isDisposed)
@@ -743,7 +707,7 @@ public sealed class LogsPage : SettingsPageBase
         AppendOptionalField(sb, "ActionId", entry.ActionId);
         AppendOptionalField(sb, "DeviceKey", entry.DeviceKey);
         AppendOptionalField(sb, "Trigger", entry.Trigger);
-        AppendOptionalField(sb, "Layer", entry.Layer);
+        AppendOptionalField(sb, "Layer", FormatLayerDisplay(entry.Layer));
         if (entry.DurationMs.HasValue)
         {
             sb.AppendLine($"Duration:  {entry.DurationMs.Value:0.###} ms");
@@ -765,6 +729,14 @@ public sealed class LogsPage : SettingsPageBase
             sb.AppendLine($"{label + ":",-11} {value}");
         }
     }
+
+    internal static string FormatLayerDisplay(string? layer) => layer switch
+    {
+        "L1OperatingSystem" => "Software / OS",
+        "L2Device" => "Hardware disable",
+        "UserSession" => "User session",
+        _ => layer ?? string.Empty,
+    };
 
     private void CancelRefresh() => CancelPending(refreshCts);
 

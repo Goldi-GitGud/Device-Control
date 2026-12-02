@@ -5,10 +5,6 @@ using Xunit;
 
 namespace DeviceControl.Integration.Windows.Bluetooth;
 
-/// <summary>
-/// The app-side radio cut: off, on and toggle against a fake platform, with the same
-/// "only a verified readback is success" rule the real controller is held to.
-/// </summary>
 public sealed class BluetoothActionHandlerTests
 {
     private static ActionContext Context(string actionId) =>

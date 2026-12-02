@@ -6,15 +6,15 @@ using DeviceControl.Core.Hotkeys;
 
 namespace DeviceControl.Integration.Windows.Hotkeys;
 
-/// <summary>
-/// Builds synthesized <c>RAWINPUT</c> buffers so decoding can be tested without keystrokes.
-/// </summary>
 internal static class TestRawInput
 {
     internal const int VkShift = 0x10;
     internal const int VkControl = 0x11;
     internal const int VkAlt = 0x12;
     internal const int VkC = 0x43;
+    internal const int VkDigit1 = 0x31;
+    internal const int VkNumpad1 = 0x61;
+    internal const int VkNumAdd = 0x6B;
     internal const int VkM = 0x4D;
     internal const int VkF13 = 0x7C;
 
@@ -50,10 +50,6 @@ internal static class TestRawInput
     }
 }
 
-/// <summary>
-/// Holds a real <c>RegisterHotKey</c> registration on a message-only window, standing in for
-/// another application that already owns a combo.
-/// </summary>
 internal sealed class HotkeyRegistrationHolder : IDisposable
 {
     private const int HotkeyId = 1;
