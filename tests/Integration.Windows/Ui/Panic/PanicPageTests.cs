@@ -109,8 +109,9 @@ public sealed class PanicPageTests
             Assert.False(page.IsDirty);
             Assert.False(warningBanner.Visible);
             Assert.False(emptyNote.Visible);
-            Assert.Contains("panic.all", warningMessage.Text, StringComparison.Ordinal);
-            Assert.Contains("panic.restore", warningMessage.Text, StringComparison.Ordinal);
+            Assert.Contains("Lockdown", warningMessage.Text, StringComparison.Ordinal);
+            Assert.Contains("End Lockdown / Restore All", warningMessage.Text, StringComparison.Ordinal);
+            Assert.DoesNotContain("panic.", warningMessage.Text, StringComparison.OrdinalIgnoreCase);
 
             // Check WiFi -> warning shown, dirty true.
             wifiCheckBox.Checked = true;
@@ -165,7 +166,8 @@ public sealed class PanicPageTests
             Assert.True(page.IsDirty);
             Assert.False(warningBanner.Visible);
             Assert.True(emptyNote.Visible);
-            Assert.Contains("panic.all", emptyNoteLabel.Text, StringComparison.Ordinal);
+            Assert.Contains("Lockdown", emptyNoteLabel.Text, StringComparison.Ordinal);
+            Assert.DoesNotContain("panic.", emptyNoteLabel.Text, StringComparison.OrdinalIgnoreCase);
             Assert.Empty(page.SelectedCategories);
             Assert.Empty(page.ValidatePage());
 
@@ -349,6 +351,91 @@ public sealed class PanicPageTests
             Assert.Equal(2, persisted.Triggers.Count);
             Assert.Equal("Ctrl+Alt+M", persisted.Triggers[0].Hotkey);
             Assert.Equal(ConfigActionCatalog.PanicAll, persisted.Triggers[1].Action);
+        });
+    }
+
+    [Fact]
+    public void NamedProfiles_CreatePresetUpdateRemoveAndSaveRoundTrip_WorksCleanly()
+    {
+        StaTestRunner.Run(() =>
+        {
+            using var temp = new TempUiDirectory("panic-profiles-roundtrip");
+            var configPath = temp.PathFor("config.json");
+            Assert.True(ConfigWriter.Save(configPath, new ConfigDocument()).IsSuccess);
+
+            var services = new DiskBackedSettingsHostServices(configPath);
+            using var page = new PanicPage(services);
+            using var form = new SettingsForm(
+                services,
+                new ISettingsPage[] { page },
+                confirmDiscard: (_, _) => true,
+                ownsPages: false);
+
+            form.Show();
+            Assert.False(page.IsDirty);
+
+            // Adding the built-in Meeting Privacy preset marks page dirty and populates list.
+            var presetButton = FindButton(page, "Add Meeting Privacy preset");
+            presetButton.PerformClick();
+
+            Assert.True(page.IsDirty);
+            Assert.Empty(page.ValidatePage());
+
+            var profilesList = FindControl<ListView>(page, c => c.Name == "profilesListView");
+            var nameBox = FindControl<TextBox>(page, c => c.Name == "profileNameTextBox");
+            var idBox = FindControl<TextBox>(page, c => c.Name == "profileIdTextBox");
+            var targetsList = FindControl<CheckedListBox>(page, c => c.Name == "profileTargetsCheckedList");
+            Assert.NotNull(profilesList);
+            Assert.NotNull(nameBox);
+            Assert.NotNull(idBox);
+            Assert.NotNull(targetsList);
+
+            Assert.Single(profilesList!.Items);
+            Assert.Equal("Meeting Privacy", profilesList.Items[0].Text);
+            Assert.Equal("profile.meeting", profilesList.Items[0].SubItems[1].Text);
+
+            // Rename selected profile and toggle Bluetooth target cleanly.
+            nameBox!.Text = "Streaming Mode";
+            idBox!.Text = "profile.stream";
+            targetsList!.SetItemChecked(2, true);
+            FindButton(page, "Update profile").PerformClick();
+
+            Assert.Equal("Streaming Mode", profilesList.Items[0].Text);
+            Assert.Equal("profile.stream", profilesList.Items[0].SubItems[1].Text);
+
+            // Create a second custom profile manually.
+            profilesList.SelectedIndices.Clear();
+            nameBox.Text = "Deep Focus";
+            idBox.Text = "profile.focus";
+            for (var i = 0; i < targetsList.Items.Count; i++)
+            {
+                targetsList.SetItemChecked(i, i == 0);
+            }
+
+            FindButton(page, "Add profile").PerformClick();
+            Assert.Equal(2, profilesList.Items.Count);
+
+            var outcome = form.TryApply();
+            Assert.True(outcome.IsSuccess);
+            Assert.False(page.IsDirty);
+
+            var reloaded = ConfigLoader.LoadFile(configPath);
+            Assert.True(reloaded.IsSuccess);
+            var savedProfiles = reloaded.Config!.GetProfiles();
+            Assert.Equal(2, savedProfiles.Count);
+            Assert.Equal("profile.stream", savedProfiles[0].Id);
+            Assert.Contains(ConfigProfileTarget.Bluetooth, savedProfiles[0].Includes);
+            Assert.Equal("profile.focus", savedProfiles[1].Id);
+            Assert.Equal(new[] { ConfigProfileTarget.Mic }, savedProfiles[1].Includes);
+
+            // Removing one profile marks dirty and saves cleanly again.
+            profilesList.Items[1].Selected = true;
+            FindButton(page, "Remove profile").PerformClick();
+            Assert.True(page.IsDirty);
+            Assert.True(form.TryApply().IsSuccess);
+
+            var reloadedAfterRemove = ConfigLoader.LoadFile(configPath);
+            Assert.Single(reloadedAfterRemove.Config!.GetProfiles());
         });
     }
 

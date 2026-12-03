@@ -13,6 +13,11 @@ Device Control is designed with least privilege and explicit, verifiable boundar
 
 Running the tray app unprivileged keeps everyday hotkey handling, UI rendering, audio playback, and user-configured program launches completely out of Session 0 and free of elevation. Only operations that Windows restricts to `SYSTEM`/Administrator—PnP device disable/enable (`camera`, `wifi`, `ethernet`) and tamper-resistant boot/crash recovery—live in `DeviceControlService`.
 
+### Optional Portable / Service-Less Mode (`--portable` or `portable.flag`)
+When launched with `--portable` or with a `portable.flag` file next to `DeviceControl.App.Windows.exe`, Device Control stays strictly unprivileged in the user session without installing or contacting `DeviceControlService`:
+- **Self-contained storage:** Settings, themes, OBS configuration (`obs.json` DPAPI-encrypted for the current user), and logs live in `data\` beside the executable, and HKCU logon autostart registration is disabled.
+- **Service actions refused without elevation:** Because `DeviceControlService` is not running, `camera.*`, `wifi.*`, and `ethernet.*` fail closed immediately (`PortableServiceRequiredHandler`) rather than prompting UAC on each hotkey; user-session features (Microphone mute, Bluetooth radio toggle, Privacy Curtain, OBS Privacy Scene, audio cues, launches, and local profiles) remain available with clean-exit and **End Lockdown / Restore All** local restoration for mic, Bluetooth, and Privacy Curtain.
+
 ---
 
 ## 2. What Device Control Protects Against / Controls Tightly

@@ -42,3 +42,14 @@ public enum ConfigActionVerb
     On,
     Toggle,
 }
+
+public enum ConfigProfileTarget
+{
+    Mic,
+    Camera,
+    Bluetooth,
+    Wifi,
+    Ethernet,
+    Screen,
+    Obs,
+}

@@ -14,7 +14,56 @@ public static class AppPaths
 
     public const string LogFolderName = "logs";
 
-    public static string RootDirectory => Path.Combine(LocalAppDataDirectory, AppFolderName);
+    public const string PortableMarkerFileName = "portable.flag";
+
+    public const string PortableDataFolderName = "data";
+
+    private static string? portableRootOverride;
+
+    public readonly record struct PortablePathSet(
+        string RootDirectory,
+        string ConfigDirectory,
+        string DefaultConfigPath,
+        string DefaultThemePath,
+        string DefaultObsSettingsPath,
+        string LogDirectory);
+
+    public static bool IsPortableMode => portableRootOverride is not null;
+
+    public static bool HasPortableMarker(string baseDirectory)
+    {
+        if (string.IsNullOrWhiteSpace(baseDirectory))
+        {
+            return false;
+        }
+
+        return File.Exists(Path.Combine(baseDirectory, PortableMarkerFileName));
+    }
+
+    public static string ResolvePortableRoot(string baseDirectory)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(baseDirectory);
+        return Path.GetFullPath(Path.Combine(baseDirectory, PortableDataFolderName));
+    }
+
+    public static PortablePathSet ResolvePortablePaths(string baseDirectory)
+    {
+        var root = ResolvePortableRoot(baseDirectory);
+        return new PortablePathSet(
+            RootDirectory: root,
+            ConfigDirectory: root,
+            DefaultConfigPath: Path.Combine(root, DefaultConfigFileName),
+            DefaultThemePath: Path.Combine(root, DefaultThemeFileName),
+            DefaultObsSettingsPath: Path.Combine(root, DefaultObsSettingsFileName),
+            LogDirectory: Path.Combine(root, LogFolderName));
+    }
+
+    public static void EnablePortableMode(string baseDirectory)
+    {
+        portableRootOverride = ResolvePortableRoot(baseDirectory);
+    }
+
+    public static string RootDirectory => portableRootOverride ?? Path.Combine(LocalAppDataDirectory, AppFolderName);
 
     public static string ConfigDirectory => RootDirectory;
 

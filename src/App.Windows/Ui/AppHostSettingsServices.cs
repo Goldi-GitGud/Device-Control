@@ -45,6 +45,8 @@ public sealed class AppHostSettingsServices : ISettingsHostServices
 
     public ActionStatusTracker StatusTracker => host.StatusTracker;
 
+    public bool IsPortableMode => host.IsPortableMode;
+
     public IHotkeyConflictChecker ConflictChecker => conflictChecker;
 
     public ConfigLoadResult LoadConfig() => ConfigLoader.LoadFile(host.ConfigPath);

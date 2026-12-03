@@ -246,6 +246,33 @@ public sealed class ActionNotificationPresenterTests
         Assert.Contains("panic.restore", sink.Messages[3].Message, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void ScreenActionWithImageFallbackWarning_UsesWarningTitleAndIncludesDetail()
+    {
+        var sink = new RecordingNotificationSink();
+        var presenter = new ActionNotificationPresenter(sink);
+
+        var result = new ActionResult
+        {
+            ActionId = "screen.toggle",
+            DeviceKey = "screen",
+            Layer = ActionLayer.UserSession,
+            Status = ActionStatus.Ok,
+            Mechanism = "privacy-curtain",
+            Duration = TimeSpan.FromMilliseconds(12),
+            VerifiedState = "off",
+            Message = "Privacy curtain covering 1 display (black fallback — custom image failed to load: Missing file.)",
+            Detail = "Missing file.",
+        };
+
+        presenter.OnCompleted(CreateCompleted(result));
+
+        var message = Assert.Single(sink.Messages);
+        Assert.Equal("Device Control - Privacy Curtain warning", message.Title);
+        Assert.Contains("black fallback", message.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("Missing file.", message.Message, StringComparison.Ordinal);
+    }
+
     private static ActionCompleted CreateCompleted(ActionResult result) =>
         new()
         {

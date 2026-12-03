@@ -173,6 +173,26 @@ public sealed class PrivacyCurtainActionHandlerTests
         Assert.Equal("Off: Screen", summary);
     }
 
+    [Fact]
+    public async Task Execute_WhenSurfaceReportsImageFallbackWarning_IncludesWarningInMessageAndDetail()
+    {
+        const string warning = "Privacy Curtain image file was not found: 'C:\\missing.png'.";
+        var surface = new FakePrivacyCurtainSurface
+        {
+            MonitorCount = 1,
+            LastImageWarning = warning,
+        };
+        using var handler = new PrivacyCurtainActionHandler(surface);
+
+        var result = await handler.ExecuteAsync(Context(ConfigActionCatalog.ScreenOff), CancellationToken.None);
+
+        Assert.Equal(ActionStatus.Ok, result.Status);
+        Assert.Equal("off", result.VerifiedState);
+        Assert.Contains("black fallback", result.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains(warning, result.Message, StringComparison.Ordinal);
+        Assert.Equal(warning, result.Detail);
+    }
+
     private static ActionContext Context(string actionId) => new()
     {
         ActionId = actionId,
@@ -190,6 +210,8 @@ public sealed class PrivacyCurtainActionHandlerTests
         public bool Disposed { get; private set; }
 
         public bool IsActive { get; private set; }
+
+        public string? LastImageWarning { get; set; }
 
         public event Action<bool>? ActiveChanged;
 

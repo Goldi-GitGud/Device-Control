@@ -25,6 +25,7 @@ public sealed class WindowsPrivacyCurtainSurface : IPrivacyCurtainSurface
     private CurtainHudForm? hudForm;
     private Control? marshaller;
     private Thread? uiThread;
+    private volatile string? lastImageWarning;
     private volatile bool active;
     private bool displayHooked;
     private int disposed;
@@ -39,6 +40,8 @@ public sealed class WindowsPrivacyCurtainSurface : IPrivacyCurtainSurface
     }
 
     public bool IsActive => active;
+
+    public string? LastImageWarning => lastImageWarning;
 
     public event Action<bool>? ActiveChanged;
 
@@ -227,6 +230,7 @@ public sealed class WindowsPrivacyCurtainSurface : IPrivacyCurtainSurface
 
     private int ShowOnUiThread()
     {
+        lastImageWarning = null;
         var allScreens = System.Windows.Forms.Screen.AllScreens;
         var visualOptions = ReadVisualOptionsSafe();
         var screens = SelectTargetScreens(
@@ -247,6 +251,7 @@ public sealed class WindowsPrivacyCurtainSurface : IPrivacyCurtainSurface
         var loadResult = PrivacyCurtainImageLoader.TryLoad(visualOptions.ImagePath, diagnostics);
         if (loadResult.ErrorMessage is not null)
         {
+            lastImageWarning = loadResult.ErrorMessage;
             diagnostics($"privacy curtain using black fallback: {loadResult.ErrorMessage}");
         }
 
@@ -261,6 +266,8 @@ public sealed class WindowsPrivacyCurtainSurface : IPrivacyCurtainSurface
                 }
                 catch (Exception exception)
                 {
+                    lastImageWarning ??=
+                        $"Privacy Curtain image could not be displayed ({exception.Message}). Fell back to black screen.";
                     diagnostics($"privacy curtain monitor image fallback to black ({exception.GetType().Name}: {exception.Message})");
                     imageInstance = null;
                 }
@@ -296,16 +303,16 @@ public sealed class WindowsPrivacyCurtainSurface : IPrivacyCurtainSurface
             }
         }
 
-        ShowHudIfCaptureExcluded(screens);
+        ShowHudIfCaptureExcluded(screens, lastImageWarning);
         SetActiveState(true);
         return overlayForms.Count;
     }
 
-    private void ShowHudIfCaptureExcluded(System.Windows.Forms.Screen[] screens)
+    private void ShowHudIfCaptureExcluded(System.Windows.Forms.Screen[] screens, string? imageWarning)
     {
         var targetScreen = System.Windows.Forms.Screen.PrimaryScreen ?? screens[0];
-        var hud = new CurtainHudForm(HideCurtain);
         var bounds = targetScreen.Bounds;
+        var hud = new CurtainHudForm(HideCurtain, imageWarning, bounds.Width);
         var x = bounds.X + Math.Max(0, (bounds.Width - hud.Width) / 2);
         var y = bounds.Y + 24;
         hud.Location = new Point(x, y);
@@ -334,6 +341,7 @@ public sealed class WindowsPrivacyCurtainSurface : IPrivacyCurtainSurface
 
     private void HideOnUiThread()
     {
+        lastImageWarning = null;
         UnhookDisplayEvents();
         CloseOverlaysOnUiThread();
         SetActiveState(false);
@@ -541,31 +549,56 @@ public sealed class WindowsPrivacyCurtainSurface : IPrivacyCurtainSurface
     {
         private readonly Font messageFont;
         private readonly Label messageLabel;
+        private readonly Color borderColor;
         private bool allowClose;
 
-        public CurtainHudForm(Action onRestoreRequested)
+        public CurtainHudForm(Action onRestoreRequested, string? imageWarning, int screenWidth)
         {
+            var hasWarning = !string.IsNullOrWhiteSpace(imageWarning);
+            borderColor = hasWarning ? Color.FromArgb(245, 158, 11) : Color.FromArgb(20, 184, 166);
+            var hudText = hasWarning
+                ? "Privacy Curtain active (custom image failed \u2014 using black screen) \u2014 press hotkey or double-click to restore"
+                : "Privacy Curtain active \u2014 press hotkey (or double-click here) to restore";
+
             FormBorderStyle = FormBorderStyle.None;
             StartPosition = FormStartPosition.Manual;
             ShowInTaskbar = false;
             TopMost = true;
+            AutoScaleMode = AutoScaleMode.Dpi;
             BackColor = Color.FromArgb(20, 24, 30);
-            Padding = new Padding(14, 8, 14, 8);
+
+            var dpiScale = Math.Max(1F, DeviceDpi / 96F);
+            Padding = new Padding(
+                (int)Math.Round(14 * dpiScale),
+                (int)Math.Round(8 * dpiScale),
+                (int)Math.Round(14 * dpiScale),
+                (int)Math.Round(8 * dpiScale));
             AutoSize = false;
-            Size = new Size(470, 36);
             Cursor = Cursors.Hand;
 
             messageFont = new Font("Segoe UI", 9.5F, FontStyle.Bold);
             messageLabel = new Label
             {
-                Text = "Privacy Curtain active \u2014 press hotkey (or double-click here) to restore",
+                Text = hudText,
                 Dock = DockStyle.Fill,
                 TextAlign = ContentAlignment.MiddleCenter,
+                AutoEllipsis = true,
                 ForeColor = Color.FromArgb(226, 232, 240),
                 BackColor = Color.Transparent,
                 Font = messageFont,
                 Cursor = Cursors.Hand,
             };
+
+            var measured = TextRenderer.MeasureText(
+                hudText,
+                messageFont,
+                new Size(int.MaxValue, int.MaxValue),
+                TextFormatFlags.SingleLine | TextFormatFlags.NoPadding);
+            var maxWidth = Math.Max(320, screenWidth - (int)Math.Round(48 * dpiScale));
+            var minWidth = Math.Min(maxWidth, (int)Math.Round(360 * dpiScale));
+            var desiredWidth = Math.Clamp(measured.Width + Padding.Horizontal + 12, minWidth, maxWidth);
+            var desiredHeight = Math.Max((int)Math.Round(36 * dpiScale), measured.Height + Padding.Vertical + 4);
+            Size = new Size(desiredWidth, desiredHeight);
 
             DoubleClick += (_, _) => onRestoreRequested();
             messageLabel.DoubleClick += (_, _) => onRestoreRequested();
@@ -589,7 +622,7 @@ public sealed class WindowsPrivacyCurtainSurface : IPrivacyCurtainSurface
         protected override void OnPaintBackground(PaintEventArgs e)
         {
             base.OnPaintBackground(e);
-            using var pen = new Pen(Color.FromArgb(20, 184, 166), 1.5F);
+            using var pen = new Pen(borderColor, 1.5F);
             e.Graphics.DrawRectangle(pen, 0, 0, Width - 1, Height - 1);
         }
 

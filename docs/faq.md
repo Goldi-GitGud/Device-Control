@@ -48,6 +48,15 @@ Including `wifi` or `ethernet` in `Settings → Lockdown` (`settings.panic.inclu
 1. It **never** disables both WiFi and Ethernet inside a single `wifi.off` or `ethernet.off` operation.
 2. If disabling one family cuts the machine's **only** active network adapter, the service logs `network.sole_connection_cut`, surfaces a sole-connection warning in the result, and still performs the recorded cut so Lockdown is never blocked and automatic recovery stays guaranteed.
 
+### Can I create custom Lockdown Profiles for specific scenarios (such as Meeting Privacy)?
+Yes. Under `Settings → Lockdown`, you can add up to 32 named **Profiles** (`profile.<slug>`), each selecting any combination of **Mic**, **Camera**, **Bluetooth**, **WiFi**, **Ethernet**, **Privacy Curtain**, and **OBS Privacy Scene** (for example, clicking **Add Meeting Privacy Preset** creates a profile that cuts Mic + Camera + Privacy Curtain without touching WiFi/Ethernet). Profiles can be launched directly from `Tray → Profiles` or bound to any hotkey in `Settings → Shortcuts`.
+
+### Can I run Device Control in Portable Mode without installing the Windows service?
+Yes. Pass `--portable` to `DeviceControl.App.Windows.exe` or create an empty `portable.flag` file next to the executable:
+- **Local `data\` folder:** `config.json`, `theme.json`, `obs.json`, and `logs\` are stored in `data\` next to `DeviceControl.App.Windows.exe`, and logon autostart writes are disabled so no Windows registry startup entries are modified.
+- **What works locally:** Microphone mute (`mic.*`), Bluetooth toggle (`bluetooth.*`), Privacy Curtain (`screen.*`), OBS Privacy Scene (`obs.privacy.*`), launches, audio cues, and custom profiles targeting those local actions work normally, with automatic clean-exit and **End Lockdown / Restore All** restoration for locally cut Microphone, Bluetooth, and Privacy Curtain state.
+- **What still needs the service:** Camera (`camera.*`), WiFi (`wifi.*`), and Ethernet (`ethernet.*`) hardware disable/enable require Session 0 `LocalSystem` privileges via `DeviceControlService`, so invoking them in portable mode immediately returns a clear message explaining that the installed Windows service is required.
+
 ### How does crash, watchdog, and reboot recovery work?
 Device Control guarantees that **hardware-off never persists across a crash or reboot**:
 - **Clean exit or manual restore:** Exiting the tray app normally, clicking **End Lockdown / Restore all** (tray menu or `Status` tab), triggering `panic.restore`, or running `DeviceControl.App.Windows.exe --restore` instructs `DeviceControlService` to restore all recorded devices/mechanisms, clears `state.json`, and dismisses any active Privacy Curtain.

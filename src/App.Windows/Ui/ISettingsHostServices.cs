@@ -28,4 +28,6 @@ public interface ISettingsHostServices
     Task<ActionResult> RunActionAsync(string actionId, string trigger, CancellationToken cancellationToken);
 
     ValueTask<RecoveryRestoreOutcome> RestoreAllAsync(CancellationToken cancellationToken);
+
+    bool IsPortableMode => false;
 }

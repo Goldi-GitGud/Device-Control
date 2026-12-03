@@ -742,8 +742,10 @@ public sealed class ShortcutsPageTests
 
             var darkText = ColorTranslator.FromHtml(UiTheme.Dark.Text).ToArgb();
             var darkMutedText = ColorTranslator.FromHtml(UiTheme.Dark.MutedText).ToArgb();
+            var darkWarningText = ColorTranslator.FromHtml(UiTheme.Dark.WarningText).ToArgb();
 
             var hotkeyInput = FindControl<TextBox>(page, c => c.AccessibleName == "Hotkey input")!;
+            var actionCombo = FindControl<ComboBox>(page, c => c.AccessibleName == "Trigger action")!;
             var validationLabel = FindControl<Label>(page, c => c.AccessibleName == "Trigger validation status")!;
             var conflictLabel = FindControl<Label>(page, c => c.AccessibleName == "Hotkey conflict warnings")!;
             var customActionLabel = FindControl<Label>(page, c => c.AccessibleName == "Custom action validation status")!;
@@ -769,8 +771,11 @@ public sealed class ShortcutsPageTests
             Assert.Equal(darkText, validationLabel.ForeColor.ToArgb());
             Assert.NotEqual(SystemColors.ControlText.ToArgb(), validationLabel.ForeColor.ToArgb());
 
-            // External conflict switches conflictWarningLabel to Dark Text, while valid input keeps validation muted.
+            // External conflict switches conflictWarningLabel to Dark Text, while duplicate action shows Dark WarningText
+            // and switching to an unassigned action restores triggerValidationLabel to MutedText.
             hotkeyInput.Text = "Win+D";
+            Assert.Equal(darkWarningText, validationLabel.ForeColor.ToArgb());
+            actionCombo.SelectedItem = "camera.toggle";
             Assert.Equal(darkMutedText, validationLabel.ForeColor.ToArgb());
             Assert.Equal(darkText, conflictLabel.ForeColor.ToArgb());
             Assert.NotEqual(SystemColors.ControlText.ToArgb(), conflictLabel.ForeColor.ToArgb());
@@ -780,6 +785,140 @@ public sealed class ShortcutsPageTests
             Assert.Equal(darkText, customActionLabel.ForeColor.ToArgb());
             actionIdBox.Text = string.Empty;
             Assert.Equal(darkMutedText, customActionLabel.ForeColor.ToArgb());
+        });
+    }
+
+    [Fact]
+    public void NamedProfiles_AppearInTriggerActionSelectorAndValidateTriggersCleanly()
+    {
+        StaTestRunner.Run(() =>
+        {
+            var services = new FakeSettingsHostServices();
+            using var page = new ShortcutsPage(services);
+
+            var doc = new ConfigDocument
+            {
+                Profiles = new[]
+                {
+                    new ConfigProfile
+                    {
+                        Id = "profile.meeting",
+                        Name = "Meeting Privacy",
+                        Includes = new[] { ConfigProfileTarget.Mic, ConfigProfileTarget.Screen },
+                    },
+                },
+            };
+
+            page.LoadFromConfig(doc);
+
+            var actionCombo = FindControl<ComboBox>(page, c => c.AccessibleName == "Trigger action")!;
+            var hotkeyInput = FindControl<TextBox>(page, c => c.AccessibleName == "Hotkey input")!;
+            Assert.Contains("profile.meeting", actionCombo.Items.Cast<string>());
+
+            hotkeyInput.Text = "Ctrl+Alt+F9";
+            actionCombo.SelectedItem = "profile.meeting";
+            FindButton(page, "Add trigger").PerformClick();
+
+            Assert.Empty(page.ValidatePage());
+            var applied = page.ApplyToConfig(doc);
+            var trigger = Assert.Single(applied.Triggers);
+            Assert.Equal("profile.meeting", trigger.Action);
+            Assert.Single(applied.GetProfiles());
+
+            // Custom actions cannot hijack an existing profile ID.
+            var actionIdBox = FindControl<TextBox>(page, c => c.AccessibleName == "Custom action id")!;
+            var actionPathBox = FindControl<TextBox>(page, c => c.AccessibleName == "Custom action path")!;
+            actionIdBox.Text = "profile.meeting";
+            actionPathBox.Text = @"C:\Windows\System32\notepad.exe";
+            FindButton(page, "Add custom action").PerformClick();
+
+            var errors = page.ValidatePage();
+            Assert.Contains(errors, e => e.Message.Contains("duplicate action id 'profile.meeting'", StringComparison.Ordinal));
+        });
+    }
+
+    [Fact]
+    public void PanicActionIds_DisplayFriendlyLockdownLabelsWhileSavingCanonicalIds()
+    {
+        StaTestRunner.Run(() =>
+        {
+            var services = new FakeSettingsHostServices();
+            using var page = new ShortcutsPage(services, _ => null);
+
+            page.LoadFromConfig(new ConfigDocument
+            {
+                Actions = new[]
+                {
+                    new ConfigAction { Id = "panic.all", Type = ConfigActionType.Panic },
+                    new ConfigAction { Id = "panic.restore", Type = ConfigActionType.Panic },
+                },
+                Triggers = new[]
+                {
+                    new ConfigTrigger { Hotkey = "Ctrl+Alt+P", Action = "panic.all" },
+                    new ConfigTrigger { Hotkey = "Ctrl+Alt+R", Action = "panic.restore" },
+                },
+            });
+
+            var triggersList = FindControl<ListView>(page, c => c.AccessibleName == "Triggers list")!;
+            var actionCombo = FindControl<ComboBox>(page, c => c.AccessibleName == "Trigger action")!;
+
+            Assert.Equal("Lockdown All", triggersList.Items[0].SubItems[1].Text);
+            Assert.Equal("End Lockdown / Restore All", triggersList.Items[1].SubItems[1].Text);
+            Assert.Equal("Lockdown All", actionCombo.GetItemText("panic.all"));
+            Assert.Equal("End Lockdown / Restore All", actionCombo.GetItemText("panic.restore"));
+
+            var saved = page.ApplyToConfig(new ConfigDocument());
+            Assert.Equal("panic.all", saved.Triggers[0].Action);
+            Assert.Equal("panic.restore", saved.Triggers[1].Action);
+        });
+    }
+
+    [Fact]
+    public void DuplicateActionAssignment_ShowsNonBlockingWarningAndAllowsSavingBothTriggers()
+    {
+        StaTestRunner.Run(() =>
+        {
+            var services = new FakeSettingsHostServices();
+            using var page = new ShortcutsPage(services, _ => null);
+
+            page.LoadFromConfig(new ConfigDocument
+            {
+                Actions = new[]
+                {
+                    new ConfigAction { Id = "mic.toggle", Type = ConfigActionType.Device, Device = "auto" },
+                },
+                Triggers = new[]
+                {
+                    new ConfigTrigger { Hotkey = "Ctrl+Alt+M", Action = "mic.toggle" },
+                },
+            });
+
+            var triggersList = FindControl<ListView>(page, c => c.AccessibleName == "Triggers list")!;
+            var clearButton = FindButton(page, "Clear trigger inputs");
+            var addButton = FindButton(page, "Add trigger");
+            var hotkeyInput = FindControl<TextBox>(page, c => c.AccessibleName == "Hotkey input")!;
+            var actionCombo = FindControl<ComboBox>(page, c => c.AccessibleName == "Trigger action")!;
+            var validationLabel = FindControl<Label>(page, c => c.AccessibleName == "Trigger validation status")!;
+
+            clearButton.PerformClick();
+            hotkeyInput.Text = "F14";
+            actionCombo.SelectedItem = "mic.toggle";
+
+            Assert.Contains("Warning:", validationLabel.Text, StringComparison.Ordinal);
+            Assert.Contains("mic.toggle", validationLabel.Text, StringComparison.Ordinal);
+            Assert.Contains("Ctrl+Alt+M", validationLabel.Text, StringComparison.Ordinal);
+            Assert.True(addButton.Enabled);
+            Assert.Empty(page.ValidatePage());
+
+            addButton.PerformClick();
+
+            Assert.Equal(2, triggersList.Items.Count);
+            Assert.Equal("Valid \u2014 duplicate action", triggersList.Items[0].SubItems[2].Text);
+            Assert.Equal("Valid \u2014 duplicate action", triggersList.Items[1].SubItems[2].Text);
+
+            var saved = page.ApplyToConfig(new ConfigDocument());
+            Assert.Equal(2, saved.Triggers.Count);
+            Assert.All(saved.Triggers, trigger => Assert.Equal("mic.toggle", trigger.Action));
         });
     }
 

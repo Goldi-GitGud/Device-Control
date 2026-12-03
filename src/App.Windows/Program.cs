@@ -16,6 +16,11 @@ internal static class Program
     [STAThread]
     private static int Main(string[] args)
     {
+        if (CommandLineOptions.HasPortableFlag(args) || AppPaths.HasPortableMarker(AppContext.BaseDirectory))
+        {
+            AppPaths.EnablePortableMode(AppContext.BaseDirectory);
+        }
+
         var options = CommandLineOptions.Parse(args);
 
         // "--shutdown" asks a running instance to exit cleanly; it never creates a tray.
@@ -48,6 +53,7 @@ internal static class Program
             return 0;
         }
 
+        Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
         Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);

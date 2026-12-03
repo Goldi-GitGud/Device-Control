@@ -602,6 +602,7 @@ public sealed class AppearancePage : SettingsPageBase
         previewGroup.Controls.Add(previewCardPanel);
 
         UiThemeApplier.MarkColorUnmanaged(previewCardPanel, includeChildren: true);
+        UiThemeApplier.MarkFontUnmanaged(previewCardPanel, includeChildren: true);
 
         bodySplit.Controls.Add(colorsScrollPanel, 0, 0);
         bodySplit.Controls.Add(previewGroup, 1, 0);
@@ -1137,13 +1138,33 @@ public sealed class AppearancePage : SettingsPageBase
 
         if (string.IsNullOrWhiteSpace(CurrentTheme.FontFamily) && !CurrentTheme.FontSize.HasValue)
         {
-            if (previewCustomFont is not null)
+            if (oldRegular is not null)
             {
-                previewBodyLabel.ResetFont();
-                previewMutedLabel.ResetFont();
-                previewWarningLabel.ResetFont();
-                previewErrorLabel.ResetFont();
-                previewAccentBadge.ResetFont();
+                if (ReferenceEquals(previewBodyLabel.Font, oldRegular))
+                {
+                    previewBodyLabel.ResetFont();
+                }
+
+                if (ReferenceEquals(previewMutedLabel.Font, oldRegular))
+                {
+                    previewMutedLabel.ResetFont();
+                }
+
+                if (ReferenceEquals(previewWarningLabel.Font, oldRegular))
+                {
+                    previewWarningLabel.ResetFont();
+                }
+
+                if (ReferenceEquals(previewErrorLabel.Font, oldRegular))
+                {
+                    previewErrorLabel.ResetFont();
+                }
+
+                if (ReferenceEquals(previewAccentBadge.Font, oldRegular))
+                {
+                    previewAccentBadge.ResetFont();
+                }
+
                 previewTitleLabel.Font = headerFont;
             }
 
@@ -1164,30 +1185,67 @@ public sealed class AppearancePage : SettingsPageBase
         var newRegular = CreatePreviewFontSafe(family, size, FontStyle.Regular);
         var newBold = CreatePreviewFontSafe(family, size, FontStyle.Bold);
 
-        previewBodyLabel.Font = newRegular;
-        previewMutedLabel.Font = newRegular;
-        previewWarningLabel.Font = newRegular;
-        previewErrorLabel.Font = newRegular;
-        previewAccentBadge.Font = newRegular;
-        previewTitleLabel.Font = newBold;
-
-        previewCustomFont = newRegular;
-        previewCustomBoldFont = newBold;
-        oldRegular?.Dispose();
-        oldBold?.Dispose();
+        previewCustomFont = SwapTrackedPreviewFont(
+            newRegular,
+            oldRegular,
+            previewBodyLabel,
+            previewMutedLabel,
+            previewWarningLabel,
+            previewErrorLabel,
+            previewAccentBadge);
+        previewCustomBoldFont = SwapTrackedPreviewFont(
+            newBold,
+            oldBold,
+            previewTitleLabel);
     }
 
-    private static Font CreatePreviewFontSafe(string familyName, float size, FontStyle style)
+    private static Font SwapTrackedPreviewFont(Font candidate, Font? previous, params Label[] labels)
     {
-        try
+        if (previous is not null && !UiThemeApplier.IsFontDisposed(previous) && candidate.Equals(previous))
         {
-            return new Font(familyName, size, style);
+            foreach (var label in labels)
+            {
+                if (!ReferenceEquals(label.Font, previous))
+                {
+                    label.Font = previous;
+                }
+            }
+
+            candidate.Dispose();
+            return previous;
         }
-        catch (ArgumentException)
+
+        foreach (var label in labels)
         {
-            return new Font(SystemFonts.DefaultFont.FontFamily, size, FontStyle.Regular);
+            label.Font = candidate;
         }
+
+        if (previous is not null)
+        {
+            var stillReferenced = false;
+            foreach (var label in labels)
+            {
+                if (ReferenceEquals(label.Font, previous))
+                {
+                    stillReferenced = true;
+                    break;
+                }
+            }
+
+            if (stillReferenced && !UiThemeApplier.IsFontDisposed(previous))
+            {
+                candidate.Dispose();
+                return previous;
+            }
+
+            previous.Dispose();
+        }
+
+        return candidate;
     }
+
+    private static Font CreatePreviewFontSafe(string familyName, float size, FontStyle style) =>
+        UiThemeApplier.CreateFontSafe(familyName, size, style);
 
     private static Color ParseOrDefault(string? hex, Color fallback) =>
         UiThemeColors.TryParseHex(hex, out var parsed) ? parsed : fallback;

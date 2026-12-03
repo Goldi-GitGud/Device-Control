@@ -26,6 +26,12 @@ public static class ConfigActionCatalog
 
     public const int MaxActionIdLength = 64;
 
+    public const string ProfileActionPrefix = "profile.";
+
+    public const int MaxProfileCount = 32;
+
+    public const int MaxProfileNameLength = 64;
+
     public static IReadOnlyList<string> DeviceActionIds { get; } = Array.AsReadOnly(
         new[]
         {
@@ -107,6 +113,11 @@ public static class ConfigActionCatalog
         string.Equals(id, PanicAll, StringComparison.Ordinal)
         || string.Equals(id, PanicRestore, StringComparison.Ordinal);
 
+    public static bool IsProfileActionId(string? id) =>
+        ConfigValidationRules.IsValidActionId(id)
+        && id!.StartsWith(ProfileActionPrefix, StringComparison.Ordinal)
+        && id.Length > ProfileActionPrefix.Length;
+
     public static bool TryParseDeviceAction(string? id, out ConfigDeviceKind device, out ConfigActionVerb verb)
     {
         device = default;
@@ -138,6 +149,19 @@ public static class ConfigActionCatalog
 
     public static string OffActionId(ConfigPanicCategory category) =>
         DeviceActionId(ToDeviceKind(category), ConfigActionVerb.Off);
+
+    public static string OffActionId(ConfigProfileTarget target) =>
+        target switch
+        {
+            ConfigProfileTarget.Mic => DeviceActionId(ConfigDeviceKind.Microphone, ConfigActionVerb.Off),
+            ConfigProfileTarget.Camera => DeviceActionId(ConfigDeviceKind.Camera, ConfigActionVerb.Off),
+            ConfigProfileTarget.Bluetooth => DeviceActionId(ConfigDeviceKind.Bluetooth, ConfigActionVerb.Off),
+            ConfigProfileTarget.Wifi => DeviceActionId(ConfigDeviceKind.Wifi, ConfigActionVerb.Off),
+            ConfigProfileTarget.Ethernet => DeviceActionId(ConfigDeviceKind.Ethernet, ConfigActionVerb.Off),
+            ConfigProfileTarget.Screen => ScreenOff,
+            ConfigProfileTarget.Obs => ObsPrivacyOff,
+            _ => throw new ArgumentOutOfRangeException(nameof(target), target, "unknown profile target"),
+        };
 
     public static ConfigDeviceKind ToDeviceKind(ConfigPanicCategory category) =>
         category switch

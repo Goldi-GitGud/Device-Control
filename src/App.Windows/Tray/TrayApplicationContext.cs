@@ -4,6 +4,7 @@ using DeviceControl.App.Windows.Hotkeys;
 using DeviceControl.App.Windows.Startup;
 using DeviceControl.App.Windows.Ui;
 using DeviceControl.Core.Actions;
+using DeviceControl.Core.Models;
 using DeviceControl.Core.Status;
 
 namespace DeviceControl.App.Windows.Tray;
@@ -20,6 +21,7 @@ public sealed class TrayApplicationContext : ApplicationContext
     private readonly Icon cutIcon;
     private readonly Control marshaller;
     private readonly ToolStripMenuItem statusItem;
+    private readonly ToolStripMenuItem profilesMenuItem;
     private readonly ShutdownSequence shutdown = new();
     private readonly List<(string Title, string Message)> pendingNotifications = new();
 
@@ -59,21 +61,30 @@ public sealed class TrayApplicationContext : ApplicationContext
 
         notifier = new TrayNotifier(uiDispatcher: marshaller.IsHandleCreated ? marshaller : null);
 
+        var isPortable = options.PortableRequested || AppPaths.IsPortableMode;
+
         host = new AppHost(
             configPath,
             new RawInputHotkeyProvider(),
             new ActionDispatcher(),
             notifier,
-            new AutostartRegistration(),
+            isPortable ? null : new AutostartRegistration(),
             executablePath,
             handlerProviders,
             guard,
-            enableRecovery: true);
+            enableRecovery: !isPortable,
+            portableMode: isPortable);
         settingsServices = new AppHostSettingsServices(host, host.RunActionAsync);
 
-        statusItem = new ToolStripMenuItem(TrayStatus.Describe(TrayStatusSnapshot.Empty))
+        var initialSnapshot = TrayStatusSnapshot.Empty with { IsPortableMode = isPortable };
+        statusItem = new ToolStripMenuItem(TrayStatus.Describe(initialSnapshot))
         {
             Enabled = false,
+        };
+        profilesMenuItem = new ToolStripMenuItem("Profiles")
+        {
+            Name = "profilesMenuItem",
+            Visible = false,
         };
 
         idleIcon = AppIcons.LoadIdleTrayIcon();
@@ -82,7 +93,7 @@ public sealed class TrayApplicationContext : ApplicationContext
         icon = new NotifyIcon
         {
             Icon = idleIcon,
-            Text = TrayStatus.Tooltip(TrayStatusSnapshot.Empty),
+            Text = TrayStatus.Tooltip(initialSnapshot),
             ContextMenuStrip = BuildMenu(),
         };
 
@@ -332,6 +343,7 @@ public sealed class TrayApplicationContext : ApplicationContext
             new ToolStripSeparator(),
             settings,
             restore,
+            profilesMenuItem,
             reload,
             openConfig,
             restoreDefaults,
@@ -354,6 +366,60 @@ public sealed class TrayApplicationContext : ApplicationContext
         {
             showingCutIcon = anyCut;
             icon.Icon = anyCut ? cutIcon : idleIcon;
+        }
+
+        RebuildProfilesMenu();
+    }
+
+    private void RebuildProfilesMenu()
+    {
+        var oldItems = new ToolStripItem[profilesMenuItem.DropDownItems.Count];
+        profilesMenuItem.DropDownItems.CopyTo(oldItems, 0);
+        profilesMenuItem.DropDownItems.Clear();
+        foreach (var old in oldItems)
+        {
+            old.Dispose();
+        }
+
+        var profiles = host.Config?.GetProfiles() ?? Array.Empty<ConfigProfile>();
+        if (profiles.Count == 0)
+        {
+            profilesMenuItem.Visible = false;
+            return;
+        }
+
+        foreach (var profile in profiles)
+        {
+            var profileId = profile.Id;
+            var profileName = string.IsNullOrWhiteSpace(profile.Name) ? profileId : profile.Name;
+            var item = new ToolStripMenuItem($"{profileName} ({profileId})");
+            item.Click += (_, _) => BeginRunProfile(profileId, profileName);
+            profilesMenuItem.DropDownItems.Add(item);
+        }
+
+        profilesMenuItem.Visible = true;
+    }
+
+    private async void BeginRunProfile(string profileId, string profileName)
+    {
+        try
+        {
+            using var budget = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+            var result = await host.RunActionAsync(profileId, "tray", budget.Token);
+            if (result.Status == ActionStatus.Failed)
+            {
+                notifier.Show(
+                    $"Device Control - {profileName}",
+                    result.Message ?? $"Profile '{profileName}' failed.");
+            }
+        }
+        catch (Exception exception)
+        {
+            TrayDiagnostics.Write(
+                $"profile '{profileId}' execution failed: " + exception.GetType().Name + ": " + exception.Message);
+            notifier.Show(
+                $"Device Control - {profileName}",
+                "Profile failed: " + exception.Message);
         }
     }
 

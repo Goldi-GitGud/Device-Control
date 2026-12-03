@@ -553,6 +553,7 @@ public sealed class AppHostTests
     [InlineData("obs.privacy.off", ActionLayer.UserSession, "obs")]
     [InlineData("obs.privacy.on", ActionLayer.UserSession, "obs")]
     [InlineData("obs.privacy.toggle", ActionLayer.UserSession, "obs")]
+    [InlineData("profile.meeting", ActionLayer.UserSession, "panic")]
     [InlineData("panic.all", ActionLayer.L2Device, "panic")]
     [InlineData("panic.restore", ActionLayer.L2Device, "panic")]
     [InlineData("launch.browser", ActionLayer.UserSession, "launch.browser")]
@@ -561,6 +562,85 @@ public sealed class AppHostTests
     {
         Assert.Equal(layer, AppHost.LayerFor(actionId));
         Assert.Equal(deviceKey, AppHost.DeviceKeyFor(actionId));
+    }
+
+    [Fact]
+    public async Task Profiles_ExecuteIncludedMemberActionsOnDirectRunAndHotkey()
+    {
+        var directory = NewTempDirectory();
+        var configPath = Path.Combine(directory, "config.json");
+        var recorded = new List<string>();
+        var gate = new object();
+
+        var doc = new ConfigDocument
+        {
+            Profiles = new[]
+            {
+                new ConfigProfile
+                {
+                    Id = "profile.meeting",
+                    Name = "Meeting Privacy",
+                    Includes = new[] { ConfigProfileTarget.Mic, ConfigProfileTarget.Screen },
+                },
+            },
+            Triggers = new[]
+            {
+                new ConfigTrigger { Hotkey = "Ctrl+Alt+F9", Action = "profile.meeting" },
+            },
+        };
+        Assert.True(ConfigWriter.Save(configPath, doc).IsSuccess);
+
+        var micHandler = new CallbackHandler("mic-test", () =>
+        {
+            lock (gate) { recorded.Add("mic.off"); }
+            return ActionHandlerResult.Ok("muted");
+        });
+        var screenHandler = new CallbackHandler("screen-test", () =>
+        {
+            lock (gate) { recorded.Add("screen.off"); }
+            return ActionHandlerResult.Ok("curtain-on");
+        });
+
+        using var harness = CreateHost(configPath);
+        harness.Host.RegisterHandlers(registry =>
+        {
+            registry.Register("mic.off", micHandler);
+            registry.Register("screen.off", screenHandler);
+        });
+
+        try
+        {
+            var start = harness.Host.Start();
+            Assert.True(start.Success);
+
+            var run = await harness.Host.RunActionAsync("profile.meeting", AppHost.UiTrigger);
+            Assert.Equal(ActionStatus.Ok, run.Status);
+            Assert.Equal("2/2 off", run.VerifiedState);
+            lock (gate)
+            {
+                Assert.Contains("mic.off", recorded);
+                Assert.Contains("screen.off", recorded);
+            }
+
+            // Wait past the 300 ms ActionDispatcher repeat-guard window before re-triggering via hotkey.
+            await Task.Delay(350);
+            harness.Hotkeys.Raise(HotkeyParser.Parse("Ctrl+Alt+F9"), "profile.meeting");
+
+            await WaitUntilAsync(
+                () =>
+                {
+                    lock (gate)
+                    {
+                        return recorded.Count == 4;
+                    }
+                },
+                "hotkey-triggered profile execution");
+        }
+        finally
+        {
+            harness.Host.Shutdown();
+            Directory.Delete(directory, recursive: true);
+        }
     }
 
     private static HostHarness CreateHost(
@@ -679,5 +759,13 @@ public sealed class AppHostTests
                 registry.Register(trigger.Action, new RecordingActionHandler(ActionHandlerResult.Ok("ok")));
             }
         }
+    }
+
+    private sealed class CallbackHandler(string mechanism, Func<ActionHandlerResult> onRun) : IActionHandler
+    {
+        public string Mechanism => mechanism;
+
+        public ValueTask<ActionHandlerResult> ExecuteAsync(ActionContext context, CancellationToken cancellationToken) =>
+            ValueTask.FromResult(onRun());
     }
 }

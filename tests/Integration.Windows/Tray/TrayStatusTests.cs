@@ -144,4 +144,24 @@ public sealed class TrayStatusTests
 
         Assert.Contains("1 hotkey warning(s)", warningTooltip, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void PortableMode_UsesPortableDescriptionAndTooltipPrefix()
+    {
+        var snapshot = new TrayStatusSnapshot(
+            ConfigValid: true,
+            TriggerCount: 3,
+            HotkeysRunning: true,
+            ConfigErrorCount: 0,
+            DeviceStatusSummary: "Off: Mic",
+            IsPortableMode: true);
+
+        var description = TrayStatus.Describe(snapshot);
+        var tooltip = TrayStatus.Tooltip(snapshot);
+
+        Assert.Contains(TrayStatus.PortableActionsNote, description, StringComparison.Ordinal);
+        Assert.DoesNotContain(TrayStatus.DeviceActionsNote, description, StringComparison.Ordinal);
+        Assert.True(tooltip.Length <= TrayStatus.TooltipMaxLength, tooltip);
+        Assert.StartsWith("Portable | Hotkeys (3) | Off: Mic", tooltip, StringComparison.Ordinal);
+    }
 }

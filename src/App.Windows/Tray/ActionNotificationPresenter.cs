@@ -62,6 +62,12 @@ public sealed class ActionNotificationPresenter : IActionObserver
             };
         }
 
+        if (ConfigActionCatalog.IsScreenAction(completed.ActionId)
+            && !string.IsNullOrWhiteSpace(completed.Result.Detail))
+        {
+            return "Device Control - Privacy Curtain warning";
+        }
+
         return TitleFor(completed.ActionId);
     }
 

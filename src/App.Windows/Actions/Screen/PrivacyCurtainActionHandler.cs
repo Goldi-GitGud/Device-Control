@@ -100,6 +100,15 @@ public sealed class PrivacyCurtainActionHandler : IActionHandler, IDisposable
         }
 
         var displayWord = coveredMonitors == 1 ? "display" : "displays";
+        var imageWarning = surface.LastImageWarning;
+        if (!string.IsNullOrWhiteSpace(imageWarning))
+        {
+            return ActionHandlerResult.Ok(
+                verifiedState: "off",
+                message: $"Privacy curtain covering {coveredMonitors} {displayWord} (black fallback \u2014 custom image failed to load: {imageWarning})",
+                detail: imageWarning);
+        }
+
         return ActionHandlerResult.Ok(
             verifiedState: "off",
             message: $"Privacy curtain covering {coveredMonitors} {displayWord}");

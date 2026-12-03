@@ -221,6 +221,8 @@ internal sealed class FakeSettingsHostServices : ISettingsHostServices
 
     public ActionStatusTracker StatusTracker { get; } = new();
 
+    public bool IsPortableMode { get; set; }
+
     public IHotkeyConflictChecker ConflictChecker { get; set; } = new NoOpConflictChecker();
 
     public ConfigLoadResult LoadResultToReturn { get; set; } =

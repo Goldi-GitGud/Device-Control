@@ -68,7 +68,7 @@ public sealed class ServiceSetupPage : SettingsPageBase
             AutoSize = true,
             AutoSizeMode = AutoSizeMode.GrowAndShrink,
             ColumnCount = 1,
-            RowCount = 4,
+            RowCount = 5,
             Margin = new Padding(0),
             Padding = new Padding(0),
         };
@@ -77,6 +77,18 @@ public sealed class ServiceSetupPage : SettingsPageBase
         rootLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         rootLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         rootLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        rootLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+
+        var portableModeBanner = CreateWrappingLabel(
+            "Portable mode is active: Device Control is running without the Windows service and stores settings, themes, OBS configuration, and logs in the local data\\ folder. " +
+            "Cameras, WiFi, and Ethernet require installing the Windows service; logon autostart is disabled in portable mode so no registry startup entries are written.");
+        portableModeBanner.Name = "portableModeBanner";
+        portableModeBanner.AccessibleName = "Portable mode notice";
+        portableModeBanner.BorderStyle = BorderStyle.FixedSingle;
+        portableModeBanner.Padding = new Padding(10, 8, 10, 8);
+        portableModeBanner.Margin = new Padding(0, 0, 0, 10);
+        portableModeBanner.Visible = services.IsPortableMode;
+        UiThemeApplier.UpdateSemanticColors(portableModeBanner, SystemColors.Info, SystemColors.InfoText);
 
         // 1. Startup section
         autostartCheckBox = new CheckBox
@@ -86,12 +98,15 @@ public sealed class ServiceSetupPage : SettingsPageBase
             AutoSize = true,
             Margin = new Padding(0, 0, 0, 4),
             TabIndex = 0,
+            Enabled = !services.IsPortableMode,
         };
         autostartCheckBox.CheckedChanged += OnAutostartCheckedChanged;
 
         var startupNote = CreateWrappingLabel(
-            "Starts the tray icon and global hotkeys in your user session at sign-in without requiring administrator rights. " +
-            "The Windows service starts automatically at system boot.",
+            services.IsPortableMode
+                ? "Logon autostart is disabled in portable mode so no Windows registry startup entry is created."
+                : "Starts the tray icon and global hotkeys in your user session at sign-in without requiring administrator rights. " +
+                    "The Windows service starts automatically at system boot.",
             isSecondary: true);
 
         var startupGroup = CreateSectionGroup("Startup", [autostartCheckBox, startupNote]);
@@ -258,10 +273,11 @@ public sealed class ServiceSetupPage : SettingsPageBase
             "Service Status & Management",
             [statusRow, statusDetailLabel, actionButtonsFlow, actionFeedbackLabel, firstRunPanel]);
 
-        rootLayout.Controls.Add(startupGroup, 0, 0);
-        rootLayout.Controls.Add(rationaleGroup, 0, 1);
-        rootLayout.Controls.Add(trustGroup, 0, 2);
-        rootLayout.Controls.Add(managementGroup, 0, 3);
+        rootLayout.Controls.Add(portableModeBanner, 0, 0);
+        rootLayout.Controls.Add(startupGroup, 0, 1);
+        rootLayout.Controls.Add(rationaleGroup, 0, 2);
+        rootLayout.Controls.Add(trustGroup, 0, 3);
+        rootLayout.Controls.Add(managementGroup, 0, 4);
 
         Controls.Add(rootLayout);
 

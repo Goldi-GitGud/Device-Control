@@ -7,7 +7,8 @@ public readonly record struct TrayStatusSnapshot(
     int ConfigErrorCount,
     int HotkeyWarningCount = 0,
     int DegradedHandlerCount = 0,
-    string? DeviceStatusSummary = null)
+    string? DeviceStatusSummary = null,
+    bool IsPortableMode = false)
 {
     public static TrayStatusSnapshot Empty { get; } = new(false, 0, false, 0);
 }
@@ -16,6 +17,9 @@ public static class TrayStatus
 {
     public const string DeviceActionsNote =
         "Device actions (M3): mic, camera, Bluetooth, WiFi, Ethernet, Lockdown, Privacy Curtain.";
+
+    public const string PortableActionsNote =
+        "Portable mode (no service): mic, Bluetooth, Privacy Curtain, OBS, local profiles. Camera/WiFi/Ethernet require the Windows service.";
 
     public const int TooltipMaxLength = 63;
 
@@ -61,7 +65,8 @@ public static class TrayStatus
             state += $" {snapshot.DegradedHandlerCount} action provider(s) failed, see the log.";
         }
 
-        var text = state + " " + DeviceActionsNote;
+        var actionsNote = snapshot.IsPortableMode ? PortableActionsNote : DeviceActionsNote;
+        var text = state + " " + actionsNote;
         if (!string.IsNullOrWhiteSpace(snapshot.DeviceStatusSummary))
         {
             var summary = snapshot.DeviceStatusSummary.Trim();
@@ -80,9 +85,10 @@ public static class TrayStatus
             && !string.IsNullOrWhiteSpace(snapshot.DeviceStatusSummary))
         {
             var summary = snapshot.DeviceStatusSummary.Trim();
+            var prefix = snapshot.IsPortableMode ? "Portable | " : string.Empty;
             var tooltip = snapshot.TriggerCount > 0
-                ? $"Hotkeys ({snapshot.TriggerCount}) | {summary}"
-                : summary;
+                ? $"{prefix}Hotkeys ({snapshot.TriggerCount}) | {summary}"
+                : $"{prefix}{summary}";
             return Truncate(tooltip, TooltipMaxLength);
         }
 

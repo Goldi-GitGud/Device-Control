@@ -113,8 +113,8 @@ public sealed class SettingsWiringTests
                 services,
                 confirmDiscard: (_, _) => false,
                 themePath: temp.PathFor("theme.json"));
-            Assert.Equal(new Size(800, 540), form.MinimumSize);
-            Assert.Equal(new Size(1000, 680), form.ClientSize);
+            Assert.Equal(new Size(860, 580), form.MinimumSize);
+            Assert.Equal(new Size(1160, 760), form.ClientSize);
 
             var expectedOrder = new[] { "status", "shortcuts", "panic", "hardware", "logs", "service", "appearance" };
             Assert.Equal(expectedOrder, form.Controller.Pages.Select(p => p.PageId).ToArray());

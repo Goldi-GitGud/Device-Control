@@ -52,7 +52,10 @@ public sealed class AppHost : IDisposable
     private readonly IActionHandler panicRestoreHandler;
     private readonly Action<string> diagnostics;
     private readonly bool enableRecovery;
+    private readonly bool portableMode;
     private readonly UnavailableActionHandler unavailable = new(UnavailableBuildLabel);
+    private int portableMicNeedsRestore;
+    private int portableBluetoothNeedsRestore;
     private readonly List<Action<ActionHandlerRegistry>> explicitRegistrations = new();
     private readonly object gate = new();
     private readonly object registryGate = new();
@@ -86,7 +89,8 @@ public sealed class AppHost : IDisposable
         IReadOnlyList<IActionHandlerProvider>? handlerProviders = null,
         SingleInstanceGuard? instanceGuard = null,
         Action<string>? diagnostics = null,
-        bool enableRecovery = false)
+        bool enableRecovery = false,
+        bool portableMode = false)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(configPath);
         ArgumentNullException.ThrowIfNull(hotkeys);
@@ -103,6 +107,7 @@ public sealed class AppHost : IDisposable
         this.instanceGuard = instanceGuard;
         this.diagnostics = diagnostics ?? TrayDiagnostics.Write;
         this.enableRecovery = enableRecovery;
+        this.portableMode = portableMode;
         presenter = new ActionNotificationPresenter(notifications);
         panicHandler = new PanicActionHandler(
             () => Config?.Settings.Panic ?? new ConfigPanic(),
@@ -112,6 +117,8 @@ public sealed class AppHost : IDisposable
     }
 
     public string ConfigPath => configPath;
+
+    public bool IsPortableMode => portableMode;
 
     public ConfigDocument? Config => Volatile.Read(ref config);
 
@@ -163,6 +170,7 @@ public sealed class AppHost : IDisposable
 
         dispatcher.Completed += presenter.OnCompleted;
         dispatcher.Completed += statusTracker.OnCompleted;
+        dispatcher.Completed += TrackPortableLocalAction;
         hotkeys.Pressed += OnHotkeyPressed;
 
         Monitor.Enter(reloadGate);
@@ -279,7 +287,8 @@ public sealed class AppHost : IDisposable
                 lastErrors.Count,
                 lastWarningCount,
                 lastDegradedCount,
-                statusSummary);
+                statusSummary,
+                portableMode);
         }
     }
 
@@ -292,6 +301,11 @@ public sealed class AppHost : IDisposable
         var reporter = Volatile.Read(ref recovery);
         if (reporter is null)
         {
+            if (portableMode)
+            {
+                return await RestorePortableAsync(cancellationToken).ConfigureAwait(false);
+            }
+
             return RecoveryRestoreOutcome.Unavailable(
                 "Recovery is not enabled in this session.");
         }
@@ -350,6 +364,10 @@ public sealed class AppHost : IDisposable
 
         StopRecovery();
         DisarmMicGuard();
+        if (portableMode)
+        {
+            RestorePortableSessionOnShutdown();
+        }
         DismissAndDisposePrivacyCurtain();
         DisposeAudioProviders();
 
@@ -365,6 +383,15 @@ public sealed class AppHost : IDisposable
         try
         {
             dispatcher.Completed -= statusTracker.OnCompleted;
+        }
+        catch (Exception)
+        {
+            // Same as above.
+        }
+
+        try
+        {
+            dispatcher.Completed -= TrackPortableLocalAction;
         }
         catch (Exception)
         {
@@ -457,6 +484,11 @@ public sealed class AppHost : IDisposable
         if (ConfigActionCatalog.IsObsAction(actionId))
         {
             return "obs";
+        }
+
+        if (ConfigActionCatalog.IsProfileActionId(actionId))
+        {
+            return "panic";
         }
 
         return ConfigActionCatalog.IsPanicAction(actionId)
@@ -721,7 +753,7 @@ public sealed class AppHost : IDisposable
 
     private void StartRecovery()
     {
-        if (!enableRecovery || log is null || Volatile.Read(ref recovery) is not null)
+        if (portableMode || !enableRecovery || log is null || Volatile.Read(ref recovery) is not null)
         {
             return;
         }
@@ -923,6 +955,23 @@ public sealed class AppHost : IDisposable
 
     private bool UndoLocally(string actionId)
     {
+        using var budget = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        return UndoLocallyCoreAsync(
+                actionId,
+                "recovery",
+                catchCancellation: true,
+                budget.Token)
+            .AsTask()
+            .GetAwaiter()
+            .GetResult();
+    }
+
+    private async ValueTask<bool> UndoLocallyCoreAsync(
+        string actionId,
+        string trigger,
+        bool catchCancellation,
+        CancellationToken cancellationToken)
+    {
         IActionHandler? handler;
         lock (registryGate)
         {
@@ -937,16 +986,15 @@ public sealed class AppHost : IDisposable
 
         try
         {
-            using var budget = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-            var result = handler.ExecuteAsync(
+            var result = await handler.ExecuteAsync(
                 new ActionContext
                 {
                     ActionId = actionId,
                     DeviceKey = DeviceKeyFor(actionId),
                     Layer = LayerFor(actionId),
-                    Trigger = "recovery",
+                    Trigger = trigger,
                 },
-                budget.Token).AsTask().GetAwaiter().GetResult();
+                cancellationToken).ConfigureAwait(false);
 
             if (result.Status is ActionStatus.Ok or ActionStatus.Partial)
             {
@@ -964,6 +1012,10 @@ public sealed class AppHost : IDisposable
                 "recovery.local_undo_failed");
             return false;
         }
+        catch (OperationCanceledException) when (!catchCancellation)
+        {
+            throw;
+        }
         catch (Exception exception)
         {
             TryLog(
@@ -973,6 +1025,148 @@ public sealed class AppHost : IDisposable
                 "recovery.local_undo_failed");
             return false;
         }
+    }
+
+    private async ValueTask<RecoveryRestoreOutcome> RestorePortableAsync(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var snapshot = statusTracker.GetSnapshot();
+        var micNeedsRestore = Volatile.Read(ref portableMicNeedsRestore) == 1
+            || snapshot.Families.TryGetValue(ConfigDeviceKind.Microphone, out var micStatus)
+            && micStatus.State == VerifiedActionState.Off;
+        var bluetoothNeedsRestore = Volatile.Read(ref portableBluetoothNeedsRestore) == 1
+            || snapshot.Families.TryGetValue(ConfigDeviceKind.Bluetooth, out var bluetoothStatus)
+            && bluetoothStatus.State == VerifiedActionState.Off;
+
+        var restored = 0;
+        var failed = 0;
+        var remaining = 0;
+
+        if (micNeedsRestore)
+        {
+            if (await UndoLocallyCoreAsync(
+                    MicActionHandler.OnActionId,
+                    "restore",
+                    catchCancellation: false,
+                    cancellationToken).ConfigureAwait(false))
+            {
+                Interlocked.Exchange(ref portableMicNeedsRestore, 0);
+                restored++;
+            }
+            else
+            {
+                failed++;
+                remaining++;
+            }
+        }
+
+        if (bluetoothNeedsRestore)
+        {
+            if (await UndoLocallyCoreAsync(
+                    BluetoothActionHandler.OnActionId,
+                    "restore",
+                    catchCancellation: false,
+                    cancellationToken).ConfigureAwait(false))
+            {
+                Interlocked.Exchange(ref portableBluetoothNeedsRestore, 0);
+                restored++;
+            }
+            else
+            {
+                failed++;
+                remaining++;
+            }
+        }
+
+        var outcome = RecoveryRestoreOutcome.FromCounts(restored, skipped: 0, failed, remaining, refusal: null);
+        if (outcome.CompletedFully)
+        {
+            statusTracker.RecordRestoreCompleted(completedFully: true, message: outcome.Describe());
+        }
+
+        return outcome;
+    }
+
+    private void RestorePortableSessionOnShutdown()
+    {
+        var snapshot = statusTracker.GetSnapshot();
+        var micNeedsRestore = Volatile.Read(ref portableMicNeedsRestore) == 1
+            || snapshot.Families.TryGetValue(ConfigDeviceKind.Microphone, out var micStatus)
+            && micStatus.State == VerifiedActionState.Off;
+        var bluetoothNeedsRestore = Volatile.Read(ref portableBluetoothNeedsRestore) == 1
+            || snapshot.Families.TryGetValue(ConfigDeviceKind.Bluetooth, out var bluetoothStatus)
+            && bluetoothStatus.State == VerifiedActionState.Off;
+
+        if (micNeedsRestore && UndoMicrophoneLocally())
+        {
+            Interlocked.Exchange(ref portableMicNeedsRestore, 0);
+        }
+
+        if (bluetoothNeedsRestore && UndoBluetoothLocally())
+        {
+            Interlocked.Exchange(ref portableBluetoothNeedsRestore, 0);
+        }
+    }
+
+    private void TrackPortableLocalAction(ActionCompleted completed)
+    {
+        if (!portableMode || completed.Result.Failure == ActionFailureKind.SuppressedByRepeatGuard)
+        {
+            return;
+        }
+
+        if (!ConfigActionCatalog.TryParseDeviceAction(completed.ActionId, out var family, out var verb))
+        {
+            return;
+        }
+
+        if (family is not (ConfigDeviceKind.Microphone or ConfigDeviceKind.Bluetooth))
+        {
+            return;
+        }
+
+        if (completed.Result.Status is not (ActionStatus.Ok or ActionStatus.Partial))
+        {
+            return;
+        }
+
+        var nextState = ResolvePortableChangeFlag(family, completed.Result, verb);
+        if (nextState is null)
+        {
+            return;
+        }
+
+        var value = nextState.Value ? 1 : 0;
+        if (family == ConfigDeviceKind.Microphone)
+        {
+            Interlocked.Exchange(ref portableMicNeedsRestore, value);
+        }
+        else
+        {
+            Interlocked.Exchange(ref portableBluetoothNeedsRestore, value);
+        }
+    }
+
+    private bool? ResolvePortableChangeFlag(ConfigDeviceKind family, ActionResult result, ConfigActionVerb verb)
+    {
+        var derived = statusTracker.GetFamily(family).State;
+        if (derived == VerifiedActionState.Off)
+        {
+            return true;
+        }
+
+        if (derived == VerifiedActionState.On)
+        {
+            return false;
+        }
+
+        return verb switch
+        {
+            ConfigActionVerb.Off => true,
+            ConfigActionVerb.On when result.Status == ActionStatus.Ok => false,
+            _ => null,
+        };
     }
 
     private void ApplyLogging(ConfigDocument document)
@@ -990,7 +1184,7 @@ public sealed class AppHost : IDisposable
 
     private void ApplyAutostart(ConfigDocument document)
     {
-        if (autostart is null || string.IsNullOrWhiteSpace(executablePath))
+        if (portableMode || autostart is null || string.IsNullOrWhiteSpace(executablePath))
         {
             return;
         }
@@ -1046,6 +1240,32 @@ public sealed class AppHost : IDisposable
         var fresh = new ActionHandlerRegistry();
         fresh.Register(PanicActionHandler.ActionId, panicHandler);
         fresh.Register(ConfigActionCatalog.PanicRestore, panicRestoreHandler);
+        foreach (var profile in document.GetProfiles())
+        {
+            if (!string.IsNullOrWhiteSpace(profile.Id))
+            {
+                fresh.Register(
+                    profile.Id,
+                    new ProfileActionHandler(profile, ExecutePanicMemberAsync, dispatcher.Options.PanicTimeout));
+            }
+        }
+
+        if (portableMode)
+        {
+            var serviceRequired = new PortableServiceRequiredHandler();
+            fresh.Register(CameraActionHandler.OffActionId, serviceRequired);
+            fresh.Register(CameraActionHandler.OnActionId, serviceRequired);
+            fresh.Register(CameraActionHandler.ToggleActionId, serviceRequired);
+
+            fresh.Register(NetworkActionHandler.WifiOffActionId, serviceRequired);
+            fresh.Register(NetworkActionHandler.WifiOnActionId, serviceRequired);
+            fresh.Register(NetworkActionHandler.WifiToggleActionId, serviceRequired);
+
+            fresh.Register(NetworkActionHandler.EthernetOffActionId, serviceRequired);
+            fresh.Register(NetworkActionHandler.EthernetOnActionId, serviceRequired);
+            fresh.Register(NetworkActionHandler.EthernetToggleActionId, serviceRequired);
+        }
+
         var degraded = 0;
 
         foreach (var configure in explicitSnapshot)
@@ -1224,6 +1444,7 @@ public sealed class AppHost : IDisposable
 
     private TimeSpan? TimeoutFor(string actionId) =>
         string.Equals(actionId, ConfigActionCatalog.PanicAll, StringComparison.Ordinal)
+            || ConfigActionCatalog.IsProfileActionId(actionId)
             ? dispatcher.Options.PanicTimeout
             : string.Equals(actionId, ConfigActionCatalog.PanicRestore, StringComparison.Ordinal)
                 ? PanicRestoreTimeout

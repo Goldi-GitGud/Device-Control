@@ -63,11 +63,12 @@ public sealed class StatusDashboardPage : SettingsPageBase
             AutoSize = true,
             AutoSizeMode = AutoSizeMode.GrowAndShrink,
             ColumnCount = 1,
-            RowCount = 3,
+            RowCount = 4,
             Margin = new Padding(0, 0, 0, 8),
             Padding = new Padding(0),
         };
         headerLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+        headerLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         headerLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         headerLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         headerLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
@@ -143,9 +144,31 @@ public sealed class StatusDashboardPage : SettingsPageBase
         globalActionsFlow.Controls.Add(restoreAllButton);
         globalActionsFlow.Controls.Add(lastPanicLabel);
 
+        var portableModeBanner = new Label
+        {
+            Name = "portableModeBanner",
+            AccessibleName = "Portable mode notice",
+            Text =
+                "Portable mode is active (no Windows service). Settings, themes, OBS config, and logs are saved in the data\\ folder beside the executable. " +
+                "Microphone mute, Bluetooth toggle, Privacy Curtain, OBS privacy scene, and local profiles work normally; cameras, WiFi, and Ethernet require the installed Windows service.",
+            AutoSize = true,
+            MaximumSize = new Size(620, 0),
+            BorderStyle = BorderStyle.FixedSingle,
+            Padding = new Padding(8, 6, 8, 6),
+            Margin = new Padding(0, 6, 0, 2),
+            Visible = services.IsPortableMode,
+        };
+        UiThemeApplier.UpdateSemanticColors(portableModeBanner, SystemColors.Info, SystemColors.InfoText);
+        headerLayout.SizeChanged += (_, _) =>
+        {
+            var available = Math.Max(320, headerLayout.ClientSize.Width - portableModeBanner.Margin.Horizontal);
+            portableModeBanner.MaximumSize = new Size(available, 0);
+        };
+
         headerLayout.Controls.Add(titleLabel, 0, 0);
         headerLayout.Controls.Add(subtitleLabel, 0, 1);
         headerLayout.Controls.Add(globalActionsFlow, 0, 2);
+        headerLayout.Controls.Add(portableModeBanner, 0, 3);
 
         var cardsScrollHost = new Panel
         {

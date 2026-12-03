@@ -27,6 +27,25 @@ internal static class ConfigNormalizer
             triggers[i] = trigger with { Hotkey = (trigger.Hotkey ?? string.Empty).Trim() };
         }
 
+        IReadOnlyList<ConfigProfile>? profiles = null;
+        if (config.Profiles is { Count: > 0 } declaredProfiles)
+        {
+            var normalizedProfiles = new ConfigProfile[declaredProfiles.Count];
+            for (var i = 0; i < normalizedProfiles.Length; i++)
+            {
+                var profile = declaredProfiles[i] ?? new ConfigProfile();
+                var profileIncludes = (profile.Includes ?? Array.Empty<ConfigProfileTarget>()).ToArray();
+                normalizedProfiles[i] = profile with
+                {
+                    Id = (profile.Id ?? string.Empty).Trim(),
+                    Name = (profile.Name ?? string.Empty).Trim(),
+                    Includes = Array.AsReadOnly(profileIncludes),
+                };
+            }
+
+            profiles = Array.AsReadOnly(normalizedProfiles);
+        }
+
         return config with
         {
             Settings = settings with
@@ -36,6 +55,7 @@ internal static class ConfigNormalizer
             },
             Actions = Array.AsReadOnly(actions),
             Triggers = Array.AsReadOnly(triggers),
+            Profiles = profiles,
         };
     }
 

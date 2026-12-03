@@ -1,0 +1,401 @@
+using DeviceControl.Core.Actions;
+
+namespace DeviceControl.Core.Panic;
+
+internal sealed class CompositeActionExecutor
+{
+    private static readonly TimeSpan CancellationSettleWindow = TimeSpan.FromMilliseconds(20);
+
+    private readonly string label;
+    private readonly string emptyMessage;
+    private readonly string emptyDetail;
+    private readonly Func<IReadOnlyList<string>> resolveMemberActionIds;
+    private readonly Func<string, string, CancellationToken, Task<ActionResult>> executeMemberAsync;
+    private readonly TimeSpan globalTimeout;
+
+    public CompositeActionExecutor(
+        string label,
+        string emptyMessage,
+        string emptyDetail,
+        Func<IReadOnlyList<string>> resolveMemberActionIds,
+        Func<string, string, CancellationToken, Task<ActionResult>> executeMemberAsync,
+        TimeSpan globalTimeout)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(label);
+        ArgumentException.ThrowIfNullOrWhiteSpace(emptyMessage);
+        ArgumentException.ThrowIfNullOrWhiteSpace(emptyDetail);
+        ArgumentNullException.ThrowIfNull(resolveMemberActionIds);
+        ArgumentNullException.ThrowIfNull(executeMemberAsync);
+
+        ValidateTimeout(globalTimeout);
+
+        this.label = label;
+        this.emptyMessage = emptyMessage;
+        this.emptyDetail = emptyDetail;
+        this.resolveMemberActionIds = resolveMemberActionIds;
+        this.executeMemberAsync = executeMemberAsync;
+        this.globalTimeout = globalTimeout;
+    }
+
+    public async ValueTask<ActionHandlerResult> ExecuteAsync(
+        ActionContext context,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var memberActionIds = resolveMemberActionIds();
+        if (memberActionIds.Count == 0)
+        {
+            return ActionHandlerResult.Failed(message: emptyMessage, detail: emptyDetail);
+        }
+
+        using var timeoutCts = globalTimeout == Timeout.InfiniteTimeSpan
+            ? new CancellationTokenSource()
+            : new CancellationTokenSource(globalTimeout);
+        using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeoutCts.Token);
+
+        var memberTasks = new Task<ActionItemResult>[memberActionIds.Count];
+        for (var i = 0; i < memberActionIds.Count; i++)
+        {
+            var memberActionId = memberActionIds[i];
+            memberTasks[i] = Task.Run(
+                () => RunMemberAsync(memberActionId, context.Trigger, timeoutCts, cancellationToken, linkedCts.Token),
+                CancellationToken.None);
+        }
+
+        var allTasks = Task.WhenAll(memberTasks);
+        var timedOut = false;
+
+        try
+        {
+            await allTasks.WaitAsync(linkedCts.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (timeoutCts.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+        {
+            timedOut = true;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            foreach (var memberTask in memberTasks)
+            {
+                ObserveTask(memberTask);
+            }
+
+            throw;
+        }
+
+        if (timedOut)
+        {
+            await SettleCancelledMembersAsync(memberTasks).ConfigureAwait(false);
+        }
+
+        var items = CollectItemResults(memberActionIds, memberTasks);
+        return BuildAggregateResult(items, timedOut);
+    }
+
+    private async Task<ActionItemResult> RunMemberAsync(
+        string memberActionId,
+        string trigger,
+        CancellationTokenSource timeoutCts,
+        CancellationToken callerToken,
+        CancellationToken linkedToken)
+    {
+        try
+        {
+            var result = await executeMemberAsync(memberActionId, trigger, linkedToken).ConfigureAwait(false);
+            var panickedOnTimeout = timeoutCts.IsCancellationRequested && !callerToken.IsCancellationRequested;
+            return MapMemberResult(memberActionId, result, panickedOnTimeout);
+        }
+        catch (OperationCanceledException) when (timeoutCts.IsCancellationRequested && !callerToken.IsCancellationRequested)
+        {
+            return CreateTimeoutItem(memberActionId);
+        }
+        catch (OperationCanceledException) when (callerToken.IsCancellationRequested)
+        {
+            return new ActionItemResult
+            {
+                ItemId = memberActionId,
+                Status = ActionStatus.Failed,
+                Message = $"{memberActionId} was cancelled.",
+            };
+        }
+        catch (Exception ex)
+        {
+            return new ActionItemResult
+            {
+                ItemId = memberActionId,
+                Status = ActionStatus.Failed,
+                Message = $"{memberActionId} threw {ex.GetType().Name}.",
+                Detail = $"{ex.GetType().Name}: {ex.Message}",
+            };
+        }
+    }
+
+    private ActionItemResult MapMemberResult(
+        string memberActionId,
+        ActionResult? result,
+        bool panickedOnTimeout)
+    {
+        if (result is null)
+        {
+            return new ActionItemResult
+            {
+                ItemId = memberActionId,
+                Status = ActionStatus.Failed,
+                Message = $"{memberActionId} returned no result.",
+                Detail = "The member executor returned null.",
+            };
+        }
+
+        if (result.Failure is { } failure)
+        {
+            if (panickedOnTimeout && failure == ActionFailureKind.Cancelled)
+            {
+                return CreateTimeoutItem(memberActionId, result.Detail ?? result.Message);
+            }
+
+            return new ActionItemResult
+            {
+                ItemId = memberActionId,
+                Status = ActionStatus.Failed,
+                VerifiedState = result.VerifiedState,
+                Message = ResolveFailureMessage(memberActionId, result),
+                Detail = result.Detail ?? failure.ToString(),
+            };
+        }
+
+        if (result.Status == ActionStatus.Ok)
+        {
+            if (string.IsNullOrWhiteSpace(result.VerifiedState))
+            {
+                return new ActionItemResult
+                {
+                    ItemId = memberActionId,
+                    Status = ActionStatus.Failed,
+                    Message = $"{memberActionId} reported Ok without a verified state.",
+                    Detail = result.Detail ?? result.Message,
+                };
+            }
+
+            return new ActionItemResult
+            {
+                ItemId = memberActionId,
+                Status = ActionStatus.Ok,
+                VerifiedState = result.VerifiedState,
+                Message = result.Message,
+                Detail = result.Detail,
+            };
+        }
+
+        if (result.Status == ActionStatus.Partial)
+        {
+            return new ActionItemResult
+            {
+                ItemId = memberActionId,
+                Status = ActionStatus.Partial,
+                VerifiedState = result.VerifiedState,
+                Message = result.Message ?? $"{memberActionId} completed partially.",
+                Detail = result.Detail,
+            };
+        }
+
+        return new ActionItemResult
+        {
+            ItemId = memberActionId,
+            Status = ActionStatus.Failed,
+            VerifiedState = result.VerifiedState,
+            Message = ResolveFailureMessage(memberActionId, result),
+            Detail = result.Detail,
+        };
+    }
+
+    private static async Task SettleCancelledMembersAsync(Task<ActionItemResult>[] memberTasks)
+    {
+        var pending = memberTasks.Where(static t => !t.IsCompleted).ToArray();
+        if (pending.Length == 0)
+        {
+            return;
+        }
+
+        try
+        {
+            await Task.WhenAll(pending).WaitAsync(CancellationSettleWindow).ConfigureAwait(false);
+        }
+        catch (TimeoutException)
+        {
+            // Non-cooperative member ignored cancellation; collect honest timeout entries below.
+        }
+        catch
+        {
+            // Individual task exceptions are handled via task inspection/observation.
+        }
+    }
+
+    private ActionItemResult[] CollectItemResults(
+        IReadOnlyList<string> memberActionIds,
+        Task<ActionItemResult>[] memberTasks)
+    {
+        var items = new ActionItemResult[memberActionIds.Count];
+        for (var i = 0; i < memberTasks.Length; i++)
+        {
+            var task = memberTasks[i];
+            if (task.IsCompletedSuccessfully)
+            {
+                items[i] = task.Result;
+            }
+            else if (task.IsFaulted)
+            {
+                var ex = task.Exception?.GetBaseException();
+                items[i] = new ActionItemResult
+                {
+                    ItemId = memberActionIds[i],
+                    Status = ActionStatus.Failed,
+                    Message = ex is null
+                        ? $"{memberActionIds[i]} failed unexpectedly."
+                        : $"{memberActionIds[i]} threw {ex.GetType().Name}.",
+                    Detail = ex is null ? null : $"{ex.GetType().Name}: {ex.Message}",
+                };
+            }
+            else
+            {
+                ObserveTask(task);
+                items[i] = CreateTimeoutItem(memberActionIds[i]);
+            }
+        }
+
+        return items;
+    }
+
+    private ActionHandlerResult BuildAggregateResult(ActionItemResult[] items, bool timedOut)
+    {
+        var total = items.Length;
+        var okCount = 0;
+        var partialCount = 0;
+        var failedCount = 0;
+        List<string>? issueIds = null;
+
+        foreach (var item in items)
+        {
+            switch (item.Status)
+            {
+                case ActionStatus.Ok:
+                    okCount++;
+                    break;
+                case ActionStatus.Partial:
+                    partialCount++;
+                    (issueIds ??= new List<string>()).Add(item.ItemId);
+                    break;
+                default:
+                    failedCount++;
+                    (issueIds ??= new List<string>()).Add(item.ItemId);
+                    break;
+            }
+        }
+
+        var issueParts = new List<string>(2);
+        if (partialCount > 0)
+        {
+            issueParts.Add($"{partialCount} partial");
+        }
+
+        if (failedCount > 0)
+        {
+            issueParts.Add($"{failedCount} failed");
+        }
+
+        var verifiedState = issueParts.Count == 0
+            ? $"{okCount}/{total} off"
+            : $"{okCount}/{total} off, {string.Join(", ", issueParts)}";
+
+        string message;
+        if (issueParts.Count == 0)
+        {
+            message = $"{label} verified: {okCount}/{total} off.";
+        }
+        else if (okCount == 0 && partialCount == 0)
+        {
+            message = timedOut
+                ? $"{label} timed out after {FormatTimeout(globalTimeout)}: 0/{total} off ({string.Join(", ", issueParts)})."
+                : $"{label} failed: 0/{total} off ({string.Join(", ", issueParts)}).";
+        }
+        else
+        {
+            var issuesLabel = string.Join(", ", issueIds!);
+            message = timedOut
+                ? $"{label} timed out after {FormatTimeout(globalTimeout)}: {okCount}/{total} off ({string.Join(", ", issueParts)}: {issuesLabel})."
+                : $"{label} partial: {okCount}/{total} off ({string.Join(", ", issueParts)}: {issuesLabel}).";
+        }
+
+        var detail = string.Join("; ", items.Select(FormatItemDetail));
+        return ActionHandlerResult.FromItems(verifiedState, items, message, detail);
+    }
+
+    private ActionItemResult CreateTimeoutItem(string memberActionId, string? detail = null) =>
+        new()
+        {
+            ItemId = memberActionId,
+            Status = ActionStatus.Failed,
+            Message = $"Timed out after {FormatTimeout(globalTimeout)}.",
+            Detail = detail ?? $"Member '{memberActionId}' did not finish within the {FormatTimeout(globalTimeout)} budget.",
+        };
+
+    private static string ResolveFailureMessage(string memberActionId, ActionResult result)
+    {
+        if (!string.IsNullOrWhiteSpace(result.Message))
+        {
+            return result.Message;
+        }
+
+        return result.Failure is { } failure
+            ? $"{memberActionId} failed ({failure})."
+            : $"{memberActionId} failed.";
+    }
+
+    private static string FormatItemDetail(ActionItemResult item)
+    {
+        if (item.Status == ActionStatus.Ok)
+        {
+            return $"{item.ItemId}=ok ({item.VerifiedState})";
+        }
+
+        var summary = item.Message ?? item.VerifiedState ?? "failed";
+        return $"{item.ItemId}={item.Status.ToString().ToLowerInvariant()} ({summary})";
+    }
+
+    private static string FormatTimeout(TimeSpan timeout) =>
+        timeout.TotalSeconds >= 1
+            ? $"{timeout.TotalSeconds:0.#}s"
+            : $"{timeout.TotalMilliseconds:0}ms";
+
+    private static void ValidateTimeout(TimeSpan globalTimeout)
+    {
+        if (globalTimeout == Timeout.InfiniteTimeSpan)
+        {
+            return;
+        }
+
+        if (globalTimeout <= TimeSpan.Zero || globalTimeout > ActionDispatcher.MaximumTimeout)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(globalTimeout),
+                globalTimeout,
+                "Composite timeout must be positive (within timer limits) or Timeout.InfiniteTimeSpan.");
+        }
+    }
+
+    private static void ObserveTask(Task task)
+    {
+        if (task.IsCompleted)
+        {
+            _ = task.Exception;
+            return;
+        }
+
+        _ = task.ContinueWith(
+            static completed => _ = completed.Exception,
+            CancellationToken.None,
+            TaskContinuationOptions.ExecuteSynchronously,
+            TaskScheduler.Default);
+    }
+}

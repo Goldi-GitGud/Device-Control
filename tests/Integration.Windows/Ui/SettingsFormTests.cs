@@ -2,6 +2,7 @@ using System.Drawing;
 using System.Windows.Forms;
 using DeviceControl.App.Windows.Startup;
 using DeviceControl.App.Windows.Ui;
+using DeviceControl.App.Windows.Ui.Theme;
 using DeviceControl.Core.Config;
 using DeviceControl.Core.Models;
 using Xunit;
@@ -319,6 +320,109 @@ public sealed class SettingsFormTests
             Assert.False(form.Visible);
             Assert.False(pageA.IsDirty);
         });
+    }
+
+    [Fact]
+    public void CustomFontTheme_NavigatesAcrossAllTabsIncludingShortcutsOnOpenAndReopen()
+    {
+        StaTestRunner.Run(() =>
+        {
+            using var tempDir = new TempUiDirectory("custom-font-repro");
+            var themePath = tempDir.PathFor("theme.json");
+            var theme = UiTheme.Dark with
+            {
+                FontFamily = "Arial Rounded MT Bold",
+                FontSize = 9.75f,
+            };
+            UiThemeStore.Save(themePath, theme);
+
+            var services = new FakeSettingsHostServices
+            {
+                LoadResultToReturn = ConfigLoader.Parse(
+                    "{\"schemaVersion\":1,\"actions\":[{\"id\":\"mic.toggle\",\"type\":\"device\",\"device\":\"auto\"},{\"id\":\"panic.all\",\"type\":\"panic\"},{\"id\":\"launch.app\",\"type\":\"launch\",\"executable\":\"C:\\\\Windows\\\\System32\\\\notepad.exe\"}],\"triggers\":[{\"hotkey\":\"Ctrl+Alt+M\",\"action\":\"mic.toggle\"},{\"hotkey\":\"Ctrl+Alt+P\",\"action\":\"panic.all\"}]}"),
+            };
+            Assert.True(services.LoadResultToReturn.IsSuccess, string.Join("; ", services.LoadResultToReturn.Errors));
+
+            using (var form = SettingsForm.CreateDefault(services, (_, _) => true, themePath))
+            {
+                form.Show();
+                Application.DoEvents();
+
+                Assert.True(form.SelectPage("shortcuts"));
+                Application.DoEvents();
+                AssertValidFontsRecursive(form);
+
+                Assert.True(form.SelectPage("appearance"));
+                Application.DoEvents();
+
+                Assert.True(form.SelectPage("shortcuts"));
+                Application.DoEvents();
+
+                foreach (var page in form.Controller.Pages)
+                {
+                    Assert.True(form.SelectPage(page.PageId));
+                    Application.DoEvents();
+                    AssertValidFontsRecursive(form);
+                }
+
+                form.Close();
+            }
+
+            using (var reopened = SettingsForm.CreateDefault(services, (_, _) => true, themePath))
+            {
+                reopened.Show();
+                Application.DoEvents();
+
+                Assert.True(reopened.SelectPage("shortcuts"));
+                Application.DoEvents();
+
+                foreach (var page in reopened.Controller.Pages)
+                {
+                    Assert.True(reopened.SelectPage(page.PageId));
+                    Application.DoEvents();
+                    AssertValidFontsRecursive(reopened);
+                }
+
+                reopened.Close();
+            }
+
+            // Also verify picking a custom font live inside AppearancePage, applying, and switching directly to Shortcuts.
+            var freshThemePath = tempDir.PathFor("live-font-theme.json");
+            var appearance = new AppearancePage(
+                services,
+                freshThemePath,
+                pickFont: _ => ("Arial Rounded MT Bold", 9.75f));
+            var shortcuts = new DeviceControl.App.Windows.Ui.Shortcuts.ShortcutsPage(services, _ => null);
+            using (var liveForm = new SettingsForm(
+                services,
+                new ISettingsPage[] { appearance, shortcuts },
+                confirmDiscard: (_, _) => true,
+                ownsPages: true))
+            {
+                liveForm.Show();
+                Assert.True(liveForm.SelectPage("appearance"));
+                Application.DoEvents();
+
+                FindButton(liveForm, "Choose Font").PerformClick();
+                Application.DoEvents();
+                Assert.True(liveForm.TryApply().IsSuccess);
+
+                Assert.True(liveForm.SelectPage("shortcuts"));
+                Application.DoEvents();
+                AssertValidFontsRecursive(liveForm);
+
+                liveForm.Close();
+            }
+        });
+    }
+
+    private static void AssertValidFontsRecursive(Control root)
+    {
+        Assert.True(root.Font.Height > 0);
+        foreach (Control child in root.Controls)
+        {
+            AssertValidFontsRecursive(child);
+        }
     }
 
     private static Button FindButton(Control root, string accessibleName)

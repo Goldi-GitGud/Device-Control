@@ -419,6 +419,107 @@ public sealed class UiThemeApplierTests
         });
     }
 
+    [Fact]
+    public void Apply_RepeatedSameCustomFontAndChildReparenting_NeverLeavesDisposedFontOnControls()
+    {
+        StaTestRunner.Run(() =>
+        {
+            var customFontTheme = UiTheme.Dark with
+            {
+                FontFamily = "Arial Rounded MT Bold",
+                FontSize = 9.75f,
+            };
+
+            using var form = new Form();
+            using var page = new UserControl();
+            var label = new Label { Text = "Shortcut hint" };
+            var button = new Button { Text = "Apply" };
+            page.Controls.Add(label);
+            page.Controls.Add(button);
+
+            // Apply once unparented (page owns font), apply again (value equality must not dispose active font),
+            // then reparent into form and apply on form (page's inherited font must reset cleanly first).
+            UiThemeApplier.Apply(page, customFontTheme);
+            UiThemeApplier.Apply(page, customFontTheme);
+
+            Assert.True(page.Font.Height > 0);
+            Assert.True(label.Font.Height > 0);
+
+            form.Controls.Add(page);
+            UiThemeApplier.Apply(form, customFontTheme);
+            UiThemeApplier.RefreshDynamicSubtree(page);
+            UiThemeApplier.Apply(form, customFontTheme);
+
+            using var bmp = new Bitmap(32, 32);
+            using var g = Graphics.FromImage(bmp);
+            Assert.True(form.Font.Height > 0);
+            Assert.True(page.Font.Height > 0);
+            Assert.True(label.Font.Height > 0);
+            Assert.True(button.Font.Height > 0);
+            Assert.True(g.MeasureString(label.Text, label.Font).Width > 0);
+            Assert.True(g.MeasureString(button.Text, button.Font).Width > 0);
+        });
+    }
+
+    [Fact]
+    public void Apply_DarkMode_EnablesOwnerDrawOnTablesAndDropDownsAndRestoresOnSystem()
+    {
+        StaTestRunner.Run(() =>
+        {
+            using var form = new Form();
+            var listView = new ListView
+            {
+                View = View.Details,
+                GridLines = true,
+            };
+            listView.Columns.Add("Hotkey", 120);
+            listView.Columns.Add("Action", 120);
+            listView.Items.Add(new ListViewItem(new[] { "Ctrl+Alt+M", "Lockdown All" }));
+
+            var comboBox = new ComboBox
+            {
+                DropDownStyle = ComboBoxStyle.DropDownList,
+                FormattingEnabled = true,
+            };
+            comboBox.Format += (_, e) =>
+            {
+                if (string.Equals(e.ListItem as string, "panic.all", StringComparison.Ordinal))
+                {
+                    e.Value = "Lockdown All";
+                }
+            };
+            comboBox.Items.Add("panic.all");
+            comboBox.SelectedIndex = 0;
+
+            var grid = new DataGridView();
+            grid.Columns.Add("Col", "Column");
+
+            form.Controls.Add(listView);
+            form.Controls.Add(comboBox);
+            form.Controls.Add(grid);
+            _ = form.Handle;
+            _ = listView.Handle;
+            _ = comboBox.Handle;
+            _ = grid.Handle;
+
+            UiThemeApplier.Apply(form, UiTheme.Dark);
+
+            Assert.True(listView.OwnerDraw);
+            Assert.Equal(DrawMode.OwnerDrawFixed, comboBox.DrawMode);
+            Assert.True(comboBox.ItemHeight >= comboBox.Font.Height + 4);
+            Assert.Equal("Lockdown All", comboBox.GetItemText(comboBox.Items[0]));
+            Assert.Equal(
+                ColorTranslator.FromHtml(UiTheme.Dark.Card).ToArgb(),
+                grid.ColumnHeadersDefaultCellStyle.SelectionBackColor.ToArgb());
+            Assert.Equal(DataGridViewHeaderBorderStyle.Single, grid.ColumnHeadersBorderStyle);
+
+            UiThemeApplier.Apply(form, UiTheme.SystemDefault);
+
+            Assert.False(listView.OwnerDraw);
+            Assert.Equal(DrawMode.Normal, comboBox.DrawMode);
+        });
+    }
+
     private static T? FindControlByName<T>(Control root, string name)
         where T : Control
     {

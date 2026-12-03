@@ -29,6 +29,7 @@ public sealed class SettingsForm : Form
 
     private UiTheme activeTheme = UiTheme.SystemDefault;
     private string? themeSaveError;
+    private bool themeApplied;
     private bool updatingNavigation;
     private bool closeConfirmed;
     private Icon? windowIcon;
@@ -354,10 +355,23 @@ public sealed class SettingsForm : Form
             confirmDiscard,
             ownsPages: true);
         form.SuspendLayout();
-        form.MinimumSize = new Size(800, 540);
-        form.ClientSize = new Size(1000, 680);
+        form.MinimumSize = new Size(860, 580);
+        form.ClientSize = new Size(1160, 760);
         form.ResumeLayout(performLayout: true);
         return form;
+    }
+
+    protected override void OnShown(EventArgs e)
+    {
+        base.OnShown(e);
+
+        var workArea = Screen.FromControl(this).WorkingArea;
+        if (workArea.Width > 0 && workArea.Height > 0 && (Width > workArea.Width || Height > workArea.Height))
+        {
+            Size = new Size(
+                Math.Min(Width, workArea.Width),
+                Math.Min(Height, workArea.Height));
+        }
     }
 
     protected override void OnHandleCreated(EventArgs e)
@@ -527,7 +541,10 @@ public sealed class SettingsForm : Form
             pageHostPanel.Controls.Clear();
             targetView.Dock = DockStyle.Fill;
             pageHostPanel.Controls.Add(targetView);
-            UiThemeApplier.Apply(targetView, activeTheme);
+            if (themeApplied)
+            {
+                UiThemeApplier.RefreshDynamicSubtree(targetView);
+            }
         }
         finally
         {
@@ -538,12 +555,12 @@ public sealed class SettingsForm : Form
     private void ApplyTheme(UiTheme theme)
     {
         activeTheme = theme;
+        themeApplied = true;
         if (IsDisposed || Disposing)
         {
             return;
         }
 
-        UiThemeApplier.Apply(this, theme);
         foreach (var page in controller.Pages)
         {
             if (!ReferenceEquals(page.View.Parent, pageHostPanel))
@@ -551,6 +568,9 @@ public sealed class SettingsForm : Form
                 UiThemeApplier.Apply(page.View, theme);
             }
         }
+
+        // Apply on the form last so SettingsForm owns the highest theme sequence for RefreshDynamicSubtree.
+        UiThemeApplier.Apply(this, theme);
 
         UpdateBanner();
     }

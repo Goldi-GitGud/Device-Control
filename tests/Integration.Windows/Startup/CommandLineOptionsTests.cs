@@ -40,6 +40,38 @@ public sealed class CommandLineOptionsTests
 
         Assert.False(options.RestoreRequested);
         Assert.False(options.ShutdownRequested);
+        Assert.False(options.PortableRequested);
         Assert.Equal(AppPaths.DefaultConfigPath, options.ConfigPath);
+    }
+
+    [Theory]
+    [InlineData("--portable")]
+    [InlineData("--PORTABLE")]
+    public void PortableFlag_SetsPortableRequestedWithoutError(string flag)
+    {
+        var options = CommandLineOptions.Parse([flag]);
+
+        Assert.True(options.PortableRequested);
+        Assert.Null(options.Error);
+    }
+
+    [Fact]
+    public void PortableFlag_CombinesWithConfigPath()
+    {
+        var options = CommandLineOptions.Parse(["--portable", "--config", @"C:\portable\config.json"]);
+
+        Assert.True(options.PortableRequested);
+        Assert.Equal(@"C:\portable\config.json", options.ConfigPath);
+        Assert.Null(options.Error);
+    }
+
+    [Fact]
+    public void PortableFlag_IsNotTriggeredByConfigPathValue()
+    {
+        var options = CommandLineOptions.Parse(["--config", "--portable"]);
+
+        Assert.False(options.PortableRequested);
+        Assert.Equal("--portable", options.ConfigPath);
+        Assert.Null(options.Error);
     }
 }

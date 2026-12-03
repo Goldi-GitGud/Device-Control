@@ -10,6 +10,7 @@
     <SupportedOSPlatformVersion>10.0.19041.0</SupportedOSPlatformVersion>
     <OutputType>WinExe</OutputType>
     <UseWindowsForms>true</UseWindowsForms>
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
     <RootNamespace>DeviceControl.App.Windows</RootNamespace>
     <AssemblyName>DeviceControl.App.Windows</AssemblyName>
     <ApplicationIcon>Assets\DeviceControl.ico</ApplicationIcon>

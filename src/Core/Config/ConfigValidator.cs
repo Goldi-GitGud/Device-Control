@@ -1,5 +1,4 @@
 using System.Text.Json;
-using DeviceControl.Core.Hotkeys;
 using DeviceControl.Core.Models;
 
 namespace DeviceControl.Core.Config;
@@ -7,15 +6,9 @@ namespace DeviceControl.Core.Config;
 internal static class ConfigValidator
 {
     private const string RootPath = "$";
-    private const int MaxPathLength = 1024;
-    private const int MaxArgumentCount = 64;
-    private const int MaxArgumentLength = 8192;
-
-    private static readonly string ActionIdRule =
-        $"must be 1-{ConfigActionCatalog.MaxActionIdLength} characters using lowercase letters, digits, '.', '_' or '-', starting with a letter or digit";
 
     private static readonly IReadOnlySet<string> RootKeys =
-        Keys("schemaVersion", "settings", "actions", "triggers");
+        Keys("schemaVersion", "settings", "actions", "triggers", "profiles");
 
     private static readonly IReadOnlySet<string> SettingsKeys =
         Keys("logging", "autostart", "panic");
@@ -26,6 +19,9 @@ internal static class ConfigValidator
 
     private static readonly IReadOnlySet<string> ActionKeys =
         Keys("id", "type", "device", "executable", "arguments", "file");
+
+    private static readonly IReadOnlySet<string> ProfileKeys =
+        Keys("id", "name", "includes");
 
     private static readonly IReadOnlySet<string> TriggerKeys = Keys("hotkey", "action");
 
@@ -52,6 +48,11 @@ internal static class ConfigValidator
         if (rootProperties.TryGetValue("actions", out var actions))
         {
             ValidateActions(actions, declaredIds, errors);
+        }
+
+        if (rootProperties.TryGetValue("profiles", out var profiles))
+        {
+            ValidateProfiles(profiles, declaredIds, errors);
         }
 
         if (rootProperties.TryGetValue("triggers", out var triggers))
@@ -184,6 +185,170 @@ internal static class ConfigValidator
         }
     }
 
+    private static void ValidateProfiles(
+        JsonElement element,
+        HashSet<string> declaredIds,
+        List<ConfigError> errors)
+    {
+        if (element.ValueKind != JsonValueKind.Array)
+        {
+            Add(errors, "$.profiles", "expected an array");
+            return;
+        }
+
+        if (element.GetArrayLength() > ConfigActionCatalog.MaxProfileCount)
+        {
+            Add(errors, "$.profiles", $"must contain at most {ConfigActionCatalog.MaxProfileCount} profiles");
+            return;
+        }
+
+        var seenProfileIds = new Dictionary<string, int>(StringComparer.Ordinal);
+        var index = 0;
+        foreach (var item in element.EnumerateArray())
+        {
+            ValidateProfile(item, index, seenProfileIds, declaredIds, errors);
+            index++;
+        }
+    }
+
+    private static void ValidateProfile(
+        JsonElement element,
+        int index,
+        Dictionary<string, int> seenProfileIds,
+        HashSet<string> declaredIds,
+        List<ConfigError> errors)
+    {
+        var path = $"$.profiles[{index}]";
+        if (element.ValueKind != JsonValueKind.Object)
+        {
+            Add(errors, path, "expected a JSON object");
+            return;
+        }
+
+        var properties = ReadObject(element, path, ProfileKeys, errors);
+
+        var idPath = $"{path}.id";
+        if (!properties.TryGetValue("id", out var idElement))
+        {
+            Add(errors, idPath, "is required");
+        }
+        else if (idElement.ValueKind != JsonValueKind.String)
+        {
+            Add(errors, idPath, "expected a string");
+        }
+        else
+        {
+            var id = idElement.GetString();
+            if (ConfigValidationRules.ValidateActionId(id, idPath, errors))
+            {
+                if (!id!.StartsWith(ConfigActionCatalog.ProfileActionPrefix, StringComparison.Ordinal)
+                    || id.Length <= ConfigActionCatalog.ProfileActionPrefix.Length)
+                {
+                    Add(errors, idPath, $"profile id '{id}' must start with '{ConfigActionCatalog.ProfileActionPrefix}'");
+                }
+                else if (ConfigActionCatalog.IsBuiltIn(id))
+                {
+                    Add(errors, idPath, $"'{id}' is reserved for a built-in action");
+                }
+                else if (seenProfileIds.TryGetValue(id, out var firstProfile))
+                {
+                    Add(errors, idPath, $"duplicate profile id '{id}' (first declared at $.profiles[{firstProfile}].id)");
+                }
+                else if (declaredIds.Contains(id))
+                {
+                    Add(errors, idPath, $"profile id '{id}' conflicts with an existing action id");
+                }
+                else
+                {
+                    seenProfileIds.Add(id, index);
+                }
+
+                declaredIds.Add(id!);
+            }
+        }
+
+        var namePath = $"{path}.name";
+        if (!properties.TryGetValue("name", out var nameElement))
+        {
+            Add(errors, namePath, "is required");
+        }
+        else if (nameElement.ValueKind != JsonValueKind.String)
+        {
+            Add(errors, namePath, "expected a string");
+        }
+        else
+        {
+            var name = nameElement.GetString();
+            if (string.IsNullOrWhiteSpace(name))
+            {
+                Add(errors, namePath, "must not be empty");
+            }
+            else if (name.Length > ConfigActionCatalog.MaxProfileNameLength)
+            {
+                Add(errors, namePath, $"must be at most {ConfigActionCatalog.MaxProfileNameLength} characters");
+            }
+            else if (name.Any(char.IsControl))
+            {
+                Add(errors, namePath, "must not contain control characters");
+            }
+        }
+
+        var includesPath = $"{path}.includes";
+        if (!properties.TryGetValue("includes", out var includesElement))
+        {
+            Add(errors, includesPath, "is required");
+        }
+        else if (includesElement.ValueKind != JsonValueKind.Array)
+        {
+            Add(errors, includesPath, "expected an array");
+        }
+        else if (includesElement.GetArrayLength() == 0)
+        {
+            Add(errors, includesPath, "must include at least one target");
+        }
+        else
+        {
+            var seenTargets = new Dictionary<string, int>(StringComparer.Ordinal);
+            var targetIndex = 0;
+            foreach (var item in includesElement.EnumerateArray())
+            {
+                var itemPath = $"{includesPath}[{targetIndex}]";
+                if (item.ValueKind != JsonValueKind.String)
+                {
+                    Add(errors, itemPath, "expected a string");
+                }
+                else
+                {
+                    var text = item.GetString();
+                    if (!TryParseNamed<ConfigProfileTarget>(text, out _))
+                    {
+                        Add(
+                            errors,
+                            itemPath,
+                            $"unknown profile target '{text}' (expected one of: {DescribeNames<ConfigProfileTarget>()})");
+                    }
+                    else if (text is not null)
+                    {
+                        var canonical = text.ToLowerInvariant();
+                        if (seenTargets.TryGetValue(canonical, out var firstTarget))
+                        {
+                            Add(
+                                errors,
+                                itemPath,
+                                $"duplicate profile target '{canonical}' (first used at {includesPath}[{firstTarget}])");
+                        }
+                        else
+                        {
+                            seenTargets.Add(canonical, targetIndex);
+                        }
+                    }
+                }
+
+                targetIndex++;
+            }
+        }
+    }
+
     private static void ValidateAction(
         JsonElement element,
         int index,
@@ -215,7 +380,7 @@ internal static class ConfigValidator
         else
         {
             id = idElement.GetString();
-            idIsValid = ValidateActionId(id, idPath, errors);
+            idIsValid = ConfigValidationRules.ValidateActionId(id, idPath, errors);
 
             if (id is not null && id.Length > 0)
             {
@@ -400,7 +565,7 @@ internal static class ConfigValidator
         else
         {
             var hotkey = hotkeyElement.GetString();
-            if (ValidateHotkey(hotkey, $"{path}.hotkey", errors, out var combo))
+            if (ConfigValidationRules.ValidateHotkey(hotkey, $"{path}.hotkey", errors, out var combo))
             {
                 var canonical = combo.Canonical;
                 if (seenHotkeys.TryGetValue(canonical, out var first))
@@ -427,46 +592,12 @@ internal static class ConfigValidator
         }
         else
         {
-            var actionId = actionElement.GetString();
-            if (string.IsNullOrWhiteSpace(actionId))
-            {
-                Add(errors, $"{path}.action", "must not be empty");
-            }
-            else if (!string.Equals(actionId, actionId.Trim(), StringComparison.Ordinal))
-            {
-                Add(errors, $"{path}.action", "must not have leading or trailing whitespace");
-            }
-            else if (!knownIds.Contains(actionId))
-            {
-                Add(errors, $"{path}.action", $"unknown action id '{actionId}'");
-            }
+            ConfigValidationRules.ValidateTriggerActionReference(
+                actionElement.GetString(),
+                $"{path}.action",
+                knownIds,
+                errors);
         }
-    }
-
-    private static bool ValidateActionId(string? id, string path, List<ConfigError> errors)
-    {
-        if (string.IsNullOrEmpty(id) || id.Length > ConfigActionCatalog.MaxActionIdLength)
-        {
-            Add(errors, path, ActionIdRule);
-            return false;
-        }
-
-        if (!IsLowerAsciiLetterOrDigit(id[0]))
-        {
-            Add(errors, path, ActionIdRule);
-            return false;
-        }
-
-        foreach (var character in id)
-        {
-            if (!IsLowerAsciiLetterOrDigit(character) && character is not ('.' or '_' or '-'))
-            {
-                Add(errors, path, ActionIdRule);
-                return false;
-            }
-        }
-
-        return true;
     }
 
     private static void ValidateDeviceSelector(JsonElement element, string path, List<ConfigError> errors)
@@ -523,48 +654,8 @@ internal static class ConfigValidator
             return;
         }
 
-        var text = element.GetString();
-        if (string.IsNullOrWhiteSpace(text))
-        {
-            Add(errors, path, "must not be empty");
-            return;
-        }
-
-        if (text.Length > MaxPathLength)
-        {
-            Add(errors, path, $"must be at most {MaxPathLength} characters");
-            return;
-        }
-
-        if (text.Any(char.IsControl))
-        {
-            Add(errors, path, "must not contain control characters");
-            return;
-        }
-
-        if (!Path.IsPathFullyQualified(text))
-        {
-            // Rooted is not enough: "C:foo.exe" and "\foo.exe" resolve against the
-            // current directory, which for an autostarted tray app is System32.
-            Add(errors, path, $"{label} must be a fully qualified absolute path");
-            return;
-        }
-
-        if (Path.EndsInDirectorySeparator(text))
-        {
-            Add(errors, path, $"{label} must name a file, not a directory");
-            return;
-        }
-
-        if (IsDevicePath(text))
-        {
-            Add(errors, path, $"{label} must not be a device path");
-        }
+        ConfigValidationRules.ValidateAbsolutePathText(element.GetString(), path, label, errors);
     }
-
-    private static bool IsDevicePath(string path) =>
-        path.StartsWith(@"\\.\", StringComparison.Ordinal) ||
-        path.StartsWith(@"\\?\GLOBALROOT", StringComparison.OrdinalIgnoreCase);
 
     private static void ValidateArguments(JsonElement element, string path, List<ConfigError> errors)
     {
@@ -574,43 +665,21 @@ internal static class ConfigValidator
             return;
         }
 
-        if (element.GetArrayLength() > MaxArgumentCount)
+        if (element.GetArrayLength() > ConfigValidationRules.MaxArgumentCount)
         {
-            Add(errors, path, $"must contain at most {MaxArgumentCount} arguments");
+            Add(errors, path, $"must contain at most {ConfigValidationRules.MaxArgumentCount} arguments");
             return;
         }
 
         var index = 0;
         foreach (var item in element.EnumerateArray())
         {
-            if (item.ValueKind != JsonValueKind.String)
-            {
-                Add(errors, $"{path}[{index}]", "expected a string");
-            }
-            else if (item.GetString() is { Length: > MaxArgumentLength } text)
-            {
-                Add(errors, $"{path}[{index}]", $"must be at most {MaxArgumentLength} characters (was {text.Length})");
-            }
-
+            ConfigValidationRules.ValidateArgumentText(
+                item.ValueKind == JsonValueKind.String ? item.GetString() : null,
+                $"{path}[{index}]",
+                errors);
             index++;
         }
-    }
-
-    private static bool ValidateHotkey(
-        string? hotkey,
-        string path,
-        List<ConfigError> errors,
-        out HotkeyCombo combo)
-    {
-        // Delegate to the one parser the provider uses: validating characters here used to
-        // accept "M", "Ctrl+Banana" and "Ctrl+Ctrl+M", which then registered nothing.
-        if (HotkeyParser.TryParse(hotkey, out combo, out var message))
-        {
-            return true;
-        }
-
-        Add(errors, path, message);
-        return false;
     }
 
     private static void ValidateNamedValue<TEnum>(JsonElement element, string path, List<ConfigError> errors)
@@ -700,9 +769,6 @@ internal static class ConfigValidator
 
         return result;
     }
-
-    private static bool IsLowerAsciiLetterOrDigit(char character) =>
-        (character >= 'a' && character <= 'z') || (character >= '0' && character <= '9');
 
     private static IReadOnlySet<string> Keys(params string[] names) =>
         new HashSet<string>(names, StringComparer.Ordinal);

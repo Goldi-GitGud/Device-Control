@@ -4,9 +4,28 @@ public sealed record CommandLineOptions(
     string ConfigPath,
     string? Error,
     bool ShutdownRequested,
-    bool RestoreRequested = false)
+    bool RestoreRequested = false,
+    bool PortableRequested = false)
 {
     public static CommandLineOptions Default => new(AppPaths.DefaultConfigPath, null, false);
+
+    public static bool HasPortableFlag(IReadOnlyList<string>? args)
+    {
+        if (args is null)
+        {
+            return false;
+        }
+
+        for (var index = 0; index < args.Count; index++)
+        {
+            if (string.Equals(args[index], "--portable", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     public static CommandLineOptions Parse(IReadOnlyList<string> args)
     {
@@ -16,6 +35,7 @@ public sealed record CommandLineOptions(
         string? error = null;
         var shutdown = false;
         var restore = false;
+        var portable = false;
 
         for (var index = 0; index < args.Count; index++)
         {
@@ -58,6 +78,12 @@ public sealed record CommandLineOptions(
                 continue;
             }
 
+            if (string.Equals(argument, "--portable", StringComparison.OrdinalIgnoreCase))
+            {
+                portable = true;
+                continue;
+            }
+
             if (string.Equals(argument, "--restore", StringComparison.OrdinalIgnoreCase))
             {
                 restore = true;
@@ -68,6 +94,7 @@ public sealed record CommandLineOptions(
             configPath ?? AppPaths.DefaultConfigPath,
             error,
             shutdown,
-            restore && !shutdown);
+            restore && !shutdown,
+            portable);
     }
 }

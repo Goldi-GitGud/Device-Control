@@ -11,4 +11,8 @@ public sealed record ConfigDocument
     public IReadOnlyList<ConfigAction> Actions { get; init; } = Array.Empty<ConfigAction>();
 
     public IReadOnlyList<ConfigTrigger> Triggers { get; init; } = Array.Empty<ConfigTrigger>();
+
+    public IReadOnlyList<ConfigProfile>? Profiles { get; init; }
+
+    public IReadOnlyList<ConfigProfile> GetProfiles() => Profiles ?? Array.Empty<ConfigProfile>();
 }

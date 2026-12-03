@@ -12,8 +12,9 @@ A Windows privacy and device-control tray utility with automatic crash and reboo
 
 - **Global Hotkeys** — Trigger actions system-wide across desktop apps and games, with built-in conflict checks to catch shortcuts already reserved by Windows or another app.
 - **Controlled Devices** — Cut, restore, or toggle your microphone, camera, Bluetooth, WiFi, and Ethernet independently with verified OS status readback.
-- **Lockdown & Restore All** — Cut all selected device families together in a single action, or restore every active change at once from the hotkey, tray menu, or dashboard.
+- **Lockdown & Named Profiles** — Cut selected device families together in one step, create reusable custom **Profiles** for specific workflows, trigger them from hotkeys or the tray menu, and restore every active change at once.
 - **Automatic Recovery** — Turned-off devices never stay stuck off after an unexpected exit, freeze, crash, or reboot.
+- **Portable Service-Less Mode** — Run directly from any folder using `--portable` or a `portable.flag` file beside the executable without installing the Windows service or writing registry startup entries.
 - **Privacy Curtain** — Instantly cover every active monitor with a black screen or custom image while keeping a small restore banner visible only to you.
 - **OBS Privacy Scene** — Switch OBS Studio locally to a Privacy Scene and back on a hotkey over local OBS WebSocket v5 without covering your own monitor.
 - **App, Script & Audio Actions** — Launch applications, run PowerShell scripts, open files or folders, or play audio cues on a hotkey.
@@ -25,7 +26,8 @@ A Windows privacy and device-control tray utility with automatic crash and reboo
 ## What Is Supported
 
 - **Hotkeys:** Modifier combinations using `Ctrl`, `Alt`, `Shift`, and `Win` paired with letter, number, navigation, Numpad, or `F1`–`F12` keys, plus standalone `F13`–`F24` keys.
-- **Controlled Devices:** Microphone, Camera, Bluetooth, WiFi, and Ethernet (`off`, `on`, `toggle`, plus Lockdown `panic.all` and Restore All `panic.restore`).
+- **Controlled Devices:** Microphone, Camera, Bluetooth, WiFi, and Ethernet (`off`, `on`, `toggle`, plus Lockdown `panic.all`, custom `profile.<slug>` profiles, and Restore All `panic.restore`).
+- **Lockdown Profiles:** Up to 32 named profiles (`profile.<slug>`) combining any mix of `mic`, `camera`, `bluetooth`, `wifi`, `ethernet`, `screen`, and `obs`, configured in `Settings → Lockdown` (including a `Meeting Privacy` preset) and runnable from hotkeys or `Tray → Profiles`.
 - **Privacy Curtain:** Solid near-black screen as the default and automatic fallback, custom `.png`, `.jpg`, `.jpeg`, `.bmp`, and animated `.gif` files with `Fit`, `Stretch`, and `Center` scaling, plus covering either all monitors or the primary monitor only.
 - **OBS Privacy Scene:** `obs.privacy.off`, `obs.privacy.on`, and `obs.privacy.toggle` over local loopback OBS WebSocket v5 (`127.0.0.1`, `localhost`, `::1`, port `4455` by default), configured in `Settings → Appearance → OBS Scene...`.
 - **Audio Cues:** `.wav`, `.mp3`, `.m4a`, `.aac`, `.wma`, and `.flac` audio files.
@@ -33,6 +35,7 @@ A Windows privacy and device-control tray utility with automatic crash and reboo
 - **Appearance & Themes:** `System`, `Light`, `Dark` with native dark title bar, and `Custom` colors and fonts persisted in `%LocalAppData%\DeviceControl\theme.json`.
 - **Settings Tabs:** `Status`, `Shortcuts`, `Lockdown`, `Hardware`, `Logs`, `Service & Setup`, and `Appearance`.
 - **Operating System:** Windows 10 version 2004 (build 19041) or newer and Windows 11 x64.
+- **Portable Execution:** Optional `--portable` flag or `portable.flag` marker beside the executable, storing config, theme, OBS settings, and logs in `data\` beside the executable (`mic`, `bluetooth`, Privacy Curtain, OBS Privacy Scene, launches, audio cues, and local profiles run without the service; `camera`, `wifi`, and `ethernet` require the installed service).
 
 ---
 
@@ -53,7 +56,7 @@ Status never guesses `Off` from intent—each action reads back the real OS stat
 
 ### Lockdown & Automatic Recovery
 
-**Lockdown** (`panic.all`) runs `.off` actions in parallel for every family listed in `settings.panic.includes` within a 15 s composite budget and reports honest `Ok`, `Partial`, or `Failed` per-family results.
+**Lockdown** (`panic.all`) runs `.off` actions in parallel for every family listed in `settings.panic.includes` within a 15 s composite budget and reports honest `Ok`, `Partial`, or `Failed` per-family results. Custom **Named Profiles** (`profiles[]` in `config.json`, `profile.<slug>`) use the same parallel composite runner for any chosen combination of device cuts, Privacy Curtain (`screen.off`), and OBS Privacy Scene (`obs.privacy.off`), and appear under `Tray → Profiles` as well as in the **Shortcuts** dropdown.
 
 Before mutating hardware state, Device Control writes prior state atomically to `%ProgramData%\DeviceControl\state\state.json`. Active cuts are restored automatically through four layers of protection:
 
@@ -80,6 +83,8 @@ When streaming or recording with OBS Studio, `obs.privacy.off`, `obs.privacy.on`
 ### Privilege Split & Local Diagnostics
 
 Everyday actions—Raw Input hotkeys, Mic mute, Bluetooth radio toggle, Privacy Curtain, OBS Privacy Scene switching (`ws://127.0.0.1:4455`), launches, audio cues, and the Settings UI—run under your standard unprivileged user account without UAC prompts. Only hardware device disable/enable (`camera`, `wifi`, `ethernet`) and tamper-resistant recovery run inside `DeviceControlService` (`LocalSystem` in Session 0). The **Logs** tab reads local JSONL files and exports local sanitized diagnostic `.zip` bundles (redacting launch arguments and scrubbing `%USERPROFILE%` paths across config and exported logs) without sending any data off your machine (see [docs/trust-model.md](docs/trust-model.md)).
+
+When launched with `--portable` or when a `portable.flag` file is present beside `DeviceControl.App.Windows.exe`, Device Control skips connecting to `DeviceControlService`, keeps all configuration/theme/OBS/log files inside `<exe-dir>\data\`, disables Windows logon autostart writes, restores any locally muted microphones, Bluetooth cuts, and Privacy Curtain on **End Lockdown / Restore All** or clean exit, and immediately returns a clear service-required message if a camera, WiFi, or Ethernet action is invoked.
 
 ---
 
@@ -152,7 +157,8 @@ Pass `-RemoveData` to also remove `%ProgramData%\DeviceControl` (logs and state)
 
 | Flag | Behavior | Exit Codes |
 |---|---|---|
-| `--config <path>` (or `--config=<path>`) | Run the tray app against an explicit JSON configuration file instead of `%LocalAppData%\DeviceControl\config.json`. | `0` normal exit, `1` startup error |
+| `--config <path>` (or `--config=<path>`) | Run the tray app against an explicit JSON configuration file instead of `%LocalAppData%\DeviceControl\config.json` (or `data\config.json` in portable mode). | `0` normal exit, `1` startup error |
+| `--portable` | Start in service-less portable mode (also activated automatically when `portable.flag` exists beside the executable), storing settings, theme, OBS config, and logs in `data\` beside the executable and disabling registry logon autostart writes. Camera/WiFi/Ethernet actions require the installed service. | `0` normal exit, `1` startup error |
 | `--restore` | One-shot restore command: connects to `DeviceControlService` over IPC, triggers `restore` for all recorded mechanisms/devices, and exits without creating a tray icon. | `0` fully restored, `1` service answered with partial/failed/incomplete restore, `2` service unavailable or timed out |
 | `--shutdown` | Signals a running tray instance in the current user session to exit cleanly (performing its clean-exit restore) and waits up to 5 s. | `0` clean shutdown, `1` timed out waiting for exit, `2` no running instance found |
 

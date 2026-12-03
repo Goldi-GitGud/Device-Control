@@ -9,4 +9,6 @@ public interface IPrivacyCurtainSurface : IDisposable
     int ShowCurtain();
 
     void HideCurtain();
+
+    string? LastImageWarning => null;
 }
