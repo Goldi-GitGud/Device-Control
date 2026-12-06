@@ -10,6 +10,7 @@ using DeviceControl.App.Windows.Logging;
 using DeviceControl.App.Windows.Recovery;
 using DeviceControl.App.Windows.Status;
 using DeviceControl.App.Windows.Tray;
+using DeviceControl.App.Windows.Ui.Theme;
 using DeviceControl.Core.Actions;
 using DeviceControl.Core.Config;
 using DeviceControl.Core.Hotkeys;
@@ -84,6 +85,10 @@ public sealed class AppHost : IDisposable
 
     public event Action<bool>? PrivacyCurtainChanged;
 
+    public event Action<bool>? ShareMirrorChanged;
+
+    public event Action? PersistedStateChanged;
+
     public AppHost(
         string configPath,
         IHotkeyProvider hotkeys,
@@ -130,6 +135,11 @@ public sealed class AppHost : IDisposable
     public ActionStatusTracker StatusTracker => statusTracker;
 
     public bool IsPrivacyCurtainActive => Volatile.Read(ref screenHandler)?.IsActive ?? false;
+
+    public bool IsShareMirrorOpen => Volatile.Read(ref screenHandler)?.IsShareMirrorOpen ?? false;
+
+    public IReadOnlyList<string> PersistedFamilies =>
+        Volatile.Read(ref recovery)?.PersistedFamilies ?? Array.Empty<string>();
 
     public ActionHandlerRegistry Handlers
     {
@@ -282,6 +292,7 @@ public sealed class AppHost : IDisposable
         var statusSummary = ActionStatusFormatter.FormatTraySummary(
             statusTracker.GetSnapshot(),
             IsPrivacyCurtainActive);
+        var persistedFamilies = PersistedFamilies;
 
         lock (gate)
         {
@@ -293,7 +304,8 @@ public sealed class AppHost : IDisposable
                 lastWarningCount,
                 lastDegradedCount,
                 statusSummary,
-                portableMode);
+                portableMode,
+                persistedFamilies);
         }
     }
 
@@ -340,6 +352,74 @@ public sealed class AppHost : IDisposable
 
         var request = CreateActionRequest(actionId, trigger, includeActionTimeout: true);
         return dispatcher.EnqueueAsync(request, cancellationToken);
+    }
+
+    public bool OpenShareMirror(string? monitorDeviceName = null)
+    {
+        ThrowIfDisposed();
+        var handler = Volatile.Read(ref screenHandler);
+        if (handler is null)
+        {
+            return false;
+        }
+
+        var chosenMonitor = string.IsNullOrWhiteSpace(monitorDeviceName)
+            ? ResolveDefaultShareMirrorMonitor()
+            : monitorDeviceName.Trim();
+        return handler.OpenShareMirror(chosenMonitor);
+    }
+
+    public void CloseShareMirror()
+    {
+        if (Volatile.Read(ref disposed) != 0)
+        {
+            return;
+        }
+
+        Volatile.Read(ref screenHandler)?.CloseShareMirror();
+    }
+
+    public bool ToggleShareMirror(string? monitorDeviceName = null)
+    {
+        ThrowIfDisposed();
+        var handler = Volatile.Read(ref screenHandler);
+        if (handler is null)
+        {
+            return false;
+        }
+
+        if (handler.IsShareMirrorOpen)
+        {
+            handler.CloseShareMirror();
+            return false;
+        }
+
+        var chosenMonitor = string.IsNullOrWhiteSpace(monitorDeviceName)
+            ? ResolveDefaultShareMirrorMonitor()
+            : monitorDeviceName.Trim();
+        return handler.OpenShareMirror(chosenMonitor);
+    }
+
+    public void SetShareMirrorMonitor(string? monitorDeviceName)
+    {
+        if (Volatile.Read(ref disposed) != 0)
+        {
+            return;
+        }
+
+        Volatile.Read(ref screenHandler)?.SetShareMirrorMonitor(monitorDeviceName);
+    }
+
+    private string? ResolveDefaultShareMirrorMonitor()
+    {
+        try
+        {
+            return UiThemeStore.LoadOrDefault(AppPaths.DefaultThemePath).Theme.ShareMirrorMonitorDeviceName;
+        }
+        catch (Exception)
+        {
+            return null;
+        }
     }
 
     public void Shutdown()
@@ -799,16 +879,17 @@ public sealed class AppHost : IDisposable
                         StringComparison.Ordinal)
                     ? UndoBluetoothLocally()
                     : UndoMicrophoneLocally(),
-                client: client);
+                client: client,
+                persistenceProvider: () => Config?.Settings.EffectivePersistence() ?? ConfigPersistence.Default);
 
             // Camera and network hardware cuts run in session 0. Dedicated per-family on-demand
             // non-persistent IpcClient instances let camera, WiFi, and Ethernet run
             // concurrently during panic.all without serializing behind each other or blocking
             // heartbeats, and close immediately after each request so they never hold idle
             // server slots or hit IdleTimeout.
-            var camera = new CameraActionHandler(new IpcActionChannel(camClient, log.Logger));
-            var wifi = new NetworkActionHandler(new IpcActionChannel(wifiActionClient, log.Logger));
-            var ethernet = new NetworkActionHandler(new IpcActionChannel(ethernetActionClient, log.Logger));
+            var camera = new CameraActionHandler(new IpcActionChannel(camClient, log.Logger, ResolveIpcExecutionOptions));
+            var wifi = new NetworkActionHandler(new IpcActionChannel(wifiActionClient, log.Logger, ResolveIpcExecutionOptions));
+            var ethernet = new NetworkActionHandler(new IpcActionChannel(ethernetActionClient, log.Logger, ResolveIpcExecutionOptions));
             RegisterHandlers(registry =>
             {
                 registry.Register(CameraActionHandler.OffActionId, camera);
@@ -824,9 +905,10 @@ public sealed class AppHost : IDisposable
                 registry.Register(NetworkActionHandler.EthernetToggleActionId, ethernet);
             });
 
-            var vcamChannel = new IpcActionChannel(vcamClient, log.Logger);
+            var vcamChannel = new IpcActionChannel(vcamClient, log.Logger, ResolveIpcExecutionOptions);
             Volatile.Write(ref virtualCameraChannel, vcamChannel);
 
+            reporter.PersistedFamiliesChanged += OnReporterPersistedFamiliesChanged;
             dispatcher.Completed += reporter.OnCompleted;
             Volatile.Write(ref cameraClient, camClient);
             Volatile.Write(ref virtualCameraClient, vcamClient);
@@ -906,6 +988,7 @@ public sealed class AppHost : IDisposable
         {
             try
             {
+                reporter.PersistedFamiliesChanged -= OnReporterPersistedFamiliesChanged;
                 dispatcher.Completed -= reporter.OnCompleted;
             }
             catch (Exception)
@@ -1122,6 +1205,7 @@ public sealed class AppHost : IDisposable
 
     private void RestorePortableSessionOnShutdown()
     {
+        var persistence = Config?.Settings.EffectivePersistence() ?? ConfigPersistence.Default;
         var snapshot = statusTracker.GetSnapshot();
         var micNeedsRestore = Volatile.Read(ref portableMicNeedsRestore) == 1
             || snapshot.Families.TryGetValue(ConfigDeviceKind.Microphone, out var micStatus)
@@ -1130,12 +1214,16 @@ public sealed class AppHost : IDisposable
             || snapshot.Families.TryGetValue(ConfigDeviceKind.Bluetooth, out var bluetoothStatus)
             && bluetoothStatus.State == VerifiedActionState.Off;
 
-        if (micNeedsRestore && UndoMicrophoneLocally())
+        if (micNeedsRestore
+            && !(persistence.Mic?.StayOffOnCleanExit ?? false)
+            && UndoMicrophoneLocally())
         {
             Interlocked.Exchange(ref portableMicNeedsRestore, 0);
         }
 
-        if (bluetoothNeedsRestore && UndoBluetoothLocally())
+        if (bluetoothNeedsRestore
+            && !(persistence.Bluetooth?.StayOffOnCleanExit ?? false)
+            && UndoBluetoothLocally())
         {
             Interlocked.Exchange(ref portableBluetoothNeedsRestore, 0);
         }
@@ -1351,12 +1439,14 @@ public sealed class AppHost : IDisposable
         if (previous is not null)
         {
             previous.ActiveChanged -= OnScreenHandlerActiveChanged;
+            previous.ShareMirrorChanged -= OnScreenHandlerShareMirrorChanged;
         }
 
         Volatile.Write(ref screenHandler, next);
         if (next is not null)
         {
             next.ActiveChanged += OnScreenHandlerActiveChanged;
+            next.ShareMirrorChanged += OnScreenHandlerShareMirrorChanged;
         }
     }
 
@@ -1377,6 +1467,15 @@ public sealed class AppHost : IDisposable
         try
         {
             handler.ActiveChanged -= OnScreenHandlerActiveChanged;
+            handler.ShareMirrorChanged -= OnScreenHandlerShareMirrorChanged;
+        }
+        catch (Exception)
+        {
+        }
+
+        try
+        {
+            handler.CloseShareMirror();
         }
         catch (Exception)
         {
@@ -1467,7 +1566,41 @@ public sealed class AppHost : IDisposable
         }
     }
 
+    private IpcActionExecutionOptions ResolveIpcExecutionOptions(string actionId)
+    {
+        var persistence = (Config?.Settings.EffectivePersistence() ?? ConfigPersistence.Default).ForActionId(actionId);
+        return new IpcActionExecutionOptions(
+            TargetDevice: ResolveTargetDevice(actionId),
+            PersistOnCleanExit: persistence.StayOffOnCleanExit,
+            PersistOnReboot: persistence.StayOffAfterCrashOrReboot);
+    }
+
+    private string? ResolveTargetDevice(string actionId)
+    {
+        var currentConfig = Config;
+        if (currentConfig is null)
+        {
+            return null;
+        }
+
+        foreach (var action in currentConfig.Actions)
+        {
+            if (string.Equals(action.Id, actionId, StringComparison.Ordinal)
+                && !ConfigActionCatalog.IsAutoDeviceTarget(action.Device))
+            {
+                return action.Device!.Trim();
+            }
+        }
+
+        return currentConfig.Settings.EffectiveDeviceTargets().ForActionId(actionId);
+    }
+
+    private void OnReporterPersistedFamiliesChanged(IReadOnlyList<string> _) =>
+        PersistedStateChanged?.Invoke();
+
     private void OnScreenHandlerActiveChanged(bool active) => PrivacyCurtainChanged?.Invoke(active);
+
+    private void OnScreenHandlerShareMirrorChanged(bool isOpen) => ShareMirrorChanged?.Invoke(isOpen);
 
     private void ReportHandlerFailure(string source, Exception exception)
     {
@@ -1529,6 +1662,7 @@ public sealed class AppHost : IDisposable
             Layer = LayerFor(actionId),
             Trigger = trigger,
             Timeout = includeActionTimeout ? TimeoutFor(actionId) : null,
+            TargetDevice = ResolveTargetDevice(actionId),
             Handler = handler,
         };
     }

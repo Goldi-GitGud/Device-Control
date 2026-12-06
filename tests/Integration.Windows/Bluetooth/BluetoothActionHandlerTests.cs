@@ -39,6 +39,29 @@ public sealed class BluetoothActionHandlerTests
     }
 
     [Fact]
+    public async Task Off_WithTargetDevice_TurnsOffOnlyTargetedRadioAndFailsClosedOnMissing()
+    {
+        var controller = new FakeRadioController();
+        controller.Radios.Add(Radio("radio-1", BluetoothRadioPower.On));
+        controller.Radios.Add(Radio("radio-2", BluetoothRadioPower.On));
+        var handler = new BluetoothActionHandler(controller);
+
+        var result = await handler.ExecuteAsync(
+            Context(BluetoothActionHandler.OffActionId) with { TargetDevice = "radio-2" },
+            CancellationToken.None);
+
+        Assert.Equal(ActionStatus.Ok, result.Status);
+        Assert.Equal(BluetoothRadioPower.On, controller.Radios[0].Power);
+        Assert.Equal(BluetoothRadioPower.Off, controller.Radios[1].Power);
+
+        var missing = await handler.ExecuteAsync(
+            Context(BluetoothActionHandler.OffActionId) with { TargetDevice = "missing-radio" },
+            CancellationToken.None);
+        Assert.Equal(ActionStatus.Failed, missing.Status);
+        Assert.Equal(BluetoothRadioPower.On, controller.Radios[0].Power);
+    }
+
+    [Fact]
     public async Task Off_WhenTheRadioIsAlreadyOff_DoesNotWrite()
     {
         var controller = new FakeRadioController();

@@ -1,4 +1,5 @@
 using DeviceControl.App.Windows.Recovery;
+using DeviceControl.App.Windows.Ui.Devices;
 using DeviceControl.Core.Actions;
 using DeviceControl.Core.Config;
 using DeviceControl.Core.Hotkeys;
@@ -6,6 +7,8 @@ using DeviceControl.Core.Models;
 using DeviceControl.Core.Status;
 
 namespace DeviceControl.App.Windows.Ui;
+
+public sealed record ShareMirrorMonitorChoice(string? DeviceName, string Label, bool IsPrimary);
 
 public interface ISettingsHostServices
 {
@@ -30,4 +33,24 @@ public interface ISettingsHostServices
     ValueTask<RecoveryRestoreOutcome> RestoreAllAsync(CancellationToken cancellationToken);
 
     bool IsPortableMode => false;
+
+    Task<HardwareInventorySnapshot> ProbeHardwareAsync(CancellationToken cancellationToken) =>
+        Task.FromResult(HardwareInventorySnapshot.Empty);
+
+    bool IsShareMirrorOpen => false;
+
+    event Action<bool>? ShareMirrorChanged
+    {
+        add { }
+        remove { }
+    }
+
+    IReadOnlyList<ShareMirrorMonitorChoice> GetShareMirrorMonitors() =>
+        [new ShareMirrorMonitorChoice(null, "Primary monitor (default)", true)];
+
+    bool ToggleShareMirror(string? monitorDeviceName = null) => false;
+
+    void SetShareMirrorMonitor(string? monitorDeviceName)
+    {
+    }
 }

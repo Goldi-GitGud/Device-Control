@@ -124,7 +124,7 @@ public sealed class StateStore
                 "schema version " + version + " is newer than this build understands");
         }
 
-        if (version < StateSchema.Version)
+        if (version < StateSchema.MinimumSupportedVersion)
         {
             return Quarantine("schema version " + version + " is older than this build understands");
         }
@@ -155,6 +155,14 @@ public sealed class StateStore
         foreach (var warning in warnings)
         {
             _logger.Warning("State file: " + warning, "state.entry.dropped");
+        }
+
+        if (version < StateSchema.Version)
+        {
+            clean = clean with { SchemaVersion = StateSchema.Version };
+            _logger.Info(
+                "State file schema v" + version + " migrated in memory to v" + StateSchema.Version + ".",
+                "state.migrated");
         }
 
         _logger.Info(
@@ -317,7 +325,7 @@ public sealed class StateStore
                 "the existing file cannot be interpreted (" + problem + "); load it first so it can be quarantined");
         }
 
-        if (version != StateSchema.Version)
+        if (version < StateSchema.MinimumSupportedVersion || version > StateSchema.Version)
         {
             return StateSaveResult.Failure(
                 "the existing file uses schema version " + version

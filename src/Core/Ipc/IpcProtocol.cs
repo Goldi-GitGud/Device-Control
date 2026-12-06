@@ -2,7 +2,7 @@ namespace DeviceControl.Core.Ipc;
 
 public static class IpcProtocol
 {
-    public const int Version = 3;
+    public const int Version = 4;
 
     public const int LengthPrefixBytes = 4;
 

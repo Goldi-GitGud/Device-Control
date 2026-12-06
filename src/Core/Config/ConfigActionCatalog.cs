@@ -28,7 +28,11 @@ public static class ConfigActionCatalog
 
     public const string VirtualCameraToggle = "vcam.toggle";
 
-    public const int MaxDeviceNameLength = 128;
+    public const int MaxDeviceNameLength = 512;
+
+    public static bool IsAutoDeviceTarget(string? target) =>
+        string.IsNullOrWhiteSpace(target)
+        || string.Equals(target.Trim(), AutoDevice, StringComparison.OrdinalIgnoreCase);
 
     public const int MaxActionIdLength = 64;
 

@@ -5,6 +5,7 @@ using DeviceControl.App.Windows.Ipc;
 using DeviceControl.Core.Actions;
 using DeviceControl.Core.Ipc;
 using DeviceControl.Core.Logging;
+using DeviceControl.Core.Models;
 
 namespace DeviceControl.App.Windows.Recovery;
 
@@ -24,6 +25,7 @@ public sealed class AppRecoveryReporter : IAsyncDisposable
     private readonly AppRecoveryOptions options;
     private readonly Action<string, string>? notify;
     private readonly Func<string, bool>? localUndo;
+    private readonly Func<ConfigPersistence> persistenceProvider;
     private readonly object gate = new();
     private readonly Dictionary<string, PendingChange> pending = new(StringComparer.Ordinal);
     private readonly HashSet<string> locallyChanged = new(StringComparer.Ordinal);
@@ -32,6 +34,7 @@ public sealed class AppRecoveryReporter : IAsyncDisposable
     private readonly SemaphoreSlim wake = new(0, int.MaxValue);
     private readonly SemaphoreSlim flushGate = new(1, 1);
 
+    private IReadOnlyList<string> persistedFamilies = Array.Empty<string>();
     private CancellationTokenSource? stop;
     private Task? heartbeatLoop;
     private Task? recordLoop;
@@ -50,18 +53,33 @@ public sealed class AppRecoveryReporter : IAsyncDisposable
         AppRecoveryOptions? options = null,
         Action<string, string>? notify = null,
         Func<string, bool>? localUndo = null,
-        IpcClient? client = null)
+        IpcClient? client = null,
+        Func<ConfigPersistence>? persistenceProvider = null)
     {
         this.logger = logger ?? throw new ArgumentNullException(nameof(logger));
         this.options = options ?? AppRecoveryOptions.Default;
         this.notify = notify;
         this.localUndo = localUndo;
+        this.persistenceProvider = persistenceProvider ?? (static () => new ConfigPersistence());
         this.client = client ?? new IpcClient(this.options.ClientOptions, logger);
     }
 
     public Guid AppInstanceId { get; } = Guid.NewGuid();
 
     public bool IsStarted => Volatile.Read(ref started) != 0;
+
+    public IReadOnlyList<string> PersistedFamilies
+    {
+        get
+        {
+            lock (gate)
+            {
+                return persistedFamilies;
+            }
+        }
+    }
+
+    public event Action<IReadOnlyList<string>>? PersistedFamiliesChanged;
 
     public void Start()
     {
@@ -129,8 +147,13 @@ public sealed class AppRecoveryReporter : IAsyncDisposable
         CancellationToken cancellationToken)
     {
         await FlushAsync(cancellationToken).ConfigureAwait(false);
-        var outcome = await RequestRestoreAsync(cancellationToken).ConfigureAwait(false);
-        return await UndoLocallyIfNeededAsync(outcome, cancellationToken).ConfigureAwait(false);
+        var outcome = await RequestRestoreAsync(IpcRestoreMode.ManualForceAll, cancellationToken)
+            .ConfigureAwait(false);
+        return await UndoLocallyIfNeededAsync(
+                outcome,
+                respectCleanExitPersistence: false,
+                cancellationToken)
+            .ConfigureAwait(false);
     }
 
     public async ValueTask<RecoveryRestoreOutcome> RestoreAndStopAsync(
@@ -149,8 +172,12 @@ public sealed class AppRecoveryReporter : IAsyncDisposable
                     "recovery.record_unconfirmed");
             }
 
-            outcome = await RequestRestoreAsync(cancellationToken).ConfigureAwait(false);
-            outcome = await UndoLocallyIfNeededAsync(outcome, cancellationToken)
+            outcome = await RequestRestoreAsync(IpcRestoreMode.CleanExit, cancellationToken)
+                .ConfigureAwait(false);
+            outcome = await UndoLocallyIfNeededAsync(
+                    outcome,
+                    respectCleanExitPersistence: true,
+                    cancellationToken)
                 .ConfigureAwait(false);
         }
         catch (OperationCanceledException)
@@ -162,7 +189,7 @@ public sealed class AppRecoveryReporter : IAsyncDisposable
             // case as a failed request: the record is not confirmed with the service and nothing
             // else will undo it. There is no time left to deliver a forget; the local state is
             // what matters at exit.
-            if (TryUndoLocally(outcome, out var undone))
+            if (TryUndoLocally(outcome, respectCleanExitPersistence: true, out var undone))
             {
                 outcome = undone;
             }
@@ -404,7 +431,9 @@ public sealed class AppRecoveryReporter : IAsyncDisposable
                     out IpcRecoveryStatePayload? state,
                     out var problem))
             {
-                if (!state!.StateUsable)
+                UpdatePersistedFamilies(state!.PersistedFamilies);
+
+                if (!state.StateUsable)
                 {
                     ReportDegraded(
                         "The service cannot use its recovery state file, so changes may not be undone.");
@@ -515,6 +544,10 @@ public sealed class AppRecoveryReporter : IAsyncDisposable
                     return true;
                 }
 
+                var familyPersistence = item.RestoreRequired
+                    ? ResolvePersistenceForMechanism(item.Mechanism)
+                    : ConfigFamilyPersistence.Default;
+
                 var payload = JsonSerializer.SerializeToElement(
                     new IpcRecordPayload
                     {
@@ -522,6 +555,8 @@ public sealed class AppRecoveryReporter : IAsyncDisposable
                         Mechanism = item.Mechanism,
                         PriorState = item.PriorState,
                         RestoreRequired = item.RestoreRequired,
+                        PersistOnCleanExit = familyPersistence.StayOffOnCleanExit,
+                        PersistOnReboot = familyPersistence.StayOffAfterCrashOrReboot,
                     },
                     IpcJson.Options);
 
@@ -536,6 +571,14 @@ public sealed class AppRecoveryReporter : IAsyncDisposable
                 }
 
                 MarkAvailable();
+
+                if (IpcPayload.TryRead(
+                        result.Response!.Payload,
+                        out IpcRecoveryStatePayload? recordedState,
+                        out _))
+                {
+                    UpdatePersistedFamilies(recordedState!.PersistedFamilies);
+                }
 
                 lock (gate)
                 {
@@ -554,16 +597,27 @@ public sealed class AppRecoveryReporter : IAsyncDisposable
     }
 
     private async ValueTask<RecoveryRestoreOutcome> RequestRestoreAsync(
+        IpcRestoreMode mode,
         CancellationToken cancellationToken)
     {
-        var outcome = await RecoveryWire.RestoreAsync(client, cancellationToken).ConfigureAwait(false);
+        var outcome = await RecoveryWire.RestoreAsync(client, mode, cancellationToken).ConfigureAwait(false);
 
         if (outcome.Answered)
         {
             MarkAvailable();
+            if (outcome.Persisted == 0)
+            {
+                UpdatePersistedFamilies(Array.Empty<string>());
+            }
         }
 
-        if (outcome.CompletedFully)
+        var resolvedClean = outcome.CompletedFully
+            || (mode == IpcRestoreMode.CleanExit
+                && outcome.Answered
+                && outcome.Failed == 0
+                && outcome.Remaining <= outcome.Persisted);
+
+        if (resolvedClean)
         {
             lock (gate)
             {
@@ -578,9 +632,10 @@ public sealed class AppRecoveryReporter : IAsyncDisposable
 
     private async ValueTask<RecoveryRestoreOutcome> UndoLocallyIfNeededAsync(
         RecoveryRestoreOutcome outcome,
+        bool respectCleanExitPersistence,
         CancellationToken cancellationToken)
     {
-        if (!TryUndoLocally(outcome, out var undone))
+        if (!TryUndoLocally(outcome, respectCleanExitPersistence, out var undone))
         {
             return outcome;
         }
@@ -599,7 +654,10 @@ public sealed class AppRecoveryReporter : IAsyncDisposable
         return undone;
     }
 
-    private bool TryUndoLocally(RecoveryRestoreOutcome outcome, out RecoveryRestoreOutcome updated)
+    private bool TryUndoLocally(
+        RecoveryRestoreOutcome outcome,
+        bool respectCleanExitPersistence,
+        out RecoveryRestoreOutcome updated)
     {
         updated = outcome;
 
@@ -622,6 +680,11 @@ public sealed class AppRecoveryReporter : IAsyncDisposable
         var undone = new List<string>(mechanisms.Length);
         foreach (var mechanism in mechanisms)
         {
+            if (respectCleanExitPersistence && ResolvePersistenceForMechanism(mechanism).StayOffOnCleanExit)
+            {
+                continue;
+            }
+
             bool restored;
             try
             {
@@ -802,6 +865,45 @@ public sealed class AppRecoveryReporter : IAsyncDisposable
         {
             // A notification failure must not stop the recovery loops.
         }
+    }
+
+    private ConfigFamilyPersistence ResolvePersistenceForMechanism(string mechanism)
+    {
+        ConfigPersistence snapshot;
+        try
+        {
+            snapshot = persistenceProvider() ?? new ConfigPersistence();
+        }
+        catch (Exception)
+        {
+            return ConfigFamilyPersistence.Default;
+        }
+
+        return mechanism switch
+        {
+            MicMechanism => snapshot.Mic ?? ConfigFamilyPersistence.Default,
+            BluetoothMechanism => snapshot.Bluetooth ?? ConfigFamilyPersistence.Default,
+            _ => ConfigFamilyPersistence.Default,
+        };
+    }
+
+    private void UpdatePersistedFamilies(IReadOnlyList<string>? next)
+    {
+        var normalized = next is { Count: > 0 }
+            ? next.Where(static x => !string.IsNullOrWhiteSpace(x)).ToArray()
+            : Array.Empty<string>();
+
+        lock (gate)
+        {
+            if (persistedFamilies.SequenceEqual(normalized, StringComparer.Ordinal))
+            {
+                return;
+            }
+
+            persistedFamilies = normalized;
+        }
+
+        PersistedFamiliesChanged?.Invoke(normalized);
     }
 
     internal sealed record PendingChange

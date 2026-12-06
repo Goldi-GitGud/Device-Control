@@ -244,7 +244,7 @@ public sealed class RestoreEngineTests
     public async Task NewerSchemaVersion_RefusesWithoutTouchingAnything()
     {
         using var directory = new StateTestDirectory();
-        directory.WriteState("{\"schemaVersion\":2,\"writtenAtUtc\":\"2030-01-01T00:00:00Z\"}");
+        directory.WriteState("{\"schemaVersion\":3,\"writtenAtUtc\":\"2030-01-01T00:00:00Z\"}");
         var registry = new RestorerRegistry();
         var restorer = new ScriptedDeviceRestorer(StateVocabulary.Camera, _ => RestoreAttempt.Restored());
         registry.Register(restorer);
@@ -349,5 +349,72 @@ public sealed class RestoreEngineTests
         Assert.Empty(reloaded.Document.Devices);
         Assert.Equal(StateVocabulary.Wifi, Assert.Single(reloaded.Document.Mechanisms).Mechanism);
         Assert.True(File.Exists(directory.StatePath));
+    }
+
+    [Fact]
+    public async Task PersistenceFlags_RespectCleanExitVsCrashOrReboot_AndManualForceAllOverrides()
+    {
+        using var directory = new StateTestDirectory();
+        var registry = new RestorerRegistry();
+        var camRestorer = new ScriptedDeviceRestorer(StateVocabulary.Camera, _ => RestoreAttempt.Restored());
+        var wifiRestorer = new ScriptedDeviceRestorer(StateVocabulary.Wifi, _ => RestoreAttempt.Restored());
+        var micRestorer = new ScriptedMechanismRestorer(StateVocabulary.Mic, _ => RestoreAttempt.Restored());
+        registry.Register(camRestorer);
+        registry.Register(wifiRestorer);
+        registry.Register(micRestorer);
+        var (engine, store, logger) = Create(directory, registry);
+
+        await store.SaveAsync(StateTestDirectory.Document(
+            new StateDeviceEntry
+            {
+                InstanceId = @"USB\CAM\1",
+                DeviceClass = StateVocabulary.Camera,
+                PriorEnabled = true,
+                PersistOnCleanExit = true,
+                PersistOnReboot = true,
+            },
+            new StateDeviceEntry
+            {
+                InstanceId = @"PCI\WIFI\1",
+                DeviceClass = StateVocabulary.Wifi,
+                PriorEnabled = true,
+                PersistOnCleanExit = false,
+                PersistOnReboot = false,
+            },
+            new StateMechanismEntry
+            {
+                Mechanism = StateVocabulary.Mic,
+                PriorState = StateVocabulary.Unmuted,
+                PersistOnCleanExit = true,
+                PersistOnReboot = false,
+            }));
+
+        // 1. Clean exit restores WiFi (non-persistent), keeps Camera and Mic off.
+        var cleanReport = await engine.RestoreAllAsync(RestoreTriggerKind.CleanExit);
+        Assert.Equal(1, cleanReport.RestoredCount);
+        Assert.Equal(2, cleanReport.PersistedCount);
+        Assert.Equal(0, cleanReport.ActionableRemainingCount);
+        Assert.Equal(new[] { StateVocabulary.Mic, StateVocabulary.Camera }, cleanReport.PersistedFamilies);
+        Assert.Single(wifiRestorer.Calls);
+        Assert.Empty(camRestorer.Calls);
+        Assert.Empty(micRestorer.Calls);
+        Assert.Contains(logger.Entries, e => e.Event == "restore.persisted");
+
+        // 2. Crash or reboot restores Mic (PersistOnReboot=false), keeps Camera (PersistOnReboot=true).
+        var crashReport = await engine.RestoreAllAsync(RestoreTriggerKind.CrashOrReboot);
+        Assert.Equal(1, crashReport.RestoredCount);
+        Assert.Equal(1, crashReport.PersistedCount);
+        Assert.Equal(0, crashReport.ActionableRemainingCount);
+        Assert.Equal(new[] { StateVocabulary.Camera }, crashReport.PersistedFamilies);
+        Assert.Single(micRestorer.Calls);
+        Assert.Empty(camRestorer.Calls);
+
+        // 3. Manual Force All (--restore / Restore All) overrides reboot persistence and deletes state file.
+        var manualReport = await engine.RestoreAllAsync(RestoreTriggerKind.ManualForceAll);
+        Assert.True(manualReport.IsComplete);
+        Assert.Equal(1, manualReport.RestoredCount);
+        Assert.Equal(0, manualReport.PersistedCount);
+        Assert.Single(camRestorer.Calls);
+        Assert.False(File.Exists(directory.StatePath));
     }
 }

@@ -262,8 +262,7 @@ public sealed class ConfigLoaderTests
     [InlineData("")]
     [InlineData("   ")]
     [InlineData(" micropad ")]
-    [InlineData("USB\\VID_1234")]
-    [InlineData("{4d36e96c-e325-11ce-bfc1-08002be10318}")]
+    [InlineData("mic\0id")]
     public void Parse_InvalidDeviceSelector_IsRejected(string selector)
     {
         var json = JsonSerializer.Serialize(new
@@ -278,6 +277,67 @@ public sealed class ConfigLoaderTests
         var error = Assert.Single(result.Errors);
         Assert.Equal("$.actions[0].device", error.Path);
         Assert.False(string.IsNullOrWhiteSpace(error.Message));
+    }
+
+    [Theory]
+    [InlineData(@"USB\VID_1234&PID_5678\0001")]
+    [InlineData("{4d36e96c-e325-11ce-bfc1-08002be10318}")]
+    [InlineData("Studio USB Mic")]
+    [InlineData("obs-virtualcam")]
+    public void Parse_ValidDeviceSelectors_AcceptWindowsInstanceIdsGuidsAndNames(string selector)
+    {
+        var json = JsonSerializer.Serialize(new
+        {
+            schemaVersion = 1,
+            actions = new[] { new { id = "camera.off", type = "device", device = selector } },
+        });
+
+        var result = ConfigLoader.Parse(json);
+
+        Assert.True(result.IsSuccess, Describe(result));
+        var action = Assert.Single(result.Config!.Actions);
+        Assert.Equal(selector, action.Device);
+    }
+
+    [Fact]
+    public void Parse_DeviceTargets_RoundTripsValidSelectorsAndRejectsUnknownFamily()
+    {
+        const string validJson = """
+            {
+              "schemaVersion": 1,
+              "settings": {
+                "deviceTargets": {
+                  "mic": "{0.0.1.00000000}.{11111111-2222-3333-4444-555555555555}",
+                  "camera": "USB\\VID_046D&PID_085E\\0001",
+                  "virtualCamera": "obs-virtualcam",
+                  "wifi": "{AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE}"
+                }
+              }
+            }
+            """;
+
+        var parsed = ConfigLoader.Parse(validJson);
+        Assert.True(parsed.IsSuccess, Describe(parsed));
+        var targets = parsed.Config!.Settings.EffectiveDeviceTargets();
+        Assert.Equal("{0.0.1.00000000}.{11111111-2222-3333-4444-555555555555}", targets.ForFamily(ConfigDeviceKind.Microphone));
+        Assert.Equal(@"USB\VID_046D&PID_085E\0001", targets.ForFamily(ConfigDeviceKind.Camera));
+        Assert.Equal("obs-virtualcam", targets.ForActionId(ConfigActionCatalog.VirtualCameraOff));
+        Assert.Null(targets.ForFamily(ConfigDeviceKind.Bluetooth));
+
+        const string invalidJson = """
+            {
+              "schemaVersion": 1,
+              "settings": {
+                "deviceTargets": {
+                  "scanner": "foo"
+                }
+              }
+            }
+            """;
+
+        var bad = ConfigLoader.Parse(invalidJson);
+        Assert.False(bad.IsSuccess);
+        Assert.Contains(bad.Errors, e => e.Path == "$.settings.deviceTargets.scanner");
     }
 
     [Fact]
@@ -295,7 +355,7 @@ public sealed class ConfigLoaderTests
         Assert.False(result.IsSuccess);
         var error = Assert.Single(result.Errors);
         Assert.Equal("$.actions[0].device", error.Path);
-        Assert.Contains("at most 128 characters", error.Message);
+        Assert.Contains("at most 512 characters", error.Message);
     }
 
     [Fact]
@@ -761,6 +821,68 @@ public sealed class ConfigLoaderTests
         var error = Assert.Single(result.Errors);
         Assert.Equal("$", error.Path);
         Assert.Contains("path is required", error.Message);
+    }
+
+    [Fact]
+    public void Parse_PersistenceDefaultsToAllAutoRestore_AndCustomFlagsRoundTrip()
+    {
+        const string json = """
+            {
+              "schemaVersion": 1,
+              "settings": {
+                "persistence": {
+                  "mic": { "stayOffOnCleanExit": true, "stayOffAfterCrashOrReboot": false },
+                  "camera": { "stayOffOnCleanExit": true, "stayOffAfterCrashOrReboot": true }
+                }
+              }
+            }
+            """;
+
+        var parsed = ConfigLoader.Parse(json);
+        Assert.True(parsed.IsSuccess, Describe(parsed));
+
+        var persistence = parsed.Config!.Settings.EffectivePersistence();
+        Assert.True(persistence.Mic.StayOffOnCleanExit);
+        Assert.False(persistence.Mic.StayOffAfterCrashOrReboot);
+        Assert.True(persistence.Camera.StayOffOnCleanExit);
+        Assert.True(persistence.Camera.StayOffAfterCrashOrReboot);
+        Assert.False(persistence.Wifi.HasAnyPersistence);
+        Assert.False(persistence.Ethernet.HasAnyPersistence);
+        Assert.False(persistence.Bluetooth.HasAnyPersistence);
+    }
+
+    [Fact]
+    public void Parse_Persistence_RejectsUnknownFamilyAndNonBooleanFlags()
+    {
+        const string unknownFamily = """
+            {
+              "schemaVersion": 1,
+              "settings": {
+                "persistence": {
+                  "printer": { "stayOffOnCleanExit": true }
+                }
+              }
+            }
+            """;
+
+        var unknownResult = ConfigLoader.Parse(unknownFamily);
+        Assert.False(unknownResult.IsSuccess);
+        Assert.Contains(unknownResult.Errors, e => e.Path == "$.settings.persistence.printer");
+
+        const string badFlag = """
+            {
+              "schemaVersion": 1,
+              "settings": {
+                "persistence": {
+                  "camera": { "stayOffAfterCrashOrReboot": "yes" }
+                }
+              }
+            }
+            """;
+
+        var badFlagResult = ConfigLoader.Parse(badFlag);
+        Assert.False(badFlagResult.IsSuccess);
+        Assert.Contains(badFlagResult.Errors, e => e.Path == "$.settings.persistence.camera.stayOffAfterCrashOrReboot");
     }
 
     private static string Describe(ConfigLoadResult result) =>

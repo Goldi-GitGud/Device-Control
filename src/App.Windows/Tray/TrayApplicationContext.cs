@@ -22,6 +22,7 @@ public sealed class TrayApplicationContext : ApplicationContext
     private readonly Control marshaller;
     private readonly ToolStripMenuItem statusItem;
     private readonly ToolStripMenuItem profilesMenuItem;
+    private readonly ToolStripMenuItem shareMirrorMenuItem;
     private readonly ShutdownSequence shutdown = new();
     private readonly List<(string Title, string Message)> pendingNotifications = new();
 
@@ -86,6 +87,10 @@ public sealed class TrayApplicationContext : ApplicationContext
             Name = "profilesMenuItem",
             Visible = false,
         };
+        shareMirrorMenuItem = new ToolStripMenuItem("Open Share Mirror", null, (_, _) => ToggleShareMirror())
+        {
+            Name = "shareMirrorMenuItem",
+        };
 
         idleIcon = AppIcons.LoadIdleTrayIcon();
         cutIcon = AppIcons.LoadCutTrayIcon();
@@ -114,6 +119,8 @@ public sealed class TrayApplicationContext : ApplicationContext
 
         host.StatusTracker.Changed += OnStatusChanged;
         host.PrivacyCurtainChanged += OnPrivacyCurtainChanged;
+        host.ShareMirrorChanged += OnShareMirrorChanged;
+        host.PersistedStateChanged += OnPersistedStateChanged;
         RegisterShutdownSteps();
         Application.Idle += OnFirstIdle;
     }
@@ -344,6 +351,7 @@ public sealed class TrayApplicationContext : ApplicationContext
             settings,
             restore,
             profilesMenuItem,
+            shareMirrorMenuItem,
             reload,
             openConfig,
             restoreDefaults,
@@ -360,8 +368,12 @@ public sealed class TrayApplicationContext : ApplicationContext
         var snapshot = host.Snapshot();
         statusItem.Text = TrayStatus.Describe(snapshot);
         icon.Text = TrayStatus.Tooltip(snapshot);
+        shareMirrorMenuItem.Text = host.IsShareMirrorOpen ? "Close Share Mirror" : "Open Share Mirror";
 
-        var anyCut = AppIcons.HasActiveCut(host.StatusTracker.GetSnapshot(), host.IsPrivacyCurtainActive);
+        var anyCut = AppIcons.HasActiveCut(
+            host.StatusTracker.GetSnapshot(),
+            host.IsPrivacyCurtainActive,
+            snapshot.PersistedFamilies is { Count: > 0 });
         if (anyCut != showingCutIcon)
         {
             showingCutIcon = anyCut;
@@ -426,6 +438,31 @@ public sealed class TrayApplicationContext : ApplicationContext
     private void OnStatusChanged(ActionStatusSnapshot _) => MarshalStatusRefresh();
 
     private void OnPrivacyCurtainChanged(bool _) => MarshalStatusRefresh();
+
+    private void OnShareMirrorChanged(bool _) => MarshalStatusRefresh();
+
+    private void ToggleShareMirror()
+    {
+        try
+        {
+            if (Volatile.Read(ref shuttingDown) != 0)
+            {
+                return;
+            }
+
+            _ = host.ToggleShareMirror();
+        }
+        catch (Exception exception)
+        {
+            TrayDiagnostics.Write(
+                "share mirror toggle failed: " + exception.GetType().Name + ": " + exception.Message);
+            notifier.Show(
+                "Device Control - Share Mirror",
+                "Could not toggle Share Mirror: " + exception.Message);
+        }
+    }
+
+    private void OnPersistedStateChanged() => MarshalStatusRefresh();
 
     private void MarshalStatusRefresh()
     {
@@ -654,6 +691,8 @@ public sealed class TrayApplicationContext : ApplicationContext
             Interlocked.Exchange(ref shuttingDown, 1);
             host.StatusTracker.Changed -= OnStatusChanged;
             host.PrivacyCurtainChanged -= OnPrivacyCurtainChanged;
+            host.ShareMirrorChanged -= OnShareMirrorChanged;
+            host.PersistedStateChanged -= OnPersistedStateChanged;
         });
         shutdown.Add(() => Application.Idle -= OnFirstIdle);
         shutdown.Add(UnregisterInstanceSignals);

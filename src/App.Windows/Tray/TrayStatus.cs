@@ -8,7 +8,8 @@ public readonly record struct TrayStatusSnapshot(
     int HotkeyWarningCount = 0,
     int DegradedHandlerCount = 0,
     string? DeviceStatusSummary = null,
-    bool IsPortableMode = false)
+    bool IsPortableMode = false,
+    IReadOnlyList<string>? PersistedFamilies = null)
 {
     public static TrayStatusSnapshot Empty { get; } = new(false, 0, false, 0);
 }
@@ -73,6 +74,12 @@ public static class TrayStatus
             text += " " + (summary.EndsWith('.') ? summary : summary + ".");
         }
 
+        if (snapshot.PersistedFamilies is { Count: > 0 })
+        {
+            text += $" Persisted OFF: {FormatPersistedFamilies(snapshot.PersistedFamilies)} "
+                + "(use End Lockdown / Restore all to re-enable).";
+        }
+
         return text;
     }
 
@@ -81,19 +88,38 @@ public static class TrayStatus
         if (snapshot.ConfigValid
             && snapshot.HotkeysRunning
             && snapshot.HotkeyWarningCount == 0
-            && snapshot.DegradedHandlerCount == 0
-            && !string.IsNullOrWhiteSpace(snapshot.DeviceStatusSummary))
+            && snapshot.DegradedHandlerCount == 0)
         {
-            var summary = snapshot.DeviceStatusSummary.Trim();
             var prefix = snapshot.IsPortableMode ? "Portable | " : string.Empty;
-            var tooltip = snapshot.TriggerCount > 0
-                ? $"{prefix}Hotkeys ({snapshot.TriggerCount}) | {summary}"
-                : $"{prefix}{summary}";
-            return Truncate(tooltip, TooltipMaxLength);
+            if (snapshot.PersistedFamilies is { Count: > 0 })
+            {
+                var persistedText = $"{prefix}Persisted OFF: {FormatPersistedFamilies(snapshot.PersistedFamilies)}";
+                return Truncate(persistedText, TooltipMaxLength);
+            }
+
+            if (!string.IsNullOrWhiteSpace(snapshot.DeviceStatusSummary))
+            {
+                var summary = snapshot.DeviceStatusSummary.Trim();
+                var tooltip = snapshot.TriggerCount > 0
+                    ? $"{prefix}Hotkeys ({snapshot.TriggerCount}) | {summary}"
+                    : $"{prefix}{summary}";
+                return Truncate(tooltip, TooltipMaxLength);
+            }
         }
 
         return Truncate(Describe(snapshot), TooltipMaxLength);
     }
+
+    private static string FormatPersistedFamilies(IReadOnlyList<string> families) =>
+        string.Join(", ", families.Select(static f => f switch
+        {
+            "mic" or "microphone" => "Microphone",
+            "camera" => "Camera",
+            "bluetooth" => "Bluetooth",
+            "wifi" => "WiFi",
+            "ethernet" => "Ethernet",
+            _ => f,
+        }));
 
     private static string Truncate(string text, int maxLength) =>
         text.Length <= maxLength ? text : text[..(maxLength - 1)] + "…";

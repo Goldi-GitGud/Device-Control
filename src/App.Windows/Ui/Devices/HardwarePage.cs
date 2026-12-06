@@ -16,6 +16,8 @@ public sealed class HardwarePage : SettingsPageBase
     private readonly Font badgeFont;
     private readonly Panel noticeBannerPanel;
     private readonly Label noticeBannerLabel;
+    private readonly Panel networkPersistenceBannerPanel;
+    private readonly Label networkPersistenceBannerLabel;
     private readonly Label probeStatusLabel;
     private readonly Button refreshButton;
     private readonly Panel scrollPanel;
@@ -26,6 +28,7 @@ public sealed class HardwarePage : SettingsPageBase
     private long refreshGeneration;
     private bool isRefreshing;
     private bool hasCompletedProbe;
+    private bool suppressControlEvents;
     private bool disposed;
 
     public HardwarePage(ISettingsHostServices services, IHardwareInventoryProbe? probe = null)
@@ -49,11 +52,12 @@ public sealed class HardwarePage : SettingsPageBase
         {
             Dock = DockStyle.Fill,
             ColumnCount = 1,
-            RowCount = 3,
+            RowCount = 4,
             Margin = new Padding(0),
             Padding = new Padding(0),
         };
         rootLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+        rootLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         rootLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         rootLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         rootLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
@@ -75,7 +79,7 @@ public sealed class HardwarePage : SettingsPageBase
 
         var titleLabel = new Label
         {
-            Text = "Detected Hardware (Read-Only)",
+            Text = "Hardware, Targeting & Persistence",
             Font = sectionTitleFont,
             ForeColor = SystemColors.ControlText,
             AutoSize = true,
@@ -114,8 +118,8 @@ public sealed class HardwarePage : SettingsPageBase
         noticeBannerLabel = new Label
         {
             Text =
-                "Read-only hardware inventory: v1 uses family-wide (auto) targeting. " +
-                "Actions target each detected device family as a whole; per-device selection is not supported in v1.",
+                "Target All matching devices (auto) or pick a specific default device per family (per-action overrides can also be set in Shortcuts). " +
+                "Stay-off persistence flags keep a family off across clean exit or reboot until End Lockdown / Restore All (--restore) runs.",
             AutoSize = true,
             Dock = DockStyle.Fill,
             BackColor = SystemColors.Info,
@@ -132,12 +136,41 @@ public sealed class HardwarePage : SettingsPageBase
             BorderStyle = BorderStyle.FixedSingle,
             BackColor = SystemColors.Info,
             ForeColor = SystemColors.InfoText,
-            Margin = new Padding(0, 8, 0, 8),
+            Margin = new Padding(0, 8, 0, 6),
             Padding = new Padding(10, 8, 10, 8),
             AccessibleName = "Hardware targeting notice banner",
         };
         noticeBannerPanel.Controls.Add(noticeBannerLabel);
         noticeBannerPanel.SizeChanged += OnLayoutWidthChanged;
+
+        networkPersistenceBannerLabel = new Label
+        {
+            Text =
+                "Warning: Keeping WiFi or Ethernet off across exit or reboot can leave this PC offline after restarting. " +
+                "Use End Lockdown / Restore All or run Device Control with --restore to re-enable persisted network adapters.",
+            AutoSize = true,
+            Dock = DockStyle.Fill,
+            BackColor = SystemColors.Info,
+            ForeColor = SystemColors.InfoText,
+            Margin = new Padding(0),
+            AccessibleName = "Network persistence warning",
+        };
+
+        networkPersistenceBannerPanel = new Panel
+        {
+            Dock = DockStyle.Fill,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            BorderStyle = BorderStyle.FixedSingle,
+            BackColor = SystemColors.Info,
+            ForeColor = SystemColors.InfoText,
+            Margin = new Padding(0, 0, 0, 8),
+            Padding = new Padding(10, 8, 10, 8),
+            Visible = false,
+            AccessibleName = "Network persistence warning banner",
+        };
+        networkPersistenceBannerPanel.Controls.Add(networkPersistenceBannerLabel);
+        networkPersistenceBannerPanel.SizeChanged += OnLayoutWidthChanged;
 
         scrollPanel = new Panel
         {
@@ -175,7 +208,8 @@ public sealed class HardwarePage : SettingsPageBase
 
         rootLayout.Controls.Add(headerLayout, 0, 0);
         rootLayout.Controls.Add(noticeBannerPanel, 0, 1);
-        rootLayout.Controls.Add(scrollPanel, 0, 2);
+        rootLayout.Controls.Add(networkPersistenceBannerPanel, 0, 2);
+        rootLayout.Controls.Add(scrollPanel, 0, 3);
 
         Controls.Add(rootLayout);
 
@@ -197,13 +231,80 @@ public sealed class HardwarePage : SettingsPageBase
     public override void LoadFromConfig(ConfigDocument document)
     {
         ArgumentNullException.ThrowIfNull(document);
-        ExecuteLoad(static () => { });
+        ExecuteLoad(() =>
+        {
+            var targets = document.Settings.EffectiveDeviceTargets();
+            var persistence = document.Settings.EffectivePersistence();
+
+            suppressControlEvents = true;
+            try
+            {
+                foreach (var (family, section) in familySections)
+                {
+                    var configuredTarget = targets.ForFamily(family);
+                    section.SelectedSelector = configuredTarget;
+                    PopulateTargetComboBox(section, section.LatestDevices, configuredTarget);
+
+                    var familyPersistence = persistence.ForFamily(family);
+                    section.CleanExitCheckBox.Checked = familyPersistence.StayOffOnCleanExit;
+                    section.CrashRebootCheckBox.Checked = familyPersistence.StayOffAfterCrashOrReboot;
+                }
+
+                UpdateNetworkPersistenceWarning();
+            }
+            finally
+            {
+                suppressControlEvents = false;
+            }
+        });
     }
 
     public override ConfigDocument ApplyToConfig(ConfigDocument document)
     {
         ArgumentNullException.ThrowIfNull(document);
-        return document;
+
+        var targetsBuilder = ConfigDeviceTargets.Empty;
+        var persistenceBuilder = ConfigPersistence.Default;
+
+        foreach (var (family, section) in familySections)
+        {
+            targetsBuilder = targetsBuilder.WithFamily(family, section.SelectedSelector);
+            persistenceBuilder = persistenceBuilder.WithFamily(
+                family,
+                new ConfigFamilyPersistence
+                {
+                    StayOffOnCleanExit = section.CleanExitCheckBox.Checked,
+                    StayOffAfterCrashOrReboot = section.CrashRebootCheckBox.Checked,
+                });
+        }
+
+        var preservedVirtualCamera = document.Settings.DeviceTargets?.VirtualCamera;
+        targetsBuilder = targetsBuilder.WithVirtualCamera(preservedVirtualCamera);
+
+        var nextTargets = targetsBuilder.Normalized();
+        if (!nextTargets.HasAnyTarget)
+        {
+            nextTargets = null;
+        }
+
+        ConfigPersistence? nextPersistence = persistenceBuilder.HasAnyPersistence
+            ? persistenceBuilder
+            : null;
+
+        if (Equals(document.Settings.DeviceTargets, nextTargets)
+            && Equals(document.Settings.Persistence, nextPersistence))
+        {
+            return document;
+        }
+
+        return document with
+        {
+            Settings = document.Settings with
+            {
+                DeviceTargets = nextTargets,
+                Persistence = nextPersistence,
+            },
+        };
     }
 
     public override void OnNavigatedTo()
@@ -259,7 +360,15 @@ public sealed class HardwarePage : SettingsPageBase
             services.StatusTracker.Changed -= OnStatusTrackerChanged;
             refreshButton.Click -= OnRefreshClicked;
             noticeBannerPanel.SizeChanged -= OnLayoutWidthChanged;
+            networkPersistenceBannerPanel.SizeChanged -= OnLayoutWidthChanged;
             scrollPanel.SizeChanged -= OnLayoutWidthChanged;
+
+            foreach (var section in familySections.Values)
+            {
+                section.TargetComboBox.SelectedIndexChanged -= OnFamilyTargetChanged;
+                section.CleanExitCheckBox.CheckedChanged -= OnFamilyPersistenceChanged;
+                section.CrashRebootCheckBox.CheckedChanged -= OnFamilyPersistenceChanged;
+            }
 
             CancelActiveRefresh();
             sectionTitleFont.Dispose();
@@ -440,7 +549,18 @@ public sealed class HardwarePage : SettingsPageBase
                     continue;
                 }
 
-                RenderFamilyInventory(section, snapshot.GetFamily(family));
+                var inventory = snapshot.GetFamily(family);
+                section.LatestDevices = inventory.Devices;
+                RenderFamilyInventory(section, inventory);
+                suppressControlEvents = true;
+                try
+                {
+                    PopulateTargetComboBox(section, inventory.Devices, section.SelectedSelector);
+                }
+                finally
+                {
+                    suppressControlEvents = false;
+                }
             }
 
             UpdateWrapWidths();
@@ -530,7 +650,7 @@ public sealed class HardwarePage : SettingsPageBase
             AutoSize = true,
             AutoSizeMode = AutoSizeMode.GrowAndShrink,
             ColumnCount = 1,
-            RowCount = 3,
+            RowCount = 4,
             BorderStyle = BorderStyle.FixedSingle,
             BackColor = SystemColors.Window,
             ForeColor = SystemColors.WindowText,
@@ -539,6 +659,7 @@ public sealed class HardwarePage : SettingsPageBase
             AccessibleName = $"{displayName} hardware section",
         };
         card.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+        card.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         card.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         card.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         card.RowStyles.Add(new RowStyle(SizeType.AutoSize));
@@ -607,6 +728,81 @@ public sealed class HardwarePage : SettingsPageBase
         };
         warningPanel.Controls.Add(warningLabel);
 
+        var controlsLayout = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            ColumnCount = 2,
+            RowCount = 2,
+            Margin = new Padding(0, 2, 0, 6),
+            Padding = new Padding(0),
+        };
+        controlsLayout.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        controlsLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+        controlsLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        controlsLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+
+        var targetLabel = new Label
+        {
+            Text = "Default target:",
+            ForeColor = SystemColors.WindowText,
+            AutoSize = true,
+            Anchor = AnchorStyles.Left,
+            Margin = new Padding(0, 4, 8, 4),
+        };
+
+        var targetComboBox = new ComboBox
+        {
+            Dock = DockStyle.Fill,
+            DropDownStyle = ComboBoxStyle.DropDownList,
+            AccessibleName = $"Target device for {displayName}",
+            Margin = new Padding(0, 0, 0, 4),
+            Tag = family,
+        };
+        targetComboBox.SelectedIndexChanged += OnFamilyTargetChanged;
+
+        var persistenceFlow = new FlowLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            FlowDirection = FlowDirection.LeftToRight,
+            WrapContents = true,
+            Margin = new Padding(0),
+            Padding = new Padding(0),
+        };
+
+        var cleanExitCheckBox = new CheckBox
+        {
+            Text = "Keep off on clean exit",
+            ForeColor = SystemColors.WindowText,
+            AutoSize = true,
+            Margin = new Padding(0, 2, 16, 0),
+            AccessibleName = $"Keep {displayName} off on clean exit",
+            Tag = family,
+        };
+        cleanExitCheckBox.CheckedChanged += OnFamilyPersistenceChanged;
+
+        var crashRebootCheckBox = new CheckBox
+        {
+            Text = "Keep off after crash / reboot",
+            ForeColor = SystemColors.WindowText,
+            AutoSize = true,
+            Margin = new Padding(0, 2, 0, 0),
+            AccessibleName = $"Keep {displayName} off after crash or reboot",
+            Tag = family,
+        };
+        crashRebootCheckBox.CheckedChanged += OnFamilyPersistenceChanged;
+
+        persistenceFlow.Controls.Add(cleanExitCheckBox);
+        persistenceFlow.Controls.Add(crashRebootCheckBox);
+
+        controlsLayout.Controls.Add(targetLabel, 0, 0);
+        controlsLayout.Controls.Add(targetComboBox, 1, 0);
+        controlsLayout.Controls.Add(persistenceFlow, 0, 1);
+        controlsLayout.SetColumnSpan(persistenceFlow, 2);
+
         var devicesPanel = new TableLayoutPanel
         {
             Dock = DockStyle.Fill,
@@ -633,9 +829,98 @@ public sealed class HardwarePage : SettingsPageBase
 
         card.Controls.Add(headerRow, 0, 0);
         card.Controls.Add(warningPanel, 0, 1);
-        card.Controls.Add(devicesPanel, 0, 2);
+        card.Controls.Add(controlsLayout, 0, 2);
+        card.Controls.Add(devicesPanel, 0, 3);
 
-        return new FamilySectionControls(card, verifiedLabel, warningPanel, warningLabel, devicesPanel);
+        var section = new FamilySectionControls(
+            card,
+            verifiedLabel,
+            warningPanel,
+            warningLabel,
+            targetComboBox,
+            cleanExitCheckBox,
+            crashRebootCheckBox,
+            devicesPanel);
+
+        PopulateTargetComboBox(section, Array.Empty<HardwareDeviceEntry>(), selectedSelector: null);
+        return section;
+    }
+
+    private static void PopulateTargetComboBox(
+        FamilySectionControls section,
+        IReadOnlyList<HardwareDeviceEntry> devices,
+        string? selectedSelector)
+    {
+        var combo = section.TargetComboBox;
+        combo.BeginUpdate();
+        try
+        {
+            combo.Items.Clear();
+            combo.Items.Add(TargetChoice.Auto);
+
+            var matchedIndex = 0;
+            foreach (var device in devices)
+            {
+                var choice = new TargetChoice(device.Id, $"{device.Name} ({device.StateLabel}) [{device.Id}]");
+                var index = combo.Items.Add(choice);
+
+                if (selectedSelector is not null &&
+                    (string.Equals(device.Id, selectedSelector, StringComparison.OrdinalIgnoreCase)
+                     || string.Equals(device.Name, selectedSelector, StringComparison.OrdinalIgnoreCase)))
+                {
+                    matchedIndex = index;
+                }
+            }
+
+            if (selectedSelector is not null && matchedIndex == 0)
+            {
+                matchedIndex = combo.Items.Add(
+                    new TargetChoice(selectedSelector, $"{selectedSelector} (saved — not currently detected)"));
+            }
+
+            combo.SelectedIndex = matchedIndex;
+        }
+        finally
+        {
+            combo.EndUpdate();
+        }
+    }
+
+    private void OnFamilyTargetChanged(object? sender, EventArgs e)
+    {
+        if (suppressControlEvents || sender is not ComboBox combo || combo.Tag is not ConfigDeviceKind family)
+        {
+            return;
+        }
+
+        if (familySections.TryGetValue(family, out var section))
+        {
+            section.SelectedSelector = (combo.SelectedItem as TargetChoice)?.Selector;
+            SetDirty(true);
+        }
+    }
+
+    private void OnFamilyPersistenceChanged(object? sender, EventArgs e)
+    {
+        if (suppressControlEvents)
+        {
+            return;
+        }
+
+        UpdateNetworkPersistenceWarning();
+        SetDirty(true);
+    }
+
+    private void UpdateNetworkPersistenceWarning()
+    {
+        var hasNetworkPersistence =
+            (familySections.TryGetValue(ConfigDeviceKind.Wifi, out var wifi)
+                && (wifi.CleanExitCheckBox.Checked || wifi.CrashRebootCheckBox.Checked))
+            || (familySections.TryGetValue(ConfigDeviceKind.Ethernet, out var ethernet)
+                && (ethernet.CleanExitCheckBox.Checked || ethernet.CrashRebootCheckBox.Checked));
+
+        networkPersistenceBannerPanel.Visible = hasNetworkPersistence;
+        UpdateWrapWidths();
     }
 
     private async void OnRefreshClicked(object? sender, EventArgs e)
@@ -651,6 +936,7 @@ public sealed class HardwarePage : SettingsPageBase
         if (bannerWidth > 40)
         {
             noticeBannerLabel.MaximumSize = new Size(bannerWidth, 0);
+            networkPersistenceBannerLabel.MaximumSize = new Size(bannerWidth, 0);
         }
 
         var listWidth = scrollPanel.ClientSize.Width - SystemInformation.VerticalScrollBarWidth - 32;
@@ -735,10 +1021,63 @@ public sealed class HardwarePage : SettingsPageBase
         return $"Verified: {stateLabel} ({detail})";
     }
 
-    private sealed record FamilySectionControls(
-        TableLayoutPanel Container,
-        Label VerifiedStatusLabel,
-        Panel WarningPanel,
-        Label WarningLabel,
-        TableLayoutPanel DevicesPanel);
+    private sealed class FamilySectionControls
+    {
+        public FamilySectionControls(
+            TableLayoutPanel container,
+            Label verifiedStatusLabel,
+            Panel warningPanel,
+            Label warningLabel,
+            ComboBox targetComboBox,
+            CheckBox cleanExitCheckBox,
+            CheckBox crashRebootCheckBox,
+            TableLayoutPanel devicesPanel)
+        {
+            Container = container;
+            VerifiedStatusLabel = verifiedStatusLabel;
+            WarningPanel = warningPanel;
+            WarningLabel = warningLabel;
+            TargetComboBox = targetComboBox;
+            CleanExitCheckBox = cleanExitCheckBox;
+            CrashRebootCheckBox = crashRebootCheckBox;
+            DevicesPanel = devicesPanel;
+        }
+
+        public TableLayoutPanel Container { get; }
+
+        public Label VerifiedStatusLabel { get; }
+
+        public Panel WarningPanel { get; }
+
+        public Label WarningLabel { get; }
+
+        public ComboBox TargetComboBox { get; }
+
+        public CheckBox CleanExitCheckBox { get; }
+
+        public CheckBox CrashRebootCheckBox { get; }
+
+        public TableLayoutPanel DevicesPanel { get; }
+
+        public string? SelectedSelector { get; set; }
+
+        public IReadOnlyList<HardwareDeviceEntry> LatestDevices { get; set; } = Array.Empty<HardwareDeviceEntry>();
+    }
+
+    private sealed class TargetChoice
+    {
+        public static TargetChoice Auto { get; } = new(null, "All matching devices (auto)");
+
+        public TargetChoice(string? selector, string displayText)
+        {
+            Selector = selector;
+            DisplayText = displayText;
+        }
+
+        public string? Selector { get; }
+
+        public string DisplayText { get; }
+
+        public override string ToString() => DisplayText;
+    }
 }

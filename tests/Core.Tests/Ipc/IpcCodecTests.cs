@@ -95,8 +95,8 @@ public sealed class IpcCodecTests
         using var document = JsonDocument.Parse(body);
         var root = document.RootElement;
         // The version is a tripwire: a protocol change must be a deliberate edit here too.
-        // 1: M2-2 baseline, 2: record, 3: action.
-        Assert.Equal(3, root.GetProperty("protocolVersion").GetInt32());
+        // 1: M2-2 baseline, 2: record, 3: action, 4: target selector & persistence.
+        Assert.Equal(4, root.GetProperty("protocolVersion").GetInt32());
         Assert.Equal(IpcTestFrames.CorrelationId, root.GetProperty("correlationId").GetString());
         Assert.Equal("request", root.GetProperty("messageType").GetString());
         Assert.Equal("status", root.GetProperty("operation").GetString());

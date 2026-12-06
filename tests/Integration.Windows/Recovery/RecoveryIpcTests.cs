@@ -166,4 +166,52 @@ public sealed class RecoveryIpcTests
         var watch = Assert.Single(watcher.CreatedWatches);
         Assert.Equal((uint)Environment.ProcessId, watch.ProcessId);
     }
+
+    [Fact]
+    public async Task CleanExitRestoreMode_KeepsPersistedEntryOffAndReportsPersistedCount()
+    {
+        using var harness = new RecoveryHarness();
+        await harness.Coordinator.InitializeAsync();
+
+        await using var server = await RunningIpcServer.StartAsync(
+            recovery: () => harness.Coordinator);
+        await using var client = NewClient(server);
+
+        var recordPayload = JsonSerializer.SerializeToElement(
+            new IpcRecordPayload
+            {
+                ActionId = "mic.off",
+                Mechanism = "mic",
+                PriorState = "unmuted",
+                RestoreRequired = true,
+                PersistOnCleanExit = true,
+                PersistOnReboot = false,
+            },
+            IpcJson.Options);
+
+        var recorded = await client.RequestAsync(IpcOperations.Record, recordPayload, CancellationToken.None);
+        Assert.True(recorded.IsSuccess, recorded.FailureMessage);
+
+        var cleanExitPayload = JsonSerializer.SerializeToElement(
+            new IpcRestorePayload { Mode = IpcRestoreMode.CleanExit },
+            IpcJson.Options);
+        var cleanExit = await client.RequestAsync(IpcOperations.Restore, cleanExitPayload, CancellationToken.None);
+        Assert.True(cleanExit.IsSuccess, cleanExit.FailureMessage);
+        Assert.True(
+            IpcPayload.TryRead(cleanExit.Response!.Payload, out IpcRestoreResultPayload? cleanResult, out _));
+        Assert.Equal(0, cleanResult!.Restored);
+        Assert.Equal(1, cleanResult.Persisted);
+        Assert.Equal(1, cleanResult.Remaining);
+        Assert.Empty(harness.Mic.Calls);
+
+        // Manual restore (null payload) overrides clean-exit persistence.
+        var manual = await client.RequestAsync(IpcOperations.Restore, null, CancellationToken.None);
+        Assert.True(manual.IsSuccess, manual.FailureMessage);
+        Assert.True(
+            IpcPayload.TryRead(manual.Response!.Payload, out IpcRestoreResultPayload? manualResult, out _));
+        Assert.Equal(1, manualResult!.Restored);
+        Assert.Equal(0, manualResult.Persisted);
+        Assert.Equal(0, manualResult.Remaining);
+        Assert.Single(harness.Mic.Calls);
+    }
 }

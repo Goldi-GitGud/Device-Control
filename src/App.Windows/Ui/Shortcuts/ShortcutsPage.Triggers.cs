@@ -356,6 +356,229 @@ public sealed partial class ShortcutsPage
         {
             synchronizingSelection = wasSynchronizing;
         }
+
+        SyncTriggerActionDeviceUi();
+    }
+
+    private void SyncTriggerActionDeviceUi()
+    {
+        if (triggerDeviceComboBox is null)
+        {
+            return;
+        }
+
+        var actionId = GetSelectedTriggerActionId();
+        var isDeviceAction = ConfigActionCatalog.TryParseDeviceAction(actionId, out var family, out _);
+        var isVirtualCam = ConfigActionCatalog.IsVirtualCameraAction(actionId);
+        var supportsTarget = isDeviceAction || isVirtualCam;
+
+        var wasSynchronizing = synchronizingSelection;
+        synchronizingSelection = true;
+        try
+        {
+            triggerDeviceComboBox.BeginUpdate();
+            triggerDeviceComboBox.Items.Clear();
+
+            if (!supportsTarget)
+            {
+                triggerDeviceComboBox.Items.Add(new ActionDeviceChoice(null, "N/A (not a device action)"));
+                triggerDeviceComboBox.SelectedIndex = 0;
+                triggerDeviceLabel.Enabled = false;
+                triggerDeviceComboBox.Enabled = false;
+                return;
+            }
+
+            triggerDeviceLabel.Enabled = true;
+            triggerDeviceComboBox.Enabled = true;
+
+            var savedSelector = FindSavedActionDeviceSelector(actionId);
+            triggerDeviceComboBox.Items.Add(ActionDeviceChoice.FamilyDefault);
+
+            var matchedIndex = 0;
+            if (isVirtualCam)
+            {
+                var obsChoice = new ActionDeviceChoice("obs-virtualcam", "OBS Virtual Camera (obs-virtualcam)");
+                var obsIdx = triggerDeviceComboBox.Items.Add(obsChoice);
+                if (string.Equals(savedSelector, "obs-virtualcam", StringComparison.OrdinalIgnoreCase))
+                {
+                    matchedIndex = obsIdx;
+                }
+            }
+
+            if (isDeviceAction)
+            {
+                var devices = latestHardwareSnapshot.GetFamily(family).Devices;
+                foreach (var device in devices)
+                {
+                    var choice = new ActionDeviceChoice(device.Id, $"{device.Name} ({device.StateLabel}) [{device.Id}]");
+                    var idx = triggerDeviceComboBox.Items.Add(choice);
+                    if (savedSelector is not null
+                        && (string.Equals(device.Id, savedSelector, StringComparison.OrdinalIgnoreCase)
+                            || string.Equals(device.Name, savedSelector, StringComparison.OrdinalIgnoreCase)))
+                    {
+                        matchedIndex = idx;
+                    }
+                }
+            }
+
+            if (savedSelector is not null && matchedIndex == 0)
+            {
+                matchedIndex = triggerDeviceComboBox.Items.Add(
+                    new ActionDeviceChoice(savedSelector, $"{savedSelector} (saved)"));
+            }
+
+            triggerDeviceComboBox.SelectedIndex = matchedIndex;
+        }
+        finally
+        {
+            triggerDeviceComboBox.EndUpdate();
+            synchronizingSelection = wasSynchronizing;
+        }
+    }
+
+    private string? FindSavedActionDeviceSelector(string actionId)
+    {
+        if (string.IsNullOrWhiteSpace(actionId))
+        {
+            return null;
+        }
+
+        foreach (var action in preservedNonCustomActions)
+        {
+            if (string.Equals(action.Id, actionId, StringComparison.Ordinal)
+                && !ConfigActionCatalog.IsAutoDeviceTarget(action.Device))
+            {
+                return action.Device!.Trim();
+            }
+        }
+
+        return null;
+    }
+
+    private void OnTriggerActionDeviceChanged(object? sender, EventArgs e)
+    {
+        if (synchronizingSelection)
+        {
+            return;
+        }
+
+        var actionId = GetSelectedTriggerActionId();
+        if (!ConfigActionCatalog.IsDeviceAction(actionId) && !ConfigActionCatalog.IsVirtualCameraAction(actionId))
+        {
+            return;
+        }
+
+        var chosen = (triggerDeviceComboBox.SelectedItem as ActionDeviceChoice)?.Selector;
+        var nextDevice = string.IsNullOrWhiteSpace(chosen) ? ConfigActionCatalog.AutoDevice : chosen;
+
+        var existingIndex = preservedNonCustomActions.FindIndex(a =>
+            string.Equals(a.Id, actionId, StringComparison.Ordinal));
+        if (existingIndex >= 0)
+        {
+            if (string.Equals(preservedNonCustomActions[existingIndex].Device, nextDevice, StringComparison.Ordinal))
+            {
+                return;
+            }
+
+            preservedNonCustomActions[existingIndex] = preservedNonCustomActions[existingIndex] with
+            {
+                Device = nextDevice,
+            };
+        }
+        else if (!ConfigActionCatalog.IsAutoDeviceTarget(nextDevice))
+        {
+            preservedNonCustomActions.Add(new ConfigAction
+            {
+                Id = actionId,
+                Type = ConfigActionType.Device,
+                Device = nextDevice,
+            });
+        }
+        else
+        {
+            return;
+        }
+
+        SetDirty(true);
+    }
+
+    private async Task RefreshHardwareTargetsAsync()
+    {
+        CancelHardwareProbe();
+        if (IsDisposed || Disposing)
+        {
+            return;
+        }
+
+        var cts = new CancellationTokenSource();
+        hardwareProbeCts = cts;
+        try
+        {
+            var snapshot = await services.ProbeHardwareAsync(cts.Token);
+            if (cts.IsCancellationRequested || IsDisposed || Disposing)
+            {
+                return;
+            }
+
+            latestHardwareSnapshot = snapshot;
+            if (IsHandleCreated && InvokeRequired)
+            {
+                BeginInvoke((MethodInvoker)SyncTriggerActionDeviceUi);
+            }
+            else
+            {
+                SyncTriggerActionDeviceUi();
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception)
+        {
+        }
+        finally
+        {
+            if (ReferenceEquals(hardwareProbeCts, cts))
+            {
+                hardwareProbeCts = null;
+            }
+
+            cts.Dispose();
+        }
+    }
+
+    private void CancelHardwareProbe()
+    {
+        var existing = Interlocked.Exchange(ref hardwareProbeCts, null);
+        if (existing is null)
+        {
+            return;
+        }
+
+        try
+        {
+            existing.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+        }
+    }
+
+    private sealed class ActionDeviceChoice
+    {
+        public static ActionDeviceChoice FamilyDefault { get; } = new(null, "Use family default (auto)");
+
+        public ActionDeviceChoice(string? selector, string label)
+        {
+            Selector = selector;
+            Label = label;
+        }
+
+        public string? Selector { get; }
+
+        public string Label { get; }
+
+        public override string ToString() => Label;
     }
 
     internal static bool SupportsActionMode(string? targetKey)

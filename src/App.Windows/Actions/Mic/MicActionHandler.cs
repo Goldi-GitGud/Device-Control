@@ -1,5 +1,6 @@
 using DeviceControl.Core.Actions;
 using DeviceControl.Core.Audio;
+using DeviceControl.Core.Config;
 
 namespace DeviceControl.App.Windows.Actions.Mic;
 
@@ -25,6 +26,7 @@ public sealed class MicActionHandler : IActionHandler, IDisposable
 
     private System.Threading.Timer? guardTimer;
     private bool guardArmed;
+    private string? guardTargetDevice;
     private long lastGuardFailureReportTicks;
     private int disposed;
 
@@ -62,8 +64,11 @@ public sealed class MicActionHandler : IActionHandler, IDisposable
             // been cancelled; do not touch the endpoints in that case.
             cancellationToken.ThrowIfCancellationRequested();
 
-            var outcome = ApplyLocked(command, cancellationToken);
-            UpdateGuardLocked(outcome);
+            var normalizedTarget = ConfigActionCatalog.IsAutoDeviceTarget(context.TargetDevice)
+                ? null
+                : context.TargetDevice!.Trim();
+            var outcome = ApplyLocked(command, normalizedTarget, cancellationToken);
+            UpdateGuardLocked(outcome, normalizedTarget);
             return ValueTask.FromResult(outcome.Result);
         }
     }
@@ -93,12 +98,13 @@ public sealed class MicActionHandler : IActionHandler, IDisposable
 
     private (ActionHandlerResult Result, bool? TargetMuted) ApplyLocked(
         MicCommand command,
+        string? targetDevice,
         CancellationToken cancellationToken)
     {
-        IReadOnlyList<ICaptureEndpoint> endpoints;
+        IReadOnlyList<ICaptureEndpoint> allEndpoints;
         try
         {
-            endpoints = source.GetActiveCaptureEndpoints();
+            allEndpoints = source.GetActiveCaptureEndpoints();
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
@@ -109,6 +115,21 @@ public sealed class MicActionHandler : IActionHandler, IDisposable
 
         try
         {
+            IReadOnlyList<ICaptureEndpoint> endpoints;
+            if (targetDevice is null)
+            {
+                endpoints = allEndpoints;
+            }
+            else
+            {
+                if (!TrySelectEndpoints(allEndpoints, targetDevice, out endpoints, out var targetError))
+                {
+                    return (ActionHandlerResult.Failed(
+                        $"MIC {Describe(command)} (endpoint-mute): {targetError}",
+                        "Verify the selected microphone is connected or reset the target to 'auto'."), null);
+                }
+            }
+
             if (endpoints.Count == 0)
             {
                 // Nothing to mute is an honest no-op, not a failure: the microphone cannot be
@@ -182,11 +203,44 @@ public sealed class MicActionHandler : IActionHandler, IDisposable
         }
         finally
         {
-            foreach (var endpoint in endpoints)
+            foreach (var endpoint in allEndpoints)
             {
                 endpoint.Dispose();
             }
         }
+    }
+
+    private static bool TrySelectEndpoints(
+        IReadOnlyList<ICaptureEndpoint> candidates,
+        string target,
+        out IReadOnlyList<ICaptureEndpoint> selected,
+        out string error)
+    {
+        var byId = candidates.FirstOrDefault(e =>
+            string.Equals(e.Id, target, StringComparison.OrdinalIgnoreCase));
+        if (byId is not null)
+        {
+            selected = [byId];
+            error = string.Empty;
+            return true;
+        }
+
+        var byName = candidates
+            .Where(e => !string.IsNullOrWhiteSpace(e.DisplayName)
+                && string.Equals(e.DisplayName, target, StringComparison.OrdinalIgnoreCase))
+            .ToArray();
+        if (byName.Length == 1)
+        {
+            selected = byName;
+            error = string.Empty;
+            return true;
+        }
+
+        selected = Array.Empty<ICaptureEndpoint>();
+        error = byName.Length > 1
+            ? $"multiple active microphones match '{target}'; select by exact device ID."
+            : $"target microphone '{target}' was not found.";
+        return false;
     }
 
     private List<ActionItemResult> FilterInactiveFailedItems(List<ActionItemResult> items)
@@ -292,7 +346,9 @@ public sealed class MicActionHandler : IActionHandler, IDisposable
         return false;
     }
 
-    private void UpdateGuardLocked((ActionHandlerResult Result, bool? TargetMuted) outcome)
+    private void UpdateGuardLocked(
+        (ActionHandlerResult Result, bool? TargetMuted) outcome,
+        string? targetDevice)
     {
         // A failed change is not evidence that the previous state changed. Leave the guard as it
         // was: an armed guard keeps retrying, a disarmed one does not start muting by accident.
@@ -303,6 +359,7 @@ public sealed class MicActionHandler : IActionHandler, IDisposable
 
         if (targetMuted)
         {
+            guardTargetDevice = targetDevice;
             ArmGuardLocked();
         }
         else
@@ -330,6 +387,7 @@ public sealed class MicActionHandler : IActionHandler, IDisposable
     private void DisarmGuardLocked()
     {
         guardArmed = false;
+        guardTargetDevice = null;
         guardTimer?.Dispose();
         guardTimer = null;
     }
@@ -386,6 +444,13 @@ public sealed class MicActionHandler : IActionHandler, IDisposable
             foreach (var endpoint in endpoints)
             {
                 var id = endpoint.Id;
+                if (guardTargetDevice is { } target
+                    && !string.Equals(id, target, StringComparison.OrdinalIgnoreCase)
+                    && !string.Equals(endpoint.DisplayName, target, StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
                 var outcome = mute.Apply(endpoint, targetMuted: true);
                 if (!outcome.Verified)
                 {

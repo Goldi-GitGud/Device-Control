@@ -95,6 +95,13 @@ public sealed class NetworkDeviceActionHandler
             .Where(adapter => adapter.Family == targetFamily)
             .ToList();
 
+        if (!TrySelectTargetAdapters(targetAdapters, command.TargetDevice, deviceClass, out targetAdapters, out var targetError))
+        {
+            return ActionHandlerResult.Failed(
+                familyLabel + " " + VerbName(verb) + " (device-disable): " + targetError,
+                "Verify the selected adapter is present in this family or reset the target to 'auto'.");
+        }
+
         if (targetAdapters.Count == 0)
         {
             return ActionHandlerResult.Ok(
@@ -129,10 +136,13 @@ public sealed class NetworkDeviceActionHandler
         var wantEnabled = targetEnabled.Value;
         var wantedState = wantEnabled ? NetworkAdapterState.Enabled : NetworkAdapterState.Disabled;
 
+        var targetedIds = new HashSet<string>(
+            targetAdapters.Select(static adapter => adapter.InstanceId),
+            StringComparer.OrdinalIgnoreCase);
         var targetHasActive = observed.Any(entry =>
             entry.Adapter.IsActive && entry.State != NetworkAdapterState.Disabled);
         var otherFamilyHasActive = allAdapters.Any(adapter =>
-            adapter.Family != targetFamily && adapter.IsActive);
+            !targetedIds.Contains(adapter.InstanceId) && adapter.IsActive);
         var isSoleActiveConnection = !wantEnabled && targetHasActive && !otherFamilyHasActive;
         var soleConnectionLogged = false;
         var soleConnectionCut = false;
@@ -179,6 +189,8 @@ public sealed class NetworkDeviceActionHandler
                     DeviceClass = deviceClass,
                     PriorEnabled = true,
                     ActionId = command.ActionId,
+                    PersistOnCleanExit = command.PersistOnCleanExit,
+                    PersistOnReboot = command.PersistOnReboot,
                 };
 
                 var recorded = await RecordAsync(
@@ -555,6 +567,61 @@ public sealed class NetworkDeviceActionHandler
         }
 
         return string.IsNullOrWhiteSpace(second) ? first : first + "; " + second;
+    }
+
+    private static bool TrySelectTargetAdapters(
+        List<NetworkAdapter> candidates,
+        string? rawTarget,
+        string deviceClass,
+        out List<NetworkAdapter> selected,
+        out string error)
+    {
+        if (ConfigActionCatalog.IsAutoDeviceTarget(rawTarget))
+        {
+            selected = candidates;
+            error = string.Empty;
+            return true;
+        }
+
+        var target = rawTarget!.Trim();
+
+        // Match strictly within this family's enumerated adapters; cross-family targets fail closed.
+        var byInstanceId = candidates.FirstOrDefault(adapter =>
+            string.Equals(adapter.InstanceId, target, StringComparison.OrdinalIgnoreCase));
+        if (byInstanceId is not null)
+        {
+            selected = [byInstanceId];
+            error = string.Empty;
+            return true;
+        }
+
+        if (Guid.TryParse(target, out var netCfgGuid))
+        {
+            var byCfgGuid = candidates.FirstOrDefault(adapter => adapter.NetCfgInstanceId == netCfgGuid);
+            if (byCfgGuid is not null)
+            {
+                selected = [byCfgGuid];
+                error = string.Empty;
+                return true;
+            }
+        }
+
+        var byDescription = candidates
+            .Where(adapter => !string.IsNullOrWhiteSpace(adapter.Description)
+                && string.Equals(adapter.Description, target, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+        if (byDescription.Count == 1)
+        {
+            selected = byDescription;
+            error = string.Empty;
+            return true;
+        }
+
+        selected = [];
+        error = byDescription.Count > 1
+            ? $"multiple {deviceClass} adapters match '{target}'; select by exact device ID."
+            : $"target {deviceClass} adapter '{target}' was not found.";
+        return false;
     }
 
     private static string VerbName(ConfigActionVerb verb) =>

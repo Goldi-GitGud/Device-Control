@@ -195,6 +195,61 @@ public sealed class VirtualCameraActionHandlerTests
         Assert.Empty(recorder.Calls);
     }
 
+    [Fact]
+    public async Task VcamOff_RoutesObsTargetLocallyWithoutServiceCall_AndForwardsPnpTargetWithoutTouchingObs()
+    {
+        var obsClient = new FakeObsVirtualCamClient { VirtualCamActive = true };
+        var captured = new List<(string ActionId, IpcActionExecutionOptions Options)>();
+        var channel = new CapturingServiceChannel((actionId, _, options, _) =>
+        {
+            captured.Add((actionId, options));
+            return ValueTask.FromResult(ActionHandlerResult.Ok("1 disabled", "PnP target disabled"));
+        });
+
+        using var tempDir = new TempTestDir();
+        using var handler = new VirtualCameraActionHandler(
+            channel,
+            System.IO.Path.Combine(tempDir.Path, "obs.json"),
+            obsClient,
+            isObsRunning: () => true);
+
+        // Obs target skips service channel entirely.
+        var obsOnly = await handler.ExecuteAsync(
+            Context("vcam.off") with { TargetDevice = "obs-virtualcam" },
+            CancellationToken.None);
+        Assert.Equal(ActionStatus.Ok, obsOnly.Status);
+        Assert.Empty(captured);
+        Assert.Equal(1, obsClient.StopCalls);
+
+        // Specific PnP target forwards target to service and skips OBS stop.
+        obsClient.VirtualCamActive = true;
+        var pnpOnly = await handler.ExecuteAsync(
+            Context("vcam.off") with { TargetDevice = VirtualCam },
+            CancellationToken.None);
+        Assert.Equal(ActionStatus.Ok, pnpOnly.Status);
+        Assert.Equal(1, obsClient.StopCalls);
+        var sent = Assert.Single(captured);
+        Assert.Equal(VirtualCam, sent.Options.TargetDevice);
+    }
+
+    private sealed class CapturingServiceChannel(
+        Func<string, string, IpcActionExecutionOptions, CancellationToken, ValueTask<ActionHandlerResult>> callback)
+        : IPrivilegedActionChannel
+    {
+        public ValueTask<ActionHandlerResult> ExecuteAsync(
+            string actionId,
+            string trigger,
+            CancellationToken cancellationToken) =>
+            callback(actionId, trigger, default, cancellationToken);
+
+        public ValueTask<ActionHandlerResult> ExecuteAsync(
+            string actionId,
+            string trigger,
+            IpcActionExecutionOptions options,
+            CancellationToken cancellationToken) =>
+            callback(actionId, trigger, options, cancellationToken);
+    }
+
     private static ActionContext Context(string actionId) =>
         new()
         {

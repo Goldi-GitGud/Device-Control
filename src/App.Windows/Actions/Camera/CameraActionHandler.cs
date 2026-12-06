@@ -41,6 +41,10 @@ public sealed class CameraActionHandler : IActionHandler
                 "Only camera.off, camera.on, and camera.toggle reach this handler."));
         }
 
-        return _channel.ExecuteAsync(context.ActionId, context.Trigger, cancellationToken);
+        return _channel.ExecuteAsync(
+            context.ActionId,
+            context.Trigger,
+            new IpcActionExecutionOptions(TargetDevice: context.TargetDevice),
+            cancellationToken);
     }
 }

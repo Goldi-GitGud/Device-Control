@@ -21,13 +21,39 @@ public sealed class PrivacyCurtainActionHandler : IActionHandler, IDisposable
         this.surface = surface ?? new WindowsPrivacyCurtainSurface(diagnostics);
         this.diagnostics = diagnostics ?? (_ => { });
         this.surface.ActiveChanged += OnSurfaceActiveChanged;
+        this.surface.ShareMirrorChanged += OnSurfaceShareMirrorChanged;
     }
 
     public string Mechanism => MechanismName;
 
     public bool IsActive => surface.IsActive;
 
+    public bool IsShareMirrorOpen => surface.IsShareMirrorOpen;
+
+    public string? ShareMirrorMonitorDeviceName => surface.ShareMirrorMonitorDeviceName;
+
     public event Action<bool>? ActiveChanged;
+
+    public event Action<bool>? ShareMirrorChanged;
+
+    public bool OpenShareMirror(string? monitorDeviceName = null) =>
+        Volatile.Read(ref disposed) == 0 && surface.OpenShareMirror(monitorDeviceName);
+
+    public void CloseShareMirror()
+    {
+        if (Volatile.Read(ref disposed) == 0)
+        {
+            surface.CloseShareMirror();
+        }
+    }
+
+    public void SetShareMirrorMonitor(string? monitorDeviceName)
+    {
+        if (Volatile.Read(ref disposed) == 0)
+        {
+            surface.SetShareMirrorMonitor(monitorDeviceName);
+        }
+    }
 
     public ValueTask<ActionHandlerResult> ExecuteAsync(ActionContext context, CancellationToken cancellationToken)
     {
@@ -75,6 +101,7 @@ public sealed class PrivacyCurtainActionHandler : IActionHandler, IDisposable
         }
 
         surface.ActiveChanged -= OnSurfaceActiveChanged;
+        surface.ShareMirrorChanged -= OnSurfaceShareMirrorChanged;
         surface.Dispose();
     }
 
@@ -140,4 +167,6 @@ public sealed class PrivacyCurtainActionHandler : IActionHandler, IDisposable
     }
 
     private void OnSurfaceActiveChanged(bool active) => ActiveChanged?.Invoke(active);
+
+    private void OnSurfaceShareMirrorChanged(bool isOpen) => ShareMirrorChanged?.Invoke(isOpen);
 }

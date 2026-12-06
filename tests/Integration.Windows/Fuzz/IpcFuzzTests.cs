@@ -123,9 +123,9 @@ public sealed class IpcFuzzTests
     [InlineData("123")]
     [InlineData("true")]
     [InlineData("null")]
-    [InlineData("{\"protocolVersion\":3,\"correlationId\":\"not-a-guid\",\"messageType\":\"request\",\"operation\":\"status\"}")]
-    [InlineData("{\"protocolVersion\":3,}")]
-    [InlineData("/* comment */ {\"protocolVersion\":3}")]
+    [InlineData("{\"protocolVersion\":4,\"correlationId\":\"not-a-guid\",\"messageType\":\"request\",\"operation\":\"status\"}")]
+    [InlineData("{\"protocolVersion\":4,}")]
+    [InlineData("/* comment */ {\"protocolVersion\":4}")]
     public async Task MalformedJsonFrames_WithoutCorrelationId_AreRefusedAndServerRemainsHealthy(string body)
     {
         await using var server = await RunningIpcServer.StartAsync();
@@ -189,7 +189,7 @@ public sealed class IpcFuzzTests
 
         // Escaped NUL inside correlationId and operation
         var escapedNulId =
-            "{\"protocolVersion\":3,\"correlationId\":\"00000000\\u0000-0000-0000-0000-000000000000\","
+            "{\"protocolVersion\":4,\"correlationId\":\"00000000\\u0000-0000-0000-0000-000000000000\","
             + "\"messageType\":\"request\",\"operation\":\"status\"}";
         await SendRawAndVerifyInSyncStatusAsync(server, Encoding.UTF8.GetBytes(escapedNulId));
 
@@ -206,7 +206,7 @@ public sealed class IpcFuzzTests
 
         // Literal unescaped NUL (0x00) and control byte (0x07) inside a JSON string
         var rawControlJson =
-            "{\"protocolVersion\":3,\"correlationId\":\"" + NewCorrelationId()
+            "{\"protocolVersion\":4,\"correlationId\":\"" + NewCorrelationId()
             + "\",\"messageType\":\"request\",\"operation\":\"sta\x00\x07tus\"}";
         await SendRawAndVerifyInSyncStatusAsync(server, Encoding.UTF8.GetBytes(rawControlJson));
 
@@ -214,18 +214,18 @@ public sealed class IpcFuzzTests
     }
 
     [Theory]
-    [InlineData("\"protocolVersion\":\"3\",\"messageType\":\"request\",\"operation\":\"status\"")]
+    [InlineData("\"protocolVersion\":\"4\",\"messageType\":\"request\",\"operation\":\"status\"")]
     [InlineData("\"protocolVersion\":true,\"messageType\":\"request\",\"operation\":\"status\"")]
-    [InlineData("\"protocolVersion\":3.5,\"messageType\":\"request\",\"operation\":\"status\"")]
-    [InlineData("\"protocolVersion\":3,\"messageType\":1,\"operation\":\"status\"")]
-    [InlineData("\"protocolVersion\":3,\"messageType\":true,\"operation\":\"status\"")]
-    [InlineData("\"protocolVersion\":3,\"messageType\":\"request\",\"operation\":42")]
-    [InlineData("\"protocolVersion\":3,\"messageType\":\"request\",\"operation\":[\"status\"]")]
-    [InlineData("\"protocolVersion\":3,\"messageType\":\"request\",\"operation\":\"heartbeat\",\"payload\":\"bad\"")]
-    [InlineData("\"protocolVersion\":3,\"messageType\":\"request\",\"operation\":\"heartbeat\",\"payload\":123")]
-    [InlineData("\"protocolVersion\":3,\"messageType\":\"request\",\"operation\":\"heartbeat\",\"payload\":[]")]
-    [InlineData("\"protocolVersion\":3,\"messageType\":\"request\",\"operation\":\"status\",\"unexpected\":1")]
-    [InlineData("\"protocolVersion\":3,\"protocolVersion\":3,\"messageType\":\"request\",\"operation\":\"status\"")]
+    [InlineData("\"protocolVersion\":4.5,\"messageType\":\"request\",\"operation\":\"status\"")]
+    [InlineData("\"protocolVersion\":4,\"messageType\":1,\"operation\":\"status\"")]
+    [InlineData("\"protocolVersion\":4,\"messageType\":true,\"operation\":\"status\"")]
+    [InlineData("\"protocolVersion\":4,\"messageType\":\"request\",\"operation\":42")]
+    [InlineData("\"protocolVersion\":4,\"messageType\":\"request\",\"operation\":[\"status\"]")]
+    [InlineData("\"protocolVersion\":4,\"messageType\":\"request\",\"operation\":\"heartbeat\",\"payload\":\"bad\"")]
+    [InlineData("\"protocolVersion\":4,\"messageType\":\"request\",\"operation\":\"heartbeat\",\"payload\":123")]
+    [InlineData("\"protocolVersion\":4,\"messageType\":\"request\",\"operation\":\"heartbeat\",\"payload\":[]")]
+    [InlineData("\"protocolVersion\":4,\"messageType\":\"request\",\"operation\":\"status\",\"unexpected\":1")]
+    [InlineData("\"protocolVersion\":4,\"protocolVersion\":4,\"messageType\":\"request\",\"operation\":\"status\"")]
     public async Task WrongJsonPrimitiveTypesAndSchemaViolations_ReturnMalformed(string fragment)
     {
         await using var server = await RunningIpcServer.StartAsync();
@@ -245,10 +245,10 @@ public sealed class IpcFuzzTests
         // Wrong primitive types for correlationId and alias keys ("version", "type", "op", "id")
         string[] payloads =
         [
-            "{\"protocolVersion\":3,\"correlationId\":123,\"messageType\":\"request\",\"operation\":\"status\"}",
-            "{\"protocolVersion\":3,\"correlationId\":true,\"messageType\":\"request\",\"operation\":\"status\"}",
-            "{\"protocolVersion\":3,\"correlationId\":{},\"messageType\":\"request\",\"operation\":\"status\"}",
-            "{\"version\":3,\"id\":\"" + NewCorrelationId() + "\",\"type\":\"request\",\"op\":\"status\"}",
+            "{\"protocolVersion\":4,\"correlationId\":123,\"messageType\":\"request\",\"operation\":\"status\"}",
+            "{\"protocolVersion\":4,\"correlationId\":true,\"messageType\":\"request\",\"operation\":\"status\"}",
+            "{\"protocolVersion\":4,\"correlationId\":{},\"messageType\":\"request\",\"operation\":\"status\"}",
+            "{\"version\":4,\"id\":\"" + NewCorrelationId() + "\",\"type\":\"request\",\"op\":\"status\"}",
         ];
 
         foreach (var payload in payloads)
@@ -343,7 +343,7 @@ public sealed class IpcFuzzTests
         await using (var pipe = await server.ConnectAsync())
         {
             var prefix = RawFrames.PrefixOnly(256);
-            var partialBody = Encoding.UTF8.GetBytes("{\"protocolVersion\":3");
+            var partialBody = Encoding.UTF8.GetBytes("{\"protocolVersion\":4");
             await pipe.WriteAsync(prefix);
             await pipe.WriteAsync(partialBody);
             await pipe.FlushAsync();
@@ -386,7 +386,7 @@ public sealed class IpcFuzzTests
         yield return [new byte[] { 0xF0, 0x90, 0x80 }]; // Truncated 4-byte
         byte[] embedded =
         [
-            .. Encoding.ASCII.GetBytes("{\"protocolVersion\":3,\"correlationId\":\"" + Guid.NewGuid().ToString("D") + "\",\"messageType\":\"request\",\"operation\":\""),
+            .. Encoding.ASCII.GetBytes("{\"protocolVersion\":4,\"correlationId\":\"" + Guid.NewGuid().ToString("D") + "\",\"messageType\":\"request\",\"operation\":\""),
             0xFF,
             0xFE,
             0xC3,
@@ -437,7 +437,8 @@ public sealed class IpcFuzzTests
     [InlineData(0)]
     [InlineData(1)]
     [InlineData(2)]
-    [InlineData(4)]
+    [InlineData(3)]
+    [InlineData(5)]
     [InlineData(99)]
     [InlineData(-1)]
     public async Task WrongProtocolVersions_ReturnProtocolMismatchAndCloseConnection(int version)
@@ -492,12 +493,12 @@ public sealed class IpcFuzzTests
 
         string[] bodies =
         [
-            "{\"protocolVersion\":3,\"messageType\":\"request\",\"operation\":\"status\"}",
-            "{\"protocolVersion\":3,\"correlationId\":\"\",\"messageType\":\"request\",\"operation\":\"status\"}",
-            "{\"protocolVersion\":3,\"correlationId\":\"   \",\"messageType\":\"request\",\"operation\":\"status\"}",
-            "{\"protocolVersion\":3,\"correlationId\":\"" + hugeId + "\",\"messageType\":\"request\",\"operation\":\"status\"}",
-            "{\"protocolVersion\":3,\"correlationId\":\"00000000000000000000000000000000\",\"messageType\":\"request\",\"operation\":\"status\"}",
-            "{\"protocolVersion\":3,\"correlationId\":\"{00000000-0000-0000-0000-000000000000}\",\"messageType\":\"request\",\"operation\":\"status\"}",
+            "{\"protocolVersion\":4,\"messageType\":\"request\",\"operation\":\"status\"}",
+            "{\"protocolVersion\":4,\"correlationId\":\"\",\"messageType\":\"request\",\"operation\":\"status\"}",
+            "{\"protocolVersion\":4,\"correlationId\":\"   \",\"messageType\":\"request\",\"operation\":\"status\"}",
+            "{\"protocolVersion\":4,\"correlationId\":\"" + hugeId + "\",\"messageType\":\"request\",\"operation\":\"status\"}",
+            "{\"protocolVersion\":4,\"correlationId\":\"00000000000000000000000000000000\",\"messageType\":\"request\",\"operation\":\"status\"}",
+            "{\"protocolVersion\":4,\"correlationId\":\"{00000000-0000-0000-0000-000000000000}\",\"messageType\":\"request\",\"operation\":\"status\"}",
         ];
 
         foreach (var body in bodies)
@@ -686,11 +687,12 @@ public sealed class IpcFuzzTests
 
         string[] badRequests =
         [
-            "{\"protocolVersion\":3,\"correlationId\":\"" + NewCorrelationId() + "\",\"messageType\":\"request\",\"operation\":\"heartbeat\"}",
-            "{\"protocolVersion\":3,\"correlationId\":\"" + NewCorrelationId() + "\",\"messageType\":\"request\",\"operation\":\"heartbeat\",\"payload\":{\"appInstanceId\":\"not-a-guid\"}}",
-            "{\"protocolVersion\":3,\"correlationId\":\"" + NewCorrelationId() + "\",\"messageType\":\"request\",\"operation\":\"heartbeat\",\"payload\":{\"appInstanceId\":\"" + Guid.NewGuid() + "\",\"extra\":1}}",
-            "{\"protocolVersion\":3,\"correlationId\":\"" + NewCorrelationId() + "\",\"messageType\":\"request\",\"operation\":\"restore\",\"payload\":{}}",
-            "{\"protocolVersion\":3,\"correlationId\":\"" + NewCorrelationId() + "\",\"messageType\":\"request\",\"operation\":\"restore\",\"payload\":\"now\"}",
+            "{\"protocolVersion\":4,\"correlationId\":\"" + NewCorrelationId() + "\",\"messageType\":\"request\",\"operation\":\"heartbeat\"}",
+            "{\"protocolVersion\":4,\"correlationId\":\"" + NewCorrelationId() + "\",\"messageType\":\"request\",\"operation\":\"heartbeat\",\"payload\":{\"appInstanceId\":\"not-a-guid\"}}",
+            "{\"protocolVersion\":4,\"correlationId\":\"" + NewCorrelationId() + "\",\"messageType\":\"request\",\"operation\":\"heartbeat\",\"payload\":{\"appInstanceId\":\"" + Guid.NewGuid() + "\",\"extra\":1}}",
+            "{\"protocolVersion\":4,\"correlationId\":\"" + NewCorrelationId() + "\",\"messageType\":\"request\",\"operation\":\"restore\",\"payload\":{}}",
+            "{\"protocolVersion\":4,\"correlationId\":\"" + NewCorrelationId() + "\",\"messageType\":\"request\",\"operation\":\"restore\",\"payload\":\"now\"}",
+            "{\"protocolVersion\":4,\"correlationId\":\"" + NewCorrelationId() + "\",\"messageType\":\"request\",\"operation\":\"restore\",\"payload\":{\"mode\":\"invalid\"}}",
         ];
 
         foreach (var bad in badRequests)
@@ -941,7 +943,7 @@ public sealed class IpcFuzzTests
                 // Mutate a valid JSON request envelope by flipping bytes or injecting control chars.
                 var id = NewCorrelationId();
                 var baseline = Encoding.UTF8.GetBytes(
-                    "{\"protocolVersion\":3,\"correlationId\":\"" + id
+                    "{\"protocolVersion\":4,\"correlationId\":\"" + id
                     + "\",\"messageType\":\"request\",\"operation\":\"status\"}");
                 var mutations = rng.Next(1, 5);
                 for (var m = 0; m < mutations; m++)
@@ -991,7 +993,7 @@ public sealed class IpcFuzzTests
             default:
                 // Invalid UTF-8 sequences inside a JSON-like wrapper.
                 var prefix = Encoding.ASCII.GetBytes(
-                    "{\"protocolVersion\":3,\"correlationId\":\"" + NewCorrelationId()
+                    "{\"protocolVersion\":4,\"correlationId\":\"" + NewCorrelationId()
                     + "\",\"messageType\":\"request\",\"operation\":\"");
                 var badUtf8 = new byte[] { 0xFF, 0xFE, 0xC3, 0x28, 0xE0, 0x80 };
                 var suffix = Encoding.ASCII.GetBytes("\"}");

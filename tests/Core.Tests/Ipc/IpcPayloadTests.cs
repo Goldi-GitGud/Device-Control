@@ -137,4 +137,40 @@ public sealed class IpcPayloadTests
         Assert.False(IpcPayload.TryRead(missing, out IpcRecoveryStatePayload? _, out var problem));
         Assert.NotNull(problem);
     }
+
+    [Fact]
+    public void RestorePayload_RoundTripsMode_AndRejectsEmptyObject()
+    {
+        var element = JsonSerializer.SerializeToElement(
+            new IpcRestorePayload { Mode = IpcRestoreMode.CleanExit },
+            IpcJson.Options);
+
+        Assert.True(IpcPayload.TryRead(element, out IpcRestorePayload? parsed, out _));
+        Assert.Equal(IpcRestoreMode.CleanExit, parsed!.Mode);
+
+        Assert.False(IpcPayload.TryRead(Element("{}"), out IpcRestorePayload? _, out _));
+    }
+
+    [Fact]
+    public void ActionPayload_V4FieldsRoundTrip_AndTargetValidationEnforcesHygiene()
+    {
+        var payload = new IpcActionPayload
+        {
+            ActionId = "camera.off",
+            Trigger = "hotkey",
+            TargetDevice = @"USB\VID_046D&PID_085E\7&2b0f8a1c&0&0000",
+            PersistOnCleanExit = true,
+            PersistOnReboot = false,
+        };
+
+        var element = JsonSerializer.SerializeToElement(payload, IpcJson.Options);
+        Assert.True(IpcPayload.TryRead(element, out IpcActionPayload? read, out _));
+        Assert.Equal(payload, read);
+
+        Assert.True(IpcActionRules.IsValidTargetDevice(null));
+        Assert.True(IpcActionRules.IsValidTargetDevice(@"USB\VID_046D&PID_085E\0000"));
+        Assert.False(IpcActionRules.IsValidTargetDevice(""));
+        Assert.False(IpcActionRules.IsValidTargetDevice("  camera  "));
+        Assert.False(IpcActionRules.IsValidTargetDevice("cam\0id"));
+    }
 }

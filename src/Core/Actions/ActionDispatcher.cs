@@ -224,6 +224,7 @@ public sealed class ActionDispatcher : IDisposable
             DeviceKey = request.DeviceKey,
             Layer = request.Layer,
             Trigger = request.Trigger,
+            TargetDevice = request.TargetDevice,
         };
 
         // Invoke the handler on its own task so a synchronous block cannot delay the timeout, and

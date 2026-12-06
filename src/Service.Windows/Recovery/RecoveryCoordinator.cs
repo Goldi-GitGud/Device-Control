@@ -21,6 +21,10 @@ public sealed class RecoveryCoordinator : IDeviceChangeRecorder, IDisposable
     private bool _initialized;
     private bool _contacted;
     private int _pendingCount;
+    private int _actionablePendingCount;
+    private int _persistedCount;
+    private string[] _persistedFamilies = [];
+    private bool _cleanExitRecorded;
     private Guid _stateInstanceId = Guid.Empty;
     private Guid _ownerInstanceId = Guid.Empty;
     private IClientProcessWatch? _clientWatch;
@@ -57,6 +61,8 @@ public sealed class RecoveryCoordinator : IDeviceChangeRecorder, IDisposable
                 RestorePending = _pendingCount > 0,
                 PendingCount = _pendingCount,
                 StateUsable = _refusal is null,
+                PersistedCount = _persistedCount,
+                PersistedFamilies = _persistedFamilies,
             };
         }
     }
@@ -73,7 +79,8 @@ public sealed class RecoveryCoordinator : IDeviceChangeRecorder, IDisposable
             {
                 _startedAtUtc = now;
                 _initialized = true;
-                _pendingCount = CountEntries(load.Document);
+                _cleanExitRecorded = false;
+                ApplyDocumentSummaryLocked(load.Document, cleanExitRecorded: false);
                 _stateInstanceId = load.Document.AppInstanceId;
                 _refusal = load.IsUsable ? null : load.Message;
             }
@@ -121,6 +128,8 @@ public sealed class RecoveryCoordinator : IDeviceChangeRecorder, IDisposable
 
             var now = _options.TimeProvider.GetUtcNow();
             bool newOwner;
+            bool wasCleanExit;
+            int actionableBefore;
             Guid recordedOwner;
             lock (_viewGate)
             {
@@ -130,26 +139,43 @@ public sealed class RecoveryCoordinator : IDeviceChangeRecorder, IDisposable
                 newOwner = _pendingCount > 0
                     && _stateInstanceId != Guid.Empty
                     && _stateInstanceId != payload.AppInstanceId;
+                wasCleanExit = _cleanExitRecorded;
+                actionableBefore = _actionablePendingCount;
                 recordedOwner = _stateInstanceId;
             }
 
             if (newOwner)
             {
-                _logger.Info(
-                    "Recovery: app instance " + payload.AppInstanceId + " replaced " + recordedOwner
-                        + " with " + PendingCountSnapshot() + " change(s) recorded; restoring before new work.",
-                    "recovery.new_instance");
-                await RestoreCoreAsync("new-app-instance", cancellationToken).ConfigureAwait(false);
+                var trigger = wasCleanExit ? RestoreTriggerKind.CleanExit : RestoreTriggerKind.CrashOrReboot;
+                if (actionableBefore > 0)
+                {
+                    _logger.Info(
+                        "Recovery: app instance " + payload.AppInstanceId + " replaced " + recordedOwner
+                            + " with " + PendingCountSnapshot() + " change(s) recorded; restoring before new work.",
+                        "recovery.new_instance");
+                }
+
+                await RestoreCoreAsync("new-app-instance", trigger, cancellationToken).ConfigureAwait(false);
 
                 // Whatever the restore left behind now belongs to this instance; without this,
                 // every heartbeat would look like another replacement and keep restoring a
-                // change the live app just made. The watchdog retry interval owns what is left.
+                // change the live app just made.
+                lock (_viewGate)
+                {
+                    _cleanExitRecorded = false;
+                }
+
                 await BindOwnerAsync(payload.AppInstanceId, cancellationToken).ConfigureAwait(false);
             }
             else if (PendingCountSnapshot() > 0 && recordedOwner == Guid.Empty)
             {
                 // Records made before the first heartbeat cannot name an owner. The first app
                 // that claims them is the owner, so a later restart is recognised as a change.
+                lock (_viewGate)
+                {
+                    _cleanExitRecorded = false;
+                }
+
                 await BindOwnerAsync(payload.AppInstanceId, cancellationToken).ConfigureAwait(false);
             }
 
@@ -196,10 +222,10 @@ public sealed class RecoveryCoordinator : IDeviceChangeRecorder, IDisposable
         {
             EnsureInitialized();
 
-            var stored = 0;
             var refused = (string?)null;
             var failed = (string?)null;
             var instanceId = Guid.Empty;
+            StateDocument? latestDocument = null;
 
             var update = await _store.UpdateAsync(
                 (document, token) =>
@@ -217,10 +243,10 @@ public sealed class RecoveryCoordinator : IDeviceChangeRecorder, IDisposable
                             Mechanism = payload.Mechanism,
                             PriorState = payload.PriorState,
                             ActionId = payload.ActionId,
+                            PersistOnCleanExit = payload.PersistOnCleanExit,
+                            PersistOnReboot = payload.PersistOnReboot,
                         });
                     }
-
-                    stored = mechanisms.Count + document.Devices.Count + document.FirewallRules.Count;
 
                     // A record always names the instance that made it. The app sends no record
                     // before a heartbeat has named its session, so the fallback is only the id
@@ -230,11 +256,12 @@ public sealed class RecoveryCoordinator : IDeviceChangeRecorder, IDisposable
                     var owner = OwnerInstanceIdSnapshot();
                     instanceId = owner == Guid.Empty ? document.AppInstanceId : owner;
 
-                    return ValueTask.FromResult(document with
+                    latestDocument = document with
                     {
                         AppInstanceId = instanceId,
                         Mechanisms = mechanisms,
-                    });
+                    };
+                    return ValueTask.FromResult(latestDocument);
                 },
                 cancellationToken).ConfigureAwait(false);
 
@@ -259,7 +286,8 @@ public sealed class RecoveryCoordinator : IDeviceChangeRecorder, IDisposable
 
             lock (_viewGate)
             {
-                _pendingCount = stored;
+                _cleanExitRecorded = false;
+                ApplyDocumentSummaryLocked(latestDocument ?? StateDocument.Empty, cleanExitRecorded: false);
                 if (instanceId != Guid.Empty)
                 {
                     _stateInstanceId = instanceId;
@@ -321,10 +349,10 @@ public sealed class RecoveryCoordinator : IDeviceChangeRecorder, IDisposable
         {
             EnsureInitialized();
 
-            var stored = 0;
             var refused = (string?)null;
             var failed = (string?)null;
             var instanceId = Guid.Empty;
+            StateDocument? latestDocument = null;
 
             var update = await _store.UpdateAsync(
                 (document, token) =>
@@ -346,18 +374,15 @@ public sealed class RecoveryCoordinator : IDeviceChangeRecorder, IDisposable
                         devices.Add(entry);
                     }
 
-                    stored = devices.Count
-                        + document.Mechanisms.Count
-                        + document.FirewallRules.Count;
-
                     var owner = OwnerInstanceIdSnapshot();
                     instanceId = owner == Guid.Empty ? document.AppInstanceId : owner;
 
-                    return ValueTask.FromResult(document with
+                    latestDocument = document with
                     {
                         AppInstanceId = instanceId,
                         Devices = devices,
-                    });
+                    };
+                    return ValueTask.FromResult(latestDocument);
                 },
                 cancellationToken).ConfigureAwait(false);
 
@@ -381,9 +406,12 @@ public sealed class RecoveryCoordinator : IDeviceChangeRecorder, IDisposable
                 return RecoveryChangeResult.Refused(reason, Snapshot());
             }
 
+            int storedCount;
             lock (_viewGate)
             {
-                _pendingCount = stored;
+                _cleanExitRecorded = false;
+                ApplyDocumentSummaryLocked(latestDocument ?? StateDocument.Empty, cleanExitRecorded: false);
+                storedCount = _pendingCount;
                 if (instanceId != Guid.Empty)
                 {
                     _stateInstanceId = instanceId;
@@ -402,7 +430,7 @@ public sealed class RecoveryCoordinator : IDeviceChangeRecorder, IDisposable
             _logger.Info(
                 "Recovery recorded " + disabled.Count + " device(s) to enable and cleared "
                     + reenabled.Count + " record(s) (caller " + caller + ", "
-                    + stored + " entr(ies) pending).",
+                    + storedCount + " entr(ies) pending).",
                 "recovery.devices_recorded");
 
             return RecoveryChangeResult.Changed(Snapshot());
@@ -483,8 +511,14 @@ public sealed class RecoveryCoordinator : IDeviceChangeRecorder, IDisposable
         return null;
     }
 
+    public ValueTask<RestoreReport> RestoreAllAsync(
+        string reason,
+        CancellationToken cancellationToken) =>
+        RestoreAllAsync(reason, RestoreTriggerKind.ManualForceAll, cancellationToken);
+
     public async ValueTask<RestoreReport> RestoreAllAsync(
         string reason,
+        RestoreTriggerKind trigger,
         CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(reason);
@@ -493,7 +527,26 @@ public sealed class RecoveryCoordinator : IDeviceChangeRecorder, IDisposable
         try
         {
             EnsureInitialized();
-            return await RestoreCoreAsync(reason, cancellationToken).ConfigureAwait(false);
+
+            if (trigger == RestoreTriggerKind.CleanExit)
+            {
+                // Detach the client watch before the app exits normally so its exit does not look
+                // like a crash while persistent entries remain intentionally disabled.
+                DetachClientWatch()?.Dispose();
+                lock (_viewGate)
+                {
+                    _cleanExitRecorded = true;
+                }
+            }
+            else
+            {
+                lock (_viewGate)
+                {
+                    _cleanExitRecorded = false;
+                }
+            }
+
+            return await RestoreCoreAsync(reason, trigger, cancellationToken).ConfigureAwait(false);
         }
         finally
         {
@@ -512,16 +565,20 @@ public sealed class RecoveryCoordinator : IDeviceChangeRecorder, IDisposable
             }
 
             int pending;
+            int actionablePending;
             bool contacted;
             DateTimeOffset deadline;
             DateTimeOffset lastContact;
             string? refusal;
             bool processExited;
             uint? exitedProcessId;
+            bool cleanExitRecorded;
 
             lock (_viewGate)
             {
                 pending = _pendingCount;
+                actionablePending = _actionablePendingCount;
+                cleanExitRecorded = _cleanExitRecorded;
                 refusal = _refusal;
                 contacted = _contacted;
                 lastContact = _lastContactUtc;
@@ -532,21 +589,17 @@ public sealed class RecoveryCoordinator : IDeviceChangeRecorder, IDisposable
                 exitedProcessId = _exitedProcessId;
             }
 
-            if (pending == 0)
+            if (actionablePending == 0 && refusal is null)
             {
                 if (processExited)
                 {
                     DetachClientWatch()?.Dispose();
+                    var pidText = exitedProcessId is { } pid ? pid.ToString() : "unknown";
                     _logger.Debug(
-                        "Recovery: client process "
-                            + (exitedProcessId is { } pid ? pid.ToString() : "unknown")
-                            + " exited with no pending changes.",
+                        pending == 0
+                            ? "Recovery: client process " + pidText + " exited with no pending changes."
+                            : "Recovery: client process " + pidText + " exited keeping " + pending + " persisted entry/entries off.",
                         "recovery.client_exited_clean");
-                }
-
-                if (refusal is not null)
-                {
-                    LogRefusalOnce(refusal);
                 }
 
                 return;
@@ -590,7 +643,7 @@ public sealed class RecoveryCoordinator : IDeviceChangeRecorder, IDisposable
                 }
 
                 _logger.Warning(
-                    "Recovery: retrying " + pending + " change(s) after "
+                    "Recovery: retrying " + actionablePending + " change(s) after "
                         + (refusal is not null ? "a refused restore." : "an incomplete restore."),
                     "recovery.retry");
             }
@@ -600,7 +653,7 @@ public sealed class RecoveryCoordinator : IDeviceChangeRecorder, IDisposable
                 _logger.Warning(
                     "Recovery: client process "
                         + (exitedProcessId is { } pid ? pid.ToString() : "unknown")
-                        + " exited with " + pending + " change(s) recorded; restoring (" + reason + ").",
+                        + " exited with " + actionablePending + " actionable change(s) recorded; restoring (" + reason + ").",
                     "recovery.client_exited");
             }
             else
@@ -608,12 +661,13 @@ public sealed class RecoveryCoordinator : IDeviceChangeRecorder, IDisposable
                 _logger.Warning(
                     "Recovery: no heartbeat for " + now
                         .Subtract(contacted ? lastContact : _startedAtUtc)
-                        .TotalSeconds.ToString("0") + "s with " + pending
-                        + " change(s) recorded; restoring (" + reason + ").",
+                        .TotalSeconds.ToString("0") + "s with " + actionablePending
+                        + " actionable change(s) recorded; restoring (" + reason + ").",
                     "recovery.watchdog_expired");
             }
 
-            await RestoreCoreAsync(reason, cancellationToken).ConfigureAwait(false);
+            var trigger = cleanExitRecorded ? RestoreTriggerKind.CleanExit : RestoreTriggerKind.CrashOrReboot;
+            await RestoreCoreAsync(reason, trigger, cancellationToken).ConfigureAwait(false);
         }
         finally
         {
@@ -691,12 +745,13 @@ public sealed class RecoveryCoordinator : IDeviceChangeRecorder, IDisposable
 
     private async ValueTask<RestoreReport> RestoreCoreAsync(
         string reason,
+        RestoreTriggerKind trigger,
         CancellationToken cancellationToken)
     {
         RestoreReport report;
         try
         {
-            report = await _engine.RestoreAllAsync(cancellationToken).ConfigureAwait(false);
+            report = await _engine.RestoreAllAsync(trigger, cancellationToken).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -742,12 +797,15 @@ public sealed class RecoveryCoordinator : IDeviceChangeRecorder, IDisposable
         lock (_viewGate)
         {
             _pendingCount = report.RemainingCount;
+            _actionablePendingCount = report.ActionableRemainingCount;
+            _persistedCount = report.PersistedCount;
+            _persistedFamilies = report.PersistedFamilies as string[] ?? report.PersistedFamilies.ToArray();
 
             // A pass that ran proves the file can be used again; a refusal that had latched
             // must not keep the watchdog disabled after the condition has cleared.
             _refusal = null;
             _lastRefusalLog = null;
-            _nextRestoreUtc = report.RemainingCount > 0
+            _nextRestoreUtc = report.ActionableRemainingCount > 0
                 ? _options.TimeProvider.GetUtcNow() + _options.RetryInterval
                 : DateTimeOffset.MinValue;
         }
@@ -760,9 +818,15 @@ public sealed class RecoveryCoordinator : IDeviceChangeRecorder, IDisposable
         {
             _logger.Error(summary, "recovery.restore_incomplete");
         }
-        else if (report.RemainingCount > 0)
+        else if (report.ActionableRemainingCount > 0)
         {
             _logger.Warning(summary, "recovery.restore_incomplete");
+        }
+        else if (report.PersistedCount > 0)
+        {
+            _logger.Info(
+                summary + " Persisted entries kept off: " + string.Join(", ", report.PersistedFamilies) + ".",
+                "recovery.persisted");
         }
         else
         {
@@ -781,11 +845,13 @@ public sealed class RecoveryCoordinator : IDeviceChangeRecorder, IDisposable
             _stateInstanceId = appInstanceId;
         }
 
+        StateDocument? updatedDocument = null;
         var update = await _store.UpdateAsync(
             (document, token) =>
             {
                 _ = token;
-                return ValueTask.FromResult(document with { AppInstanceId = appInstanceId });
+                updatedDocument = document with { AppInstanceId = appInstanceId };
+                return ValueTask.FromResult(updatedDocument);
             },
             cancellationToken).ConfigureAwait(false);
 
@@ -795,6 +861,13 @@ public sealed class RecoveryCoordinator : IDeviceChangeRecorder, IDisposable
                 "Recovery could not bind the state file to app instance " + appInstanceId
                     + ": " + (update.Saved?.Message ?? update.Loaded.Message ?? "unknown reason"),
                 "recovery.owner_unbound");
+        }
+        else if (updatedDocument is not null)
+        {
+            lock (_viewGate)
+            {
+                ApplyDocumentSummaryLocked(updatedDocument, _cleanExitRecorded);
+            }
         }
     }
 
@@ -986,6 +1059,26 @@ public sealed class RecoveryCoordinator : IDeviceChangeRecorder, IDisposable
         _wakeSignal.Dispose();
     }
 
+    private void ApplyDocumentSummaryLocked(StateDocument document, bool cleanExitRecorded)
+    {
+        var total = CountEntries(document);
+        var activeTrigger = cleanExitRecorded
+            ? RestoreTriggerKind.CleanExit
+            : RestoreTriggerKind.CrashOrReboot;
+        var (actionPersistedCount, _) = RestoreEngine.SummarizePersisted(
+            document.Devices,
+            document.Mechanisms,
+            activeTrigger);
+        var (badgePersistedCount, badgePersistedFamilies) = RestoreEngine.SummarizeAnyPersistent(
+            document.Devices,
+            document.Mechanisms);
+
+        _pendingCount = total;
+        _actionablePendingCount = Math.Max(0, total - actionPersistedCount);
+        _persistedCount = badgePersistedCount;
+        _persistedFamilies = badgePersistedFamilies;
+    }
+
     private static int CountEntries(StateDocument document) =>
         document.Devices.Count + document.Mechanisms.Count + document.FirewallRules.Count;
 }
@@ -997,6 +1090,10 @@ public sealed record RecoverySnapshot
     public required int PendingCount { get; init; }
 
     public required bool StateUsable { get; init; }
+
+    public int PersistedCount { get; init; }
+
+    public IReadOnlyList<string> PersistedFamilies { get; init; } = [];
 }
 
 public sealed record RecoveryChangeResult

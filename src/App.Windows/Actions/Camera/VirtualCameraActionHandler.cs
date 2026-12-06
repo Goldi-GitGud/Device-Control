@@ -77,9 +77,9 @@ public sealed class VirtualCameraActionHandler : IActionHandler, IDisposable
 
             return verb switch
             {
-                ConfigActionVerb.Off => await ExecuteOffAsync(context.Trigger, cancellationToken).ConfigureAwait(false),
-                ConfigActionVerb.On => await ExecuteOnAsync(context.Trigger, cancellationToken).ConfigureAwait(false),
-                ConfigActionVerb.Toggle => await ExecuteToggleAsync(context.Trigger, cancellationToken).ConfigureAwait(false),
+                ConfigActionVerb.Off => await ExecuteOffAsync(context.Trigger, context.TargetDevice, cancellationToken).ConfigureAwait(false),
+                ConfigActionVerb.On => await ExecuteOnAsync(context.Trigger, context.TargetDevice, cancellationToken).ConfigureAwait(false),
+                ConfigActionVerb.Toggle => await ExecuteToggleAsync(context.Trigger, context.TargetDevice, cancellationToken).ConfigureAwait(false),
                 _ => ActionHandlerResult.Failed($"Unsupported virtual camera verb '{verb}'."),
             };
         }
@@ -164,10 +164,27 @@ public sealed class VirtualCameraActionHandler : IActionHandler, IDisposable
         gate.Dispose();
     }
 
-    private async Task<ActionHandlerResult> ExecuteOffAsync(string trigger, CancellationToken cancellationToken)
+    private static (bool IsAuto, bool IncludeObs, bool IncludeServicePnp, string? PnpTarget) ResolveTargetRouting(
+        string? rawTarget)
+    {
+        if (ConfigActionCatalog.IsAutoDeviceTarget(rawTarget))
+        {
+            return (true, true, true, null);
+        }
+
+        var trimmed = rawTarget!.Trim();
+        var isObs = string.Equals(trimmed, ObsVirtualCamItemId, StringComparison.OrdinalIgnoreCase);
+        return (false, isObs, !isObs, isObs ? null : trimmed);
+    }
+
+    private async Task<ActionHandlerResult> ExecuteOffAsync(
+        string trigger,
+        string? targetDevice,
+        CancellationToken cancellationToken)
     {
         var items = new List<ActionItemResult>();
-        var obsRunning = SafeIsObsRunning();
+        var (_, includeObs, includePnp, pnpTarget) = ResolveTargetRouting(targetDevice);
+        var obsRunning = includeObs && SafeIsObsRunning();
         var obsAttempted = false;
         var pnpDriverCount = 0;
 
@@ -178,14 +195,25 @@ public sealed class VirtualCameraActionHandler : IActionHandler, IDisposable
             items.Add(obsItem);
         }
 
-        if (serviceChannel is not null)
+        if (includePnp && serviceChannel is not null)
         {
-            var pnpResult = await serviceChannel.ExecuteAsync(OffActionId, trigger, cancellationToken).ConfigureAwait(false);
+            var pnpResult = await serviceChannel.ExecuteAsync(
+                OffActionId,
+                trigger,
+                new IpcActionExecutionOptions(TargetDevice: pnpTarget),
+                cancellationToken).ConfigureAwait(false);
             pnpDriverCount = AppendPnpResultItems(pnpResult, items);
         }
 
         if (items.Count == 0)
         {
+            if (includeObs && !includePnp)
+            {
+                return ActionHandlerResult.Failed(
+                    "OBS Virtual Camera is not active.",
+                    "Start OBS Studio with WebSocket enabled to control OBS Virtual Camera.");
+            }
+
             return serviceChannel is null
                 ? ActionHandlerResult.Failed(
                     "No active virtual cameras detected in portable mode.",
@@ -199,10 +227,14 @@ public sealed class VirtualCameraActionHandler : IActionHandler, IDisposable
         return BuildResult("off", items, obsAttempted, pnpDriverCount, obsRunning);
     }
 
-    private async Task<ActionHandlerResult> ExecuteOnAsync(string trigger, CancellationToken cancellationToken)
+    private async Task<ActionHandlerResult> ExecuteOnAsync(
+        string trigger,
+        string? targetDevice,
+        CancellationToken cancellationToken)
     {
         var items = new List<ActionItemResult>();
-        var obsRunning = SafeIsObsRunning();
+        var (_, includeObs, includePnp, pnpTarget) = ResolveTargetRouting(targetDevice);
+        var obsRunning = includeObs && SafeIsObsRunning();
         var obsAttempted = false;
         var pnpDriverCount = 0;
 
@@ -213,14 +245,25 @@ public sealed class VirtualCameraActionHandler : IActionHandler, IDisposable
             items.Add(obsItem);
         }
 
-        if (serviceChannel is not null)
+        if (includePnp && serviceChannel is not null)
         {
-            var pnpResult = await serviceChannel.ExecuteAsync(OnActionId, trigger, cancellationToken).ConfigureAwait(false);
+            var pnpResult = await serviceChannel.ExecuteAsync(
+                OnActionId,
+                trigger,
+                new IpcActionExecutionOptions(TargetDevice: pnpTarget),
+                cancellationToken).ConfigureAwait(false);
             pnpDriverCount = AppendPnpResultItems(pnpResult, items);
         }
 
         if (items.Count == 0)
         {
+            if (includeObs && !includePnp)
+            {
+                return ActionHandlerResult.Failed(
+                    "OBS is not running.",
+                    "Start OBS Studio with WebSocket enabled to start OBS Virtual Camera.");
+            }
+
             return serviceChannel is null
                 ? ActionHandlerResult.Failed(
                     "No virtual cameras detected to start in portable mode.",
@@ -233,10 +276,14 @@ public sealed class VirtualCameraActionHandler : IActionHandler, IDisposable
         return BuildResult("on", items, obsAttempted, pnpDriverCount, obsRunning);
     }
 
-    private async Task<ActionHandlerResult> ExecuteToggleAsync(string trigger, CancellationToken cancellationToken)
+    private async Task<ActionHandlerResult> ExecuteToggleAsync(
+        string trigger,
+        string? targetDevice,
+        CancellationToken cancellationToken)
     {
         var items = new List<ActionItemResult>();
-        var obsRunning = SafeIsObsRunning();
+        var (_, includeObs, includePnp, pnpTarget) = ResolveTargetRouting(targetDevice);
+        var obsRunning = includeObs && SafeIsObsRunning();
         var obsAttempted = false;
         var pnpDriverCount = 0;
 
@@ -260,9 +307,13 @@ public sealed class VirtualCameraActionHandler : IActionHandler, IDisposable
         if (obsActive == true)
         {
             items.Add(await SetObsVirtualCamStateAsync(wantActive: false, cancellationToken).ConfigureAwait(false));
-            if (serviceChannel is not null)
+            if (includePnp && serviceChannel is not null)
             {
-                var pnpOff = await serviceChannel.ExecuteAsync(OffActionId, trigger, cancellationToken).ConfigureAwait(false);
+                var pnpOff = await serviceChannel.ExecuteAsync(
+                    OffActionId,
+                    trigger,
+                    new IpcActionExecutionOptions(TargetDevice: pnpTarget),
+                    cancellationToken).ConfigureAwait(false);
                 pnpDriverCount = AppendPnpResultItems(pnpOff, items);
             }
 
@@ -270,9 +321,13 @@ public sealed class VirtualCameraActionHandler : IActionHandler, IDisposable
         }
 
         var pnpTurnedOff = false;
-        if (serviceChannel is not null)
+        if (includePnp && serviceChannel is not null)
         {
-            var pnpToggle = await serviceChannel.ExecuteAsync(ToggleActionId, trigger, cancellationToken).ConfigureAwait(false);
+            var pnpToggle = await serviceChannel.ExecuteAsync(
+                ToggleActionId,
+                trigger,
+                new IpcActionExecutionOptions(TargetDevice: pnpTarget),
+                cancellationToken).ConfigureAwait(false);
             pnpDriverCount = AppendPnpResultItems(pnpToggle, items);
             pnpTurnedOff = WasPnpDisabled(pnpToggle);
         }

@@ -1,6 +1,8 @@
+using DeviceControl.App.Windows.Actions.Screen.Graphics;
 using DeviceControl.App.Windows.Hotkeys;
 using DeviceControl.App.Windows.Recovery;
 using DeviceControl.App.Windows.Startup;
+using DeviceControl.App.Windows.Ui.Devices;
 using DeviceControl.Core.Actions;
 using DeviceControl.Core.Config;
 using DeviceControl.Core.Hotkeys;
@@ -14,6 +16,7 @@ public sealed class AppHostSettingsServices : ISettingsHostServices
     private readonly AppHost host;
     private readonly Func<string, string, CancellationToken, Task<ActionResult>> runActionAsync;
     private readonly IHotkeyConflictChecker conflictChecker;
+    private readonly IHardwareInventoryProbe hardwareProbe;
     private readonly string appLogDirectory;
     private readonly string serviceLogDirectory;
 
@@ -22,7 +25,8 @@ public sealed class AppHostSettingsServices : ISettingsHostServices
         Func<string, string, CancellationToken, Task<ActionResult>> runActionAsync,
         IHotkeyConflictChecker? conflictChecker = null,
         string? appLogDirectory = null,
-        string? serviceLogDirectory = null)
+        string? serviceLogDirectory = null,
+        IHardwareInventoryProbe? hardwareProbe = null)
     {
         ArgumentNullException.ThrowIfNull(host);
         ArgumentNullException.ThrowIfNull(runActionAsync);
@@ -30,6 +34,7 @@ public sealed class AppHostSettingsServices : ISettingsHostServices
         this.host = host;
         this.runActionAsync = runActionAsync;
         this.conflictChecker = conflictChecker ?? new Win32HotkeyConflictChecker();
+        this.hardwareProbe = hardwareProbe ?? new WindowsHardwareInventoryProbe();
         this.appLogDirectory = appLogDirectory ?? AppPaths.LogDirectory;
         this.serviceLogDirectory = serviceLogDirectory ?? Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
@@ -82,6 +87,47 @@ public sealed class AppHostSettingsServices : ISettingsHostServices
 
     public ValueTask<RecoveryRestoreOutcome> RestoreAllAsync(CancellationToken cancellationToken) =>
         host.RestoreAllAsync(cancellationToken);
+
+    public Task<HardwareInventorySnapshot> ProbeHardwareAsync(CancellationToken cancellationToken) =>
+        hardwareProbe.ProbeAsync(cancellationToken);
+
+    public bool IsShareMirrorOpen => host.IsShareMirrorOpen;
+
+    public event Action<bool>? ShareMirrorChanged
+    {
+        add => host.ShareMirrorChanged += value;
+        remove => host.ShareMirrorChanged -= value;
+    }
+
+    public IReadOnlyList<ShareMirrorMonitorChoice> GetShareMirrorMonitors()
+    {
+        var choices = new List<ShareMirrorMonitorChoice>
+        {
+            new(null, "Primary monitor (default)", true),
+        };
+
+        try
+        {
+            foreach (var monitor in MonitorEnumerator.Enumerate())
+            {
+                choices.Add(new ShareMirrorMonitorChoice(
+                    monitor.DeviceName,
+                    monitor.FriendlyName,
+                    monitor.IsPrimary));
+            }
+        }
+        catch (Exception)
+        {
+        }
+
+        return choices;
+    }
+
+    public bool ToggleShareMirror(string? monitorDeviceName = null) =>
+        host.ToggleShareMirror(monitorDeviceName);
+
+    public void SetShareMirrorMonitor(string? monitorDeviceName) =>
+        host.SetShareMirrorMonitor(monitorDeviceName);
 
     private static bool IsIoSaveFailure(IReadOnlyList<ConfigError> errors)
     {

@@ -545,4 +545,38 @@ public sealed class MicActionTests
 
     private MicActionHandler NewHandler(TimeSpan? guardInterval = null) =>
         new(source, diagnostics.Write, guardInterval ?? TimeSpan.Zero, NoWait);
+
+    [Fact]
+    public async Task Off_WithTargetDevice_MutesOnlyTargetedEndpoint_AndGuardRespectsTarget()
+    {
+        var targeted = new FakeCaptureEndpoint("ep-a");
+        var other = new FakeCaptureEndpoint("ep-b");
+        source.Endpoints.AddRange(new[] { targeted, other });
+
+        using var handler = new MicActionHandler(source, diagnostics.Write, TimeSpan.FromMilliseconds(5000), NoWait);
+        var context = new ActionContext
+        {
+            ActionId = "mic.off",
+            DeviceKey = "mic",
+            Layer = ActionLayer.UserSession,
+            Trigger = "hotkey",
+            TargetDevice = "ep-a",
+        };
+
+        var result = await handler.ExecuteAsync(context, CancellationToken.None);
+        Assert.Equal(ActionStatus.Ok, result.Status);
+        Assert.True(targeted.IsMuted);
+        Assert.False(other.IsMuted);
+
+        // Guard re-scan must leave untargeted endpoint alone.
+        handler.RunGuardNow();
+        Assert.False(other.IsMuted);
+
+        // Missing target fails cleanly without mutating either mic.
+        var missing = await handler.ExecuteAsync(
+            context with { TargetDevice = "ep-nonexistent" },
+            CancellationToken.None);
+        Assert.Equal(ActionStatus.Failed, missing.Status);
+        Assert.False(other.IsMuted);
+    }
 }

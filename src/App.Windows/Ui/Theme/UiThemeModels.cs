@@ -71,6 +71,8 @@ public sealed record UiTheme
 
     public CurtainMonitorScope CurtainMonitorScope { get; init; } = CurtainMonitorScope.AllMonitors;
 
+    public string? ShareMirrorMonitorDeviceName { get; init; }
+
     [JsonIgnore]
     public bool IsDark =>
         Preset == UiThemePreset.Dark ||
@@ -196,6 +198,9 @@ public static class UiThemeColors
             ErrorText = NormalizeHex(theme.ErrorText),
             FontFamily = string.IsNullOrWhiteSpace(theme.FontFamily) ? null : theme.FontFamily.Trim(),
             CurtainImagePath = string.IsNullOrWhiteSpace(theme.CurtainImagePath) ? null : theme.CurtainImagePath.Trim(),
+            ShareMirrorMonitorDeviceName = string.IsNullOrWhiteSpace(theme.ShareMirrorMonitorDeviceName)
+                ? null
+                : theme.ShareMirrorMonitorDeviceName.Trim(),
         };
     }
 
@@ -275,6 +280,17 @@ public static class UiThemeColors
                 errors.Add(new ConfigError(
                     "$.theme.curtainImagePath",
                     "Privacy Curtain image path must not contain null bytes or exceed 1024 characters."));
+            }
+        }
+
+        if (theme.ShareMirrorMonitorDeviceName is { } monitorDeviceName)
+        {
+            var trimmedMonitor = monitorDeviceName.Trim();
+            if (trimmedMonitor.Length > 256 || trimmedMonitor.IndexOf('\0') >= 0)
+            {
+                errors.Add(new ConfigError(
+                    "$.theme.shareMirrorMonitorDeviceName",
+                    "Share Mirror monitor device name must not contain null bytes or exceed 256 characters."));
             }
         }
 

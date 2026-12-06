@@ -1,6 +1,7 @@
 using System.Drawing;
 using System.Drawing.Imaging;
 using System.Windows.Forms;
+using DeviceControl.App.Windows.Ui;
 using DeviceControl.App.Windows.Ui.Theme;
 using DeviceControl.Core.Config;
 using Xunit;
@@ -427,6 +428,152 @@ public sealed class AppearancePageTests
 
             Assert.Equal(1, invoked);
         });
+    }
+
+    [Fact]
+    public void InjectedCurtainVideoPicker_ValidatesAndPersistsLoopingVideo_AndRejectsInvalidHeader()
+    {
+        StaTestRunner.Run(() =>
+        {
+            using var dir = new TempUiDirectory("appearance-curtain-video");
+            var invalidVideoPath = dir.PathFor("corrupt.mp4");
+            File.WriteAllBytes(invalidVideoPath, "not-an-mp4"u8.ToArray());
+
+            var validVideoPath = dir.PathFor("backdrop.mp4");
+            File.WriteAllBytes(
+                validVideoPath,
+                [0x00, 0x00, 0x00, 0x18, (byte)'f', (byte)'t', (byte)'y', (byte)'p', (byte)'m', (byte)'p', (byte)'4', (byte)'2']);
+
+            string? nextPick = invalidVideoPath;
+            var services = new FakeSettingsHostServices();
+            using var page = new AppearancePage(
+                services,
+                dir.PathFor("theme.json"),
+                pickCurtainImage: _ => nextPick);
+
+            var chooseCurtainButton = FindControl<Button>(page, "chooseCurtainImageButton");
+            var clearCurtainButton = FindControl<Button>(page, "clearCurtainImageButton");
+            var summaryLabel = FindControl<Label>(page, "curtainImageSummaryLabel");
+            var statusLabel = FindControl<Label>(page, "themeStatusLabel");
+
+            chooseCurtainButton.PerformClick();
+            Assert.Null(page.CurrentTheme.CurtainImagePath);
+            Assert.False(clearCurtainButton.Enabled);
+            Assert.Contains("MP4", statusLabel.Text, StringComparison.OrdinalIgnoreCase);
+
+            nextPick = validVideoPath;
+            chooseCurtainButton.PerformClick();
+            Assert.Equal(validVideoPath, page.CurrentTheme.CurtainImagePath);
+            Assert.True(clearCurtainButton.Enabled);
+            Assert.Contains("Video", summaryLabel.Text, StringComparison.Ordinal);
+            Assert.Contains("looping video", statusLabel.Text, StringComparison.OrdinalIgnoreCase);
+            Assert.True(page.IsDirty);
+
+            Assert.True(page.SaveTheme(out var saveError), saveError);
+            var reloaded = UiThemeStore.LoadOrDefault(dir.PathFor("theme.json"));
+            Assert.Equal(validVideoPath, reloaded.Theme.CurtainImagePath);
+        });
+    }
+
+    [Fact]
+    public void ShareMirrorButtonAndMonitorCombo_PersistMonitorAndInvokeHostCallbacks()
+    {
+        StaTestRunner.Run(() =>
+        {
+            using var dir = new TempUiDirectory("appearance-share-mirror");
+            var themePath = dir.PathFor("theme.json");
+            var services = new ShareMirrorTestHostServices();
+
+            using var page = new AppearancePage(services, themePath);
+            var mirrorButton = FindControl<Button>(page, "shareMirrorButton");
+            var monitorCombo = FindControl<ComboBox>(page, "shareMirrorMonitorComboBox");
+            var presetCombo = FindControl<ComboBox>(page, "presetComboBox");
+
+            Assert.Equal("Share Mirror", mirrorButton.Text);
+            Assert.False(page.IsDirty);
+            Assert.True(monitorCombo.Items.Count >= 3);
+
+            monitorCombo.SelectedIndex = 2;
+            Assert.Equal(@"\\.\DISPLAY2", page.CurrentTheme.ShareMirrorMonitorDeviceName);
+            Assert.Equal(@"\\.\DISPLAY2", services.LastSetMonitor);
+            Assert.True(page.IsDirty);
+
+            mirrorButton.PerformClick();
+            Assert.True(services.IsShareMirrorOpen);
+            Assert.Equal(@"\\.\DISPLAY2", services.LastToggledMonitor);
+            Assert.Equal("Close Mirror", mirrorButton.Text);
+
+            presetCombo.SelectedItem = UiThemePreset.Dark;
+            Assert.Equal(@"\\.\DISPLAY2", page.CurrentTheme.ShareMirrorMonitorDeviceName);
+
+            Assert.True(page.SaveTheme(out var saveError), saveError);
+            var reloaded = UiThemeStore.LoadOrDefault(themePath);
+            Assert.Equal(@"\\.\DISPLAY2", reloaded.Theme.ShareMirrorMonitorDeviceName);
+
+            mirrorButton.PerformClick();
+            Assert.False(services.IsShareMirrorOpen);
+            Assert.Equal("Share Mirror", mirrorButton.Text);
+        });
+    }
+
+    private sealed class ShareMirrorTestHostServices : ISettingsHostServices
+    {
+        private readonly FakeSettingsHostServices inner = new();
+
+        public string ConfigPath => inner.ConfigPath;
+
+        public string AppLogDirectory => inner.AppLogDirectory;
+
+        public string ServiceLogDirectory => inner.ServiceLogDirectory;
+
+        public DeviceControl.Core.Status.ActionStatusTracker StatusTracker => inner.StatusTracker;
+
+        public DeviceControl.Core.Hotkeys.IHotkeyConflictChecker ConflictChecker => inner.ConflictChecker;
+
+        public bool IsShareMirrorOpen { get; private set; }
+
+        public string? LastToggledMonitor { get; private set; }
+
+        public string? LastSetMonitor { get; private set; }
+
+        public event Action<bool>? ShareMirrorChanged;
+
+        public DeviceControl.Core.Config.ConfigLoadResult LoadConfig() => inner.LoadConfig();
+
+        public DeviceControl.Core.Config.ConfigLoadResult ValidateConfig(DeviceControl.Core.Models.ConfigDocument draft) =>
+            inner.ValidateConfig(draft);
+
+        public SettingsSaveOutcome SaveAndReload(DeviceControl.Core.Models.ConfigDocument draft) =>
+            inner.SaveAndReload(draft);
+
+        public Task<DeviceControl.Core.Actions.ActionResult> RunActionAsync(
+            string actionId,
+            string trigger,
+            CancellationToken cancellationToken) =>
+            inner.RunActionAsync(actionId, trigger, cancellationToken);
+
+        public ValueTask<DeviceControl.App.Windows.Recovery.RecoveryRestoreOutcome> RestoreAllAsync(CancellationToken cancellationToken) =>
+            inner.RestoreAllAsync(cancellationToken);
+
+        public IReadOnlyList<ShareMirrorMonitorChoice> GetShareMirrorMonitors() =>
+        [
+            new(null, "Primary monitor (default)", true),
+            new(@"\\.\DISPLAY1", "Display 1 (Primary, 1920x1080)", true),
+            new(@"\\.\DISPLAY2", "Display 2 (1920x1080)", false),
+        ];
+
+        public bool ToggleShareMirror(string? monitorDeviceName = null)
+        {
+            LastToggledMonitor = monitorDeviceName;
+            IsShareMirrorOpen = !IsShareMirrorOpen;
+            ShareMirrorChanged?.Invoke(IsShareMirrorOpen);
+            return IsShareMirrorOpen;
+        }
+
+        public void SetShareMirrorMonitor(string? monitorDeviceName)
+        {
+            LastSetMonitor = monitorDeviceName;
+        }
     }
 
     private static T FindControl<T>(Control root, string name)

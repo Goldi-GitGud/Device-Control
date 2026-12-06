@@ -1,4 +1,5 @@
 using DeviceControl.Core.Actions;
+using DeviceControl.Core.Config;
 
 namespace DeviceControl.App.Windows.Actions.Bluetooth;
 
@@ -44,7 +45,7 @@ public sealed class BluetoothActionHandler : IActionHandler, IDisposable
         await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            return await ApplyAsync(command, cancellationToken).ConfigureAwait(false);
+            return await ApplyAsync(command, context.TargetDevice, cancellationToken).ConfigureAwait(false);
         }
         finally
         {
@@ -64,6 +65,7 @@ public sealed class BluetoothActionHandler : IActionHandler, IDisposable
 
     private async ValueTask<ActionHandlerResult> ApplyAsync(
         BluetoothCommand command,
+        string? targetDevice,
         CancellationToken cancellationToken)
     {
         IReadOnlyList<BluetoothRadio> radios;
@@ -76,6 +78,13 @@ public sealed class BluetoothActionHandler : IActionHandler, IDisposable
             return ActionHandlerResult.Failed(
                 $"BLUETOOTH {Describe(command)} (radio-state) could not enumerate radios.",
                 exception.GetType().Name + ": " + exception.Message);
+        }
+
+        if (!TrySelectTargetRadios(radios, targetDevice, out radios, out var targetError))
+        {
+            return ActionHandlerResult.Failed(
+                $"BLUETOOTH {Describe(command)} (radio-state): {targetError}",
+                "Verify the selected Bluetooth radio is present or reset the target to 'auto'.");
         }
 
         if (radios.Count == 0)
@@ -193,6 +202,47 @@ public sealed class BluetoothActionHandler : IActionHandler, IDisposable
         }
 
         return Item(radio, ActionStatus.Ok, prior, verified, "changed to " + verified);
+    }
+
+    private static bool TrySelectTargetRadios(
+        IReadOnlyList<BluetoothRadio> candidates,
+        string? rawTarget,
+        out IReadOnlyList<BluetoothRadio> selected,
+        out string error)
+    {
+        if (ConfigActionCatalog.IsAutoDeviceTarget(rawTarget))
+        {
+            selected = candidates;
+            error = string.Empty;
+            return true;
+        }
+
+        var target = rawTarget!.Trim();
+        var byId = candidates.FirstOrDefault(radio =>
+            string.Equals(radio.Id, target, StringComparison.OrdinalIgnoreCase));
+        if (byId is not null)
+        {
+            selected = [byId];
+            error = string.Empty;
+            return true;
+        }
+
+        var byName = candidates
+            .Where(radio => !string.IsNullOrWhiteSpace(radio.Name)
+                && string.Equals(radio.Name, target, StringComparison.OrdinalIgnoreCase))
+            .ToArray();
+        if (byName.Length == 1)
+        {
+            selected = byName;
+            error = string.Empty;
+            return true;
+        }
+
+        selected = Array.Empty<BluetoothRadio>();
+        error = byName.Length > 1
+            ? $"multiple Bluetooth radios match '{target}'; select by exact device ID."
+            : $"target Bluetooth radio '{target}' was not found.";
+        return false;
     }
 
     private static ActionItemResult Item(

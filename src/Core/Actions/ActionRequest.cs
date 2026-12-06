@@ -13,4 +13,6 @@ public sealed record ActionRequest
     public required IActionHandler Handler { get; init; }
 
     public TimeSpan? Timeout { get; init; }
+
+    public string? TargetDevice { get; init; }
 }

@@ -10,6 +10,27 @@ internal static class ConfigNormalizer
         var logging = settings.Logging ?? new ConfigLogging();
         var panic = settings.Panic ?? new ConfigPanic();
         var includes = panic.Includes ?? ConfigPanic.DefaultIncludes;
+        var persistence = settings.Persistence;
+        var normalizedPersistence = persistence is null
+            ? null
+            : new ConfigPersistence
+            {
+                Mic = persistence.Mic ?? ConfigFamilyPersistence.Default,
+                Camera = persistence.Camera ?? ConfigFamilyPersistence.Default,
+                Bluetooth = persistence.Bluetooth ?? ConfigFamilyPersistence.Default,
+                Wifi = persistence.Wifi ?? ConfigFamilyPersistence.Default,
+                Ethernet = persistence.Ethernet ?? ConfigFamilyPersistence.Default,
+            };
+        if (normalizedPersistence is { HasAnyPersistence: false })
+        {
+            normalizedPersistence = null;
+        }
+
+        var normalizedDeviceTargets = settings.DeviceTargets?.Normalized();
+        if (normalizedDeviceTargets is { HasAnyTarget: false })
+        {
+            normalizedDeviceTargets = null;
+        }
 
         var declaredActions = config.Actions ?? Array.Empty<ConfigAction>();
         var actions = new ConfigAction[declaredActions.Count];
@@ -52,6 +73,8 @@ internal static class ConfigNormalizer
             {
                 Logging = logging,
                 Panic = panic with { Includes = includes },
+                Persistence = normalizedPersistence,
+                DeviceTargets = normalizedDeviceTargets,
             },
             Actions = Array.AsReadOnly(actions),
             Triggers = Array.AsReadOnly(triggers),
@@ -66,12 +89,12 @@ internal static class ConfigNormalizer
             return action;
         }
 
-        if (string.IsNullOrEmpty(action.Device) ||
-            string.Equals(action.Device, ConfigActionCatalog.AutoDevice, StringComparison.OrdinalIgnoreCase))
+        if (string.IsNullOrWhiteSpace(action.Device) ||
+            string.Equals(action.Device.Trim(), ConfigActionCatalog.AutoDevice, StringComparison.OrdinalIgnoreCase))
         {
             return action with { Device = ConfigActionCatalog.AutoDevice };
         }
 
-        return action;
+        return action with { Device = action.Device.Trim() };
     }
 }

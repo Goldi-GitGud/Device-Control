@@ -164,4 +164,26 @@ public sealed class TrayStatusTests
         Assert.True(tooltip.Length <= TrayStatus.TooltipMaxLength, tooltip);
         Assert.StartsWith("Portable | Hotkeys (3) | Off: Mic", tooltip, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void PersistedFamilies_SurfaceBadgeStatusAndCutIconState()
+    {
+        var snapshot = new TrayStatusSnapshot(
+            ConfigValid: true,
+            TriggerCount: 2,
+            HotkeysRunning: true,
+            ConfigErrorCount: 0,
+            PersistedFamilies: new[] { "mic", "camera" });
+
+        var description = TrayStatus.Describe(snapshot);
+        var tooltip = TrayStatus.Tooltip(snapshot);
+
+        Assert.Contains("Persisted OFF: Microphone, Camera", description, StringComparison.Ordinal);
+        Assert.Contains("End Lockdown / Restore all", description, StringComparison.Ordinal);
+        Assert.Equal("Persisted OFF: Microphone, Camera", tooltip);
+        Assert.True(AppIcons.HasActiveCut(
+            DeviceControl.Core.Status.ActionStatusSnapshot.Empty,
+            privacyCurtainActive: false,
+            hasPersistedOff: true));
+    }
 }

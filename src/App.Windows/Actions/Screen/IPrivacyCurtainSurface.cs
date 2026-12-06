@@ -11,4 +11,24 @@ public interface IPrivacyCurtainSurface : IDisposable
     void HideCurtain();
 
     string? LastImageWarning => null;
+
+    bool IsShareMirrorOpen => false;
+
+    string? ShareMirrorMonitorDeviceName => null;
+
+    event Action<bool>? ShareMirrorChanged
+    {
+        add { }
+        remove { }
+    }
+
+    bool OpenShareMirror(string? monitorDeviceName = null) => false;
+
+    void CloseShareMirror()
+    {
+    }
+
+    void SetShareMirrorMonitor(string? monitorDeviceName)
+    {
+    }
 }

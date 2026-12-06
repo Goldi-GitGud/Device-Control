@@ -58,9 +58,12 @@ public sealed class AppearancePage : SettingsPageBase
     private readonly Button openThemeFileButton;
     private readonly Button reloadThemeFileButton;
     private readonly Button configureObsButton;
+    private readonly Button shareMirrorButton;
+    private readonly ComboBox shareMirrorMonitorComboBox;
     private readonly Label themePathLabel;
     private readonly Label statusLabel;
 
+    private readonly ToolTip toolTip = new();
     private readonly Font headerFont;
     private Font? previewCustomFont;
     private Font? previewCustomBoldFont;
@@ -293,7 +296,7 @@ public sealed class AppearancePage : SettingsPageBase
         chooseCurtainImageButton = new Button
         {
             Name = "chooseCurtainImageButton",
-            Text = "Choose Image...",
+            Text = "Choose Media...",
             AccessibleName = "Choose Privacy Curtain image",
             AutoSize = true,
             MinimumSize = new Size(100, 26),
@@ -643,8 +646,8 @@ public sealed class AppearancePage : SettingsPageBase
             Text = "Reset to System",
             AccessibleName = "Reset to System",
             AutoSize = true,
-            MinimumSize = new Size(116, 26),
-            Margin = new Padding(0, 0, 8, 4),
+            MinimumSize = new Size(112, 26),
+            Margin = new Padding(0, 0, 6, 4),
             TabIndex = tabIndex++,
         };
         resetToSystemButton.Click += OnResetToSystemClicked;
@@ -655,8 +658,8 @@ public sealed class AppearancePage : SettingsPageBase
             Text = "Open theme.json",
             AccessibleName = "Open theme.json",
             AutoSize = true,
-            MinimumSize = new Size(116, 26),
-            Margin = new Padding(0, 0, 8, 4),
+            MinimumSize = new Size(112, 26),
+            Margin = new Padding(0, 0, 6, 4),
             TabIndex = tabIndex++,
         };
         openThemeFileButton.Click += OnOpenThemeFileClicked;
@@ -667,8 +670,8 @@ public sealed class AppearancePage : SettingsPageBase
             Text = "Reload theme.json",
             AccessibleName = "Reload theme.json",
             AutoSize = true,
-            MinimumSize = new Size(124, 26),
-            Margin = new Padding(0, 0, 8, 4),
+            MinimumSize = new Size(120, 26),
+            Margin = new Padding(0, 0, 6, 4),
             TabIndex = tabIndex++,
         };
         reloadThemeFileButton.Click += OnReloadThemeFileClicked;
@@ -679,16 +682,49 @@ public sealed class AppearancePage : SettingsPageBase
             Text = "OBS Scene...",
             AccessibleName = "Configure OBS Privacy Scene",
             AutoSize = true,
-            MinimumSize = new Size(98, 26),
-            Margin = new Padding(0, 0, 0, 4),
+            MinimumSize = new Size(94, 26),
+            Margin = new Padding(0, 0, 6, 4),
             TabIndex = tabIndex++,
         };
         configureObsButton.Click += OnConfigureObsClicked;
+
+        shareMirrorButton = new Button
+        {
+            Name = "shareMirrorButton",
+            Text = "Share Mirror",
+            AccessibleName = "Toggle Share Mirror window",
+            AutoSize = true,
+            MinimumSize = new Size(96, 26),
+            Margin = new Padding(0, 0, 6, 4),
+            TabIndex = tabIndex++,
+        };
+        shareMirrorButton.Click += OnShareMirrorClicked;
+        toolTip.SetToolTip(
+            shareMirrorButton,
+            "Share this mirror window in Discord/Zoom/Teams/OBS so Privacy Curtain covers only what viewers see.");
+
+        shareMirrorMonitorComboBox = new ComboBox
+        {
+            Name = "shareMirrorMonitorComboBox",
+            AccessibleName = "Share Mirror monitor",
+            DropDownStyle = ComboBoxStyle.DropDownList,
+            DisplayMember = nameof(ShareMirrorMonitorChoice.Label),
+            Width = 132,
+            Anchor = AnchorStyles.Left,
+            Margin = new Padding(0, 1, 0, 4),
+            TabIndex = tabIndex++,
+        };
+        shareMirrorMonitorComboBox.SelectedIndexChanged += OnShareMirrorMonitorSelectedIndexChanged;
+        toolTip.SetToolTip(
+            shareMirrorMonitorComboBox,
+            "Choose which display the Share Mirror window captures.");
 
         actionsFlow.Controls.Add(resetToSystemButton);
         actionsFlow.Controls.Add(openThemeFileButton);
         actionsFlow.Controls.Add(reloadThemeFileButton);
         actionsFlow.Controls.Add(configureObsButton);
+        actionsFlow.Controls.Add(shareMirrorButton);
+        actionsFlow.Controls.Add(shareMirrorMonitorComboBox);
 
         themePathLabel = new Label
         {
@@ -729,6 +765,7 @@ public sealed class AppearancePage : SettingsPageBase
 
         ResumeLayout(performLayout: true);
 
+        this.services.ShareMirrorChanged += OnHostShareMirrorChanged;
         ExecuteLoad(() => SyncControlsFromTheme(CurrentTheme));
     }
 
@@ -819,6 +856,7 @@ public sealed class AppearancePage : SettingsPageBase
     {
         if (disposing)
         {
+            services.ShareMirrorChanged -= OnHostShareMirrorChanged;
             presetComboBox.SelectedIndexChanged -= OnPresetSelectedIndexChanged;
             chooseFontButton.Click -= OnChooseFontClicked;
             resetFontButton.Click -= OnResetFontClicked;
@@ -826,9 +864,12 @@ public sealed class AppearancePage : SettingsPageBase
             clearCurtainImageButton.Click -= OnClearCurtainImageClicked;
             curtainScaleComboBox.SelectedIndexChanged -= OnCurtainScaleSelectedIndexChanged;
             curtainMonitorScopeComboBox.SelectedIndexChanged -= OnCurtainMonitorScopeSelectedIndexChanged;
+            shareMirrorButton.Click -= OnShareMirrorClicked;
+            shareMirrorMonitorComboBox.SelectedIndexChanged -= OnShareMirrorMonitorSelectedIndexChanged;
             resetToSystemButton.Click -= OnResetToSystemClicked;
             openThemeFileButton.Click -= OnOpenThemeFileClicked;
             reloadThemeFileButton.Click -= OnReloadThemeFileClicked;
+            toolTip.Dispose();
         }
 
         base.Dispose(disposing);
@@ -857,6 +898,7 @@ public sealed class AppearancePage : SettingsPageBase
                 CurtainImagePath = CurrentTheme.CurtainImagePath,
                 CurtainImageScaleMode = CurrentTheme.CurtainImageScaleMode,
                 CurtainMonitorScope = CurrentTheme.CurtainMonitorScope,
+                ShareMirrorMonitorDeviceName = CurrentTheme.ShareMirrorMonitorDeviceName,
             };
 
         ApplyLiveUserEdit(updated, raisePreviewIfValid: true);
@@ -867,6 +909,25 @@ public sealed class AppearancePage : SettingsPageBase
         var picked = pickCurtainImage(CurrentTheme.CurtainImagePath);
         if (string.IsNullOrWhiteSpace(picked))
         {
+            return;
+        }
+
+        if (PrivacyCurtainImageLoader.IsSupportedVideoExtension(picked))
+        {
+            var videoCheck = PrivacyCurtainImageLoader.TryValidateVideo(picked);
+            if (!videoCheck.IsValid)
+            {
+                statusLabel.Text = videoCheck.ErrorMessage ?? "Selected file could not be validated as a Privacy Curtain video.";
+                return;
+            }
+
+            var videoTheme = CurrentTheme with
+            {
+                CurtainImagePath = videoCheck.NormalizedPath,
+            };
+
+            ApplyLiveUserEdit(videoTheme, raisePreviewIfValid: true);
+            statusLabel.Text = "Selected looping video for Privacy Curtain (solid black remains the fallback).";
             return;
         }
 
@@ -928,6 +989,111 @@ public sealed class AppearancePage : SettingsPageBase
         };
 
         ApplyLiveUserEdit(updated, raisePreviewIfValid: true);
+    }
+
+    private void OnShareMirrorClicked(object? sender, EventArgs e)
+    {
+        var chosenMonitor = (shareMirrorMonitorComboBox.SelectedItem as ShareMirrorMonitorChoice)?.DeviceName
+            ?? CurrentTheme.ShareMirrorMonitorDeviceName;
+
+        bool nowOpen;
+        try
+        {
+            nowOpen = services.ToggleShareMirror(chosenMonitor);
+        }
+        catch (Exception ex)
+        {
+            statusLabel.Text = "Could not toggle Share Mirror: " + ex.Message;
+            return;
+        }
+
+        SyncShareMirrorButtonText();
+        statusLabel.Text = nowOpen
+            ? "Share Mirror opened (screen-share this window for viewer-only Privacy Curtain)."
+            : "Share Mirror closed.";
+    }
+
+    private void OnShareMirrorMonitorSelectedIndexChanged(object? sender, EventArgs e)
+    {
+        if (IsLoading || isSyncingUi || shareMirrorMonitorComboBox.SelectedItem is not ShareMirrorMonitorChoice choice)
+        {
+            return;
+        }
+
+        var updated = CurrentTheme with
+        {
+            ShareMirrorMonitorDeviceName = choice.DeviceName,
+        };
+
+        ApplyLiveUserEdit(updated, raisePreviewIfValid: true);
+        services.SetShareMirrorMonitor(choice.DeviceName);
+    }
+
+    private void OnHostShareMirrorChanged(bool _)
+    {
+        if (IsDisposed)
+        {
+            return;
+        }
+
+        if (IsHandleCreated && InvokeRequired)
+        {
+            try
+            {
+                BeginInvoke((MethodInvoker)SyncShareMirrorButtonText);
+            }
+            catch (Exception ex) when (ex is ObjectDisposedException or InvalidOperationException)
+            {
+            }
+
+            return;
+        }
+
+        SyncShareMirrorButtonText();
+    }
+
+    private void SyncShareMirrorButtonText()
+    {
+        shareMirrorButton.Text = services.IsShareMirrorOpen ? "Close Mirror" : "Share Mirror";
+    }
+
+    private void PopulateShareMirrorMonitors(string? savedDeviceName)
+    {
+        shareMirrorMonitorComboBox.BeginUpdate();
+        try
+        {
+            shareMirrorMonitorComboBox.Items.Clear();
+
+            var choices = services.GetShareMirrorMonitors();
+            var matchedIndex = 0;
+            for (var i = 0; i < choices.Count; i++)
+            {
+                var choice = choices[i];
+                var idx = shareMirrorMonitorComboBox.Items.Add(choice);
+                if (!string.IsNullOrWhiteSpace(savedDeviceName)
+                    && !string.IsNullOrWhiteSpace(choice.DeviceName)
+                    && string.Equals(choice.DeviceName, savedDeviceName.Trim(), StringComparison.OrdinalIgnoreCase))
+                {
+                    matchedIndex = idx;
+                }
+            }
+
+            if (matchedIndex == 0 && !string.IsNullOrWhiteSpace(savedDeviceName))
+            {
+                var trimmed = savedDeviceName.Trim();
+                matchedIndex = shareMirrorMonitorComboBox.Items.Add(
+                    new ShareMirrorMonitorChoice(trimmed, $"{trimmed} (offline)", false));
+            }
+
+            if (shareMirrorMonitorComboBox.Items.Count > 0)
+            {
+                shareMirrorMonitorComboBox.SelectedIndex = matchedIndex;
+            }
+        }
+        finally
+        {
+            shareMirrorMonitorComboBox.EndUpdate();
+        }
     }
 
     private void OnChooseFontClicked(object? sender, EventArgs e)
@@ -1071,6 +1237,8 @@ public sealed class AppearancePage : SettingsPageBase
             curtainMonitorScopeComboBox.SelectedItem = theme.CurtainMonitorScope;
             clearCurtainImageButton.Enabled = !string.IsNullOrWhiteSpace(theme.CurtainImagePath);
             curtainImageSummaryLabel.Text = FormatCurtainSummary(theme.CurtainImagePath, theme.CurtainImageScaleMode);
+            PopulateShareMirrorMonitors(theme.ShareMirrorMonitorDeviceName);
+            SyncShareMirrorButtonText();
 
             foreach (var row in colorRows.Values)
             {
@@ -1278,7 +1446,7 @@ public sealed class AppearancePage : SettingsPageBase
             fileName = trimmed;
         }
 
-        if (!PrivacyCurtainImageLoader.IsSupportedExtension(trimmed))
+        if (!PrivacyCurtainImageLoader.IsSupportedMediaExtension(trimmed))
         {
             return $"{fileName} (unsupported \u2014 black fallback)";
         }
@@ -1286,6 +1454,11 @@ public sealed class AppearancePage : SettingsPageBase
         if (!File.Exists(trimmed))
         {
             return $"{fileName} (missing \u2014 black fallback)";
+        }
+
+        if (PrivacyCurtainImageLoader.IsSupportedVideoExtension(trimmed))
+        {
+            return $"{fileName} (Video, {scaleMode})";
         }
 
         return string.Equals(Path.GetExtension(trimmed), ".gif", StringComparison.OrdinalIgnoreCase)
@@ -1297,8 +1470,8 @@ public sealed class AppearancePage : SettingsPageBase
     {
         using var dialog = new OpenFileDialog
         {
-            Title = "Choose Privacy Curtain Image or GIF",
-            Filter = "Curtain images (*.png;*.jpg;*.jpeg;*.bmp;*.gif)|*.png;*.jpg;*.jpeg;*.bmp;*.gif|All files (*.*)|*.*",
+            Title = "Choose Privacy Curtain Image, GIF, or Video",
+            Filter = "Curtain media (*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.mp4;*.webm)|*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.mp4;*.webm|Images & GIFs (*.png;*.jpg;*.jpeg;*.bmp;*.gif)|*.png;*.jpg;*.jpeg;*.bmp;*.gif|Videos (*.mp4;*.webm)|*.mp4;*.webm|All files (*.*)|*.*",
             CheckFileExists = true,
             Multiselect = false,
             RestoreDirectory = true,

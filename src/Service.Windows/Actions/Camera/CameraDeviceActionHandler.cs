@@ -93,6 +93,13 @@ public sealed class CameraDeviceActionHandler
             devices = devices.Where(static d => d.IsVirtual).ToArray();
         }
 
+        if (!TrySelectTargetDevices(devices, command.TargetDevice, virtualOnly, out devices, out var targetError))
+        {
+            return ActionHandlerResult.Failed(
+                label + " " + VerbName(verb) + " (device-disable): " + targetError,
+                "Verify the selected camera is connected or reset the target to 'auto'.");
+        }
+
         if (devices.Count == 0)
         {
             return virtualOnly
@@ -174,6 +181,8 @@ public sealed class CameraDeviceActionHandler
                     DeviceClass = StateVocabulary.Camera,
                     PriorEnabled = true,
                     ActionId = command.ActionId,
+                    PersistOnCleanExit = command.PersistOnCleanExit,
+                    PersistOnReboot = command.PersistOnReboot,
                 };
 
                 var recorded = await RecordAsync(
@@ -440,6 +449,51 @@ public sealed class CameraDeviceActionHandler
         }
 
         return string.IsNullOrWhiteSpace(second) ? first : first + "; " + second;
+    }
+
+    private static bool TrySelectTargetDevices(
+        IReadOnlyList<CameraDevice> candidates,
+        string? rawTarget,
+        bool virtualOnly,
+        out IReadOnlyList<CameraDevice> selected,
+        out string error)
+    {
+        if (ConfigActionCatalog.IsAutoDeviceTarget(rawTarget))
+        {
+            selected = candidates;
+            error = string.Empty;
+            return true;
+        }
+
+        var target = rawTarget!.Trim();
+        var kindLabel = virtualOnly ? "virtual camera" : "camera";
+
+        // Match strictly against freshly enumerated hardware IDs so client input never reaches pnputil.exe directly.
+        var byId = candidates.FirstOrDefault(device =>
+            string.Equals(device.InstanceId, target, StringComparison.OrdinalIgnoreCase));
+        if (byId is not null)
+        {
+            selected = [byId];
+            error = string.Empty;
+            return true;
+        }
+
+        var byDescription = candidates
+            .Where(device => !string.IsNullOrWhiteSpace(device.Description)
+                && string.Equals(device.Description, target, StringComparison.OrdinalIgnoreCase))
+            .ToArray();
+        if (byDescription.Length == 1)
+        {
+            selected = byDescription;
+            error = string.Empty;
+            return true;
+        }
+
+        selected = Array.Empty<CameraDevice>();
+        error = byDescription.Length > 1
+            ? $"multiple {kindLabel}s match '{target}'; select by exact device instance ID."
+            : $"target {kindLabel} '{target}' was not found.";
+        return false;
     }
 
     private static string VerbName(ConfigActionVerb verb) =>

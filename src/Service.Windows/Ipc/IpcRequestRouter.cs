@@ -183,15 +183,26 @@ public sealed class IpcRequestRouter
         PipeCallerIdentity caller,
         CancellationToken cancellationToken)
     {
+        var trigger = RestoreTriggerKind.ManualForceAll;
         if (request.Payload is not null)
         {
-            _logger.Warning(
-                "IPC restore from " + caller.Describe() + " carried an unexpected payload.",
-                "ipc.request.refused");
-            return IpcMessages.Failure(
-                request,
-                IpcErrorCode.Malformed,
-                "restore takes no payload.");
+            if (!IpcPayload.TryRead(request.Payload, out IpcRestorePayload? restorePayload, out var problem))
+            {
+                _logger.Warning(
+                    "IPC restore from " + caller.Describe() + " was malformed: " + problem,
+                    "ipc.request.refused");
+                return IpcMessages.Failure(
+                    request,
+                    IpcErrorCode.Malformed,
+                    problem!);
+            }
+
+            trigger = restorePayload!.Mode switch
+            {
+                IpcRestoreMode.CleanExit => RestoreTriggerKind.CleanExit,
+                IpcRestoreMode.ManualForceAll => RestoreTriggerKind.ManualForceAll,
+                _ => RestoreTriggerKind.ManualForceAll,
+            };
         }
 
         var recovery = ResolveRecovery(request, caller);
@@ -202,8 +213,9 @@ public sealed class IpcRequestRouter
 
         try
         {
+            var reason = trigger == RestoreTriggerKind.CleanExit ? "clean-exit" : "manual";
             var report = await recovery
-                .RestoreAllAsync("manual", cancellationToken)
+                .RestoreAllAsync(reason, trigger, cancellationToken)
                 .ConfigureAwait(false);
 
             var payload = new IpcRestoreResultPayload
@@ -214,6 +226,7 @@ public sealed class IpcRequestRouter
                 Remaining = report.RemainingCount,
                 StateWritten = report.StateWritten,
                 RefusalReason = report.RefusalReason,
+                Persisted = report.PersistedCount,
             };
 
             return IpcMessages.Success(
@@ -265,6 +278,17 @@ public sealed class IpcRequestRouter
                 "trigger must be a lowercase token such as hotkey.");
         }
 
+        if (!IpcActionRules.IsValidTargetDevice(payload.TargetDevice))
+        {
+            _logger.Warning(
+                "IPC action from " + caller.Describe() + " carried a malformed targetDevice.",
+                "ipc.request.refused");
+            return IpcMessages.Failure(
+                request,
+                IpcErrorCode.Malformed,
+                "targetDevice must be non-empty, without control characters or leading/trailing whitespace.");
+        }
+
         var executor = ResolveActions(request, caller);
         if (executor is null)
         {
@@ -294,6 +318,9 @@ public sealed class IpcRequestRouter
                         ActionId = payload.ActionId,
                         Trigger = payload.Trigger,
                         Caller = caller.Describe(),
+                        TargetDevice = payload.TargetDevice,
+                        PersistOnCleanExit = payload.PersistOnCleanExit,
+                        PersistOnReboot = payload.PersistOnReboot,
                     },
                     cancellationToken)
                 .ConfigureAwait(false);
@@ -404,6 +431,8 @@ public sealed class IpcRequestRouter
                 RestorePending = snapshot.RestorePending,
                 PendingCount = snapshot.PendingCount,
                 StateUsable = snapshot.StateUsable,
+                PersistedCount = snapshot.PersistedCount,
+                PersistedFamilies = snapshot.PersistedFamilies,
             },
             IpcJson.Options);
 

@@ -6,12 +6,24 @@ using DeviceControl.Core.Logging;
 
 namespace DeviceControl.App.Windows.Actions;
 
+public readonly record struct IpcActionExecutionOptions(
+    string? TargetDevice = null,
+    bool PersistOnCleanExit = false,
+    bool PersistOnReboot = false);
+
 public interface IPrivilegedActionChannel
 {
     ValueTask<ActionHandlerResult> ExecuteAsync(
         string actionId,
         string trigger,
         CancellationToken cancellationToken);
+
+    ValueTask<ActionHandlerResult> ExecuteAsync(
+        string actionId,
+        string trigger,
+        IpcActionExecutionOptions options,
+        CancellationToken cancellationToken) =>
+        ExecuteAsync(actionId, trigger, cancellationToken);
 }
 
 public sealed class IpcActionChannel : IPrivilegedActionChannel
@@ -20,14 +32,19 @@ public sealed class IpcActionChannel : IPrivilegedActionChannel
 
     private readonly IpcClient _client;
     private readonly ILogger _logger;
+    private readonly Func<string, IpcActionExecutionOptions>? _optionsResolver;
 
-    public IpcActionChannel(IpcClient client, ILogger logger)
+    public IpcActionChannel(
+        IpcClient client,
+        ILogger logger,
+        Func<string, IpcActionExecutionOptions>? optionsResolver = null)
     {
         _client = client ?? throw new ArgumentNullException(nameof(client));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+        _optionsResolver = optionsResolver;
     }
 
-    public async ValueTask<ActionHandlerResult> ExecuteAsync(
+    public ValueTask<ActionHandlerResult> ExecuteAsync(
         string actionId,
         string trigger,
         CancellationToken cancellationToken)
@@ -35,8 +52,35 @@ public sealed class IpcActionChannel : IPrivilegedActionChannel
         ArgumentException.ThrowIfNullOrWhiteSpace(actionId);
         ArgumentException.ThrowIfNullOrWhiteSpace(trigger);
 
+        var resolved = _optionsResolver?.Invoke(actionId) ?? default;
+        return ExecuteAsync(actionId, trigger, resolved, cancellationToken);
+    }
+
+    public async ValueTask<ActionHandlerResult> ExecuteAsync(
+        string actionId,
+        string trigger,
+        IpcActionExecutionOptions options,
+        CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(actionId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(trigger);
+
+        var fallback = _optionsResolver?.Invoke(actionId) ?? default;
+        var targetDevice = !string.IsNullOrWhiteSpace(options.TargetDevice)
+            ? options.TargetDevice
+            : fallback.TargetDevice;
+        var persistOnCleanExit = options.PersistOnCleanExit || fallback.PersistOnCleanExit;
+        var persistOnReboot = options.PersistOnReboot || fallback.PersistOnReboot;
+
         var payload = JsonSerializer.SerializeToElement(
-            new IpcActionPayload { ActionId = actionId, Trigger = trigger },
+            new IpcActionPayload
+            {
+                ActionId = actionId,
+                Trigger = trigger,
+                TargetDevice = targetDevice,
+                PersistOnCleanExit = persistOnCleanExit,
+                PersistOnReboot = persistOnReboot,
+            },
             IpcJson.Options);
 
         IpcClientResult result;

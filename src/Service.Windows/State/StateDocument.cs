@@ -38,6 +38,10 @@ public sealed record StateDeviceEntry
     public required bool PriorEnabled { get; init; }
 
     public string? ActionId { get; init; }
+
+    public bool PersistOnCleanExit { get; init; }
+
+    public bool PersistOnReboot { get; init; }
 }
 
 public sealed record StateMechanismEntry
@@ -47,6 +51,10 @@ public sealed record StateMechanismEntry
     public required string PriorState { get; init; }
 
     public string? ActionId { get; init; }
+
+    public bool PersistOnCleanExit { get; init; }
+
+    public bool PersistOnReboot { get; init; }
 }
 
 public sealed record StateFirewallRuleEntry

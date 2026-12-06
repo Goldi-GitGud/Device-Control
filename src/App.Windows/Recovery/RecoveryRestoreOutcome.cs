@@ -14,6 +14,8 @@ public sealed record RecoveryRestoreOutcome
 
     public int Remaining { get; init; }
 
+    public int Persisted { get; init; }
+
     public string? Message { get; init; }
 
     public static RecoveryRestoreOutcome Unavailable(string message) =>
@@ -24,7 +26,8 @@ public sealed record RecoveryRestoreOutcome
         int skipped,
         int failed,
         int remaining,
-        string? refusal) =>
+        string? refusal,
+        int persisted = 0) =>
         new()
         {
             Answered = true,
@@ -33,6 +36,7 @@ public sealed record RecoveryRestoreOutcome
             Skipped = skipped,
             Failed = failed,
             Remaining = remaining,
+            Persisted = persisted,
             Message = refusal,
         };
 
@@ -49,9 +53,15 @@ public sealed record RecoveryRestoreOutcome
         }
 
         var parts = new List<string> { $"Restored {Restored}" };
-        if (Skipped > 0)
+        var otherSkipped = Math.Max(0, Skipped - Persisted);
+        if (otherSkipped > 0)
         {
-            parts.Add("skipped " + Skipped);
+            parts.Add("skipped " + otherSkipped);
+        }
+
+        if (Persisted > 0)
+        {
+            parts.Add("kept off (persisted) " + Persisted);
         }
 
         if (Failed > 0)
@@ -59,9 +69,10 @@ public sealed record RecoveryRestoreOutcome
             parts.Add("failed " + Failed);
         }
 
-        if (Remaining > 0)
+        var actionableRemaining = Math.Max(0, Remaining - Persisted);
+        if (actionableRemaining > 0)
         {
-            parts.Add("still recorded " + Remaining);
+            parts.Add("still recorded " + actionableRemaining);
         }
 
         var detail = Message is null ? string.Empty : " " + Message;

@@ -11,11 +11,20 @@ internal static class ConfigValidator
         Keys("schemaVersion", "settings", "actions", "triggers", "profiles");
 
     private static readonly IReadOnlySet<string> SettingsKeys =
-        Keys("logging", "autostart", "panic");
+        Keys("logging", "autostart", "panic", "persistence", "deviceTargets");
 
     private static readonly IReadOnlySet<string> LoggingKeys = Keys("level");
 
     private static readonly IReadOnlySet<string> PanicKeys = Keys("includes");
+
+    private static readonly IReadOnlySet<string> PersistenceFamilyKeys =
+        Keys("mic", "camera", "bluetooth", "wifi", "ethernet");
+
+    private static readonly IReadOnlySet<string> DeviceTargetFamilyKeys =
+        Keys("mic", "camera", "virtualCamera", "bluetooth", "wifi", "ethernet");
+
+    private static readonly IReadOnlySet<string> PersistenceFlagKeys =
+        Keys("stayOffOnCleanExit", "stayOffAfterCrashOrReboot");
 
     private static readonly IReadOnlySet<string> ActionKeys =
         Keys("id", "type", "device", "executable", "arguments", "file");
@@ -108,6 +117,47 @@ internal static class ConfigValidator
         if (properties.TryGetValue("panic", out var panic))
         {
             ValidatePanic(panic, errors);
+        }
+
+        if (properties.TryGetValue("persistence", out var persistence))
+        {
+            ValidatePersistence(persistence, errors);
+        }
+
+        if (properties.TryGetValue("deviceTargets", out var deviceTargets))
+        {
+            ValidateDeviceTargets(deviceTargets, errors);
+        }
+    }
+
+    private static void ValidateDeviceTargets(JsonElement element, List<ConfigError> errors)
+    {
+        var targets = ReadObject(element, "$.settings.deviceTargets", DeviceTargetFamilyKeys, errors);
+        foreach (var (familyKey, selectorElement) in targets)
+        {
+            if (selectorElement.ValueKind == JsonValueKind.Null)
+            {
+                continue;
+            }
+
+            ValidateDeviceSelector(selectorElement, $"$.settings.deviceTargets.{familyKey}", errors);
+        }
+    }
+
+    private static void ValidatePersistence(JsonElement element, List<ConfigError> errors)
+    {
+        var families = ReadObject(element, "$.settings.persistence", PersistenceFamilyKeys, errors);
+        foreach (var (familyKey, familyElement) in families)
+        {
+            var familyPath = $"$.settings.persistence.{familyKey}";
+            var flags = ReadObject(familyElement, familyPath, PersistenceFlagKeys, errors);
+            foreach (var (flagKey, flagElement) in flags)
+            {
+                if (flagElement.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+                {
+                    Add(errors, $"{familyPath}.{flagKey}", "expected a boolean");
+                }
+            }
         }
     }
 
@@ -631,15 +681,6 @@ internal static class ConfigValidator
         if (text.Any(char.IsControl))
         {
             Add(errors, path, "must not contain control characters");
-            return;
-        }
-
-        if (text.IndexOfAny(new[] { '\\', '/', '{', '}' }) >= 0)
-        {
-            Add(
-                errors,
-                path,
-                $"must be '{ConfigActionCatalog.AutoDevice}' or a device name without path or id characters");
         }
     }
 

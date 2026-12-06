@@ -1,3 +1,4 @@
+using System.Text.Json;
 using DeviceControl.App.Windows.Ipc;
 using DeviceControl.Core.Ipc;
 
@@ -5,18 +6,30 @@ namespace DeviceControl.App.Windows.Recovery;
 
 internal static class RecoveryWire
 {
+    internal static ValueTask<RecoveryRestoreOutcome> RestoreAsync(
+        IpcClient client,
+        CancellationToken cancellationToken) =>
+        RestoreAsync(client, IpcRestoreMode.ManualForceAll, cancellationToken);
+
     internal static async ValueTask<RecoveryRestoreOutcome> RestoreAsync(
         IpcClient client,
+        IpcRestoreMode mode,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(client);
 
         try
         {
+            JsonElement? payload = mode == IpcRestoreMode.ManualForceAll
+                ? null
+                : JsonSerializer.SerializeToElement(
+                    new IpcRestorePayload { Mode = mode },
+                    IpcJson.Options);
+
             var result = await client
                 .RequestAsync(
                     IpcOperations.Restore,
-                    payload: null,
+                    payload: payload,
                     cancellationToken: cancellationToken,
                     requestTimeout: client.Options.RestoreRequestTimeout)
                 .ConfigureAwait(false);
@@ -40,7 +53,8 @@ internal static class RecoveryWire
                 restored.Skipped,
                 restored.Failed,
                 restored.Remaining,
-                restored.RefusalReason);
+                restored.RefusalReason,
+                restored.Persisted);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {

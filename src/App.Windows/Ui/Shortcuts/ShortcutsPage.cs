@@ -1,3 +1,4 @@
+using DeviceControl.App.Windows.Ui.Devices;
 using DeviceControl.App.Windows.Ui.Theme;
 using DeviceControl.Core.Actions;
 using DeviceControl.Core.Config;
@@ -21,6 +22,8 @@ public sealed partial class ShortcutsPage : SettingsPageBase
     private ComboBox triggerActionComboBox = null!;
     private Label triggerActionModeLabel = null!;
     private ComboBox triggerActionModeComboBox = null!;
+    private Label triggerDeviceLabel = null!;
+    private ComboBox triggerDeviceComboBox = null!;
     private Button addTriggerButton = null!;
     private Button updateTriggerButton = null!;
     private Button removeTriggerButton = null!;
@@ -44,6 +47,8 @@ public sealed partial class ShortcutsPage : SettingsPageBase
     private Label customActionValidationLabel = null!;
 
     private CancellationTokenSource? previewCts;
+    private CancellationTokenSource? hardwareProbeCts;
+    private HardwareInventorySnapshot latestHardwareSnapshot = HardwareInventorySnapshot.Empty;
     private bool isPreviewRunning;
     private bool synchronizingSelection;
     private bool hasDraftExternalConflict;
@@ -147,15 +152,8 @@ public sealed partial class ShortcutsPage : SettingsPageBase
     {
         ArgumentNullException.ThrowIfNull(document);
 
-        var mergedActions = new List<ConfigAction>(document.Actions.Count + customActions.Count);
-        foreach (var existing in document.Actions)
-        {
-            if (existing.Type is not ConfigActionType.Launch and not ConfigActionType.Audio)
-            {
-                // Preserve Device and Panic actions untouched (including Device = "auto").
-                mergedActions.Add(existing);
-            }
-        }
+        var mergedActions = new List<ConfigAction>(preservedNonCustomActions.Count + customActions.Count);
+        mergedActions.AddRange(preservedNonCustomActions);
 
         foreach (var custom in customActions)
         {
@@ -185,10 +183,12 @@ public sealed partial class ShortcutsPage : SettingsPageBase
         InvalidateConflictCache();
         UpdateTriggerValidationAndConflicts();
         UpdateButtonStates();
+        _ = RefreshHardwareTargetsAsync();
     }
 
     public override void OnNavigatedFrom()
     {
+        CancelHardwareProbe();
         base.OnNavigatedFrom();
         hotkeyCaptureBox.SetRecording(false);
     }
@@ -218,6 +218,7 @@ public sealed partial class ShortcutsPage : SettingsPageBase
             previewCts?.Cancel();
             previewCts?.Dispose();
             previewCts = null;
+            CancelHardwareProbe();
 
             triggersListView.SelectedIndexChanged -= OnTriggerSelectionChanged;
             hotkeyCaptureBox.HotkeyTextChanged -= OnTriggerInputChanged;
@@ -225,6 +226,7 @@ public sealed partial class ShortcutsPage : SettingsPageBase
             hotkeyCaptureBox.CaptureErrorChanged -= OnTriggerInputChanged;
             triggerActionComboBox.SelectedIndexChanged -= OnTriggerActionSelectionChanged;
             triggerActionModeComboBox.SelectedIndexChanged -= OnTriggerActionSelectionChanged;
+            triggerDeviceComboBox.SelectedIndexChanged -= OnTriggerActionDeviceChanged;
             addTriggerButton.Click -= OnAddTriggerClicked;
             updateTriggerButton.Click -= OnUpdateTriggerClicked;
             removeTriggerButton.Click -= OnRemoveTriggerClicked;

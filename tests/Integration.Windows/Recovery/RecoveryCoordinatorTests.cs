@@ -9,7 +9,7 @@ namespace DeviceControl.Integration.Windows.Recovery;
 public sealed class RecoveryCoordinatorTests
 {
     private const string NewerSchema =
-        "{\"schemaVersion\":2,\"writtenAtUtc\":\"2026-11-01T00:00:00+00:00\","
+        "{\"schemaVersion\":3,\"writtenAtUtc\":\"2026-11-01T00:00:00+00:00\","
         + "\"appInstanceId\":\"9f1c2b7e-4a55-4c2e-9a1f-6d3f0c2b8e11\","
         + "\"devices\":[],\"mechanisms\":[],\"firewallRules\":[]}";
 
@@ -450,5 +450,100 @@ public sealed class RecoveryCoordinatorTests
 
         var watch = Assert.Single(watcher.CreatedWatches);
         Assert.False(watch.IsDisposed);
+    }
+
+    [Fact]
+    public async Task CleanExitPersistence_SurvivesClientExitAndNewHeartbeatWithoutWatchdogRetry_AndManualRestoreOverrides()
+    {
+        var watcher = new FakeClientProcessWatcher();
+        using var harness = new RecoveryHarness(processWatcher: watcher);
+        await harness.Coordinator.InitializeAsync();
+
+        var firstApp = Guid.NewGuid();
+        await harness.HeartbeatAsync(firstApp, callerProcessId: 4242);
+
+        await harness.Coordinator.RecordAsync(
+            new IpcRecordPayload
+            {
+                ActionId = "mic.off",
+                Mechanism = StateVocabulary.Mic,
+                PriorState = StateVocabulary.Unmuted,
+                RestoreRequired = true,
+                PersistOnCleanExit = true,
+                PersistOnReboot = false,
+            },
+            "test",
+            CancellationToken.None);
+
+        var watch = Assert.Single(watcher.CreatedWatches);
+
+        // Clean exit skips mic restore and detaches the watch so normal process exit is ignored.
+        var cleanReport = await harness.Coordinator.RestoreAllAsync(
+            "clean-exit",
+            RestoreTriggerKind.CleanExit,
+            CancellationToken.None);
+        Assert.Equal(0, cleanReport.RestoredCount);
+        Assert.Equal(1, cleanReport.PersistedCount);
+        Assert.Equal(0, cleanReport.ActionableRemainingCount);
+        Assert.True(watch.IsDisposed);
+        Assert.Empty(harness.Mic.Calls);
+
+        watch.TriggerExit();
+        harness.Clock.Advance(TimeSpan.FromMinutes(10));
+        await harness.Coordinator.TickAsync();
+        Assert.Empty(harness.Mic.Calls);
+
+        // New app instance sees persisted family badge on heartbeat and still does not restore clean-exit entry.
+        var secondApp = Guid.NewGuid();
+        var heartbeat = await harness.HeartbeatAsync(secondApp, callerProcessId: 5252);
+        Assert.Equal(1, heartbeat.PersistedCount);
+        Assert.Equal(new[] { StateVocabulary.Mic }, heartbeat.PersistedFamilies);
+        Assert.Empty(harness.Mic.Calls);
+
+        // If the new live session crashes, PersistOnReboot=false means crash restore puts mic back on.
+        var secondWatch = watcher.CreatedWatches[1];
+        secondWatch.TriggerExit();
+        await harness.Coordinator.TickAsync();
+        Assert.Single(harness.Mic.Calls);
+        Assert.Equal(0, harness.Coordinator.Snapshot().PendingCount);
+    }
+
+    [Fact]
+    public async Task RebootPersistence_KeepsEntryAcrossCrashAndBootGrace_UntilManualForceAll()
+    {
+        var watcher = new FakeClientProcessWatcher();
+        using var harness = new RecoveryHarness(processWatcher: watcher);
+        await harness.Coordinator.InitializeAsync();
+
+        await harness.Coordinator.RecordAsync(
+            new IpcRecordPayload
+            {
+                ActionId = "mic.off",
+                Mechanism = StateVocabulary.Mic,
+                PriorState = StateVocabulary.Unmuted,
+                RestoreRequired = true,
+                PersistOnCleanExit = true,
+                PersistOnReboot = true,
+            },
+            "test",
+            CancellationToken.None);
+
+        await harness.HeartbeatAsync(Guid.NewGuid(), callerProcessId: 4242);
+        Assert.Single(watcher.CreatedWatches).TriggerExit();
+        harness.Clock.Advance(TimeSpan.FromMinutes(5));
+        await harness.Coordinator.TickAsync();
+        Assert.Empty(harness.Mic.Calls);
+
+        var snap = harness.Coordinator.Snapshot();
+        Assert.Equal(1, snap.PersistedCount);
+        Assert.Equal(new[] { StateVocabulary.Mic }, snap.PersistedFamilies);
+
+        var manual = await harness.Coordinator.RestoreAllAsync(
+            "manual",
+            RestoreTriggerKind.ManualForceAll,
+            CancellationToken.None);
+        Assert.True(manual.IsComplete);
+        Assert.Single(harness.Mic.Calls);
+        Assert.Equal(0, harness.Coordinator.Snapshot().PersistedCount);
     }
 }

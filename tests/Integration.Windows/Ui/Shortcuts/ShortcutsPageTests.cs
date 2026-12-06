@@ -1066,6 +1066,60 @@ public sealed class ShortcutsPageTests
         });
     }
 
+    [Fact]
+    public void PerActionDevicePicker_SavesAndReloadsSpecificDeviceTargetPerActionId()
+    {
+        StaTestRunner.Run(() =>
+        {
+            var services = new FakeSettingsHostServices();
+            using var page = new ShortcutsPage(services, _ => null);
+
+            page.LoadFromConfig(new ConfigDocument
+            {
+                Actions = new[]
+                {
+                    new ConfigAction
+                    {
+                        Id = "camera.off",
+                        Type = ConfigActionType.Device,
+                        Device = @"USB\VID_046D\CAM_1",
+                    },
+                },
+                Triggers = new[]
+                {
+                    new ConfigTrigger { Hotkey = "Ctrl+Alt+C", Action = "camera.off" },
+                    new ConfigTrigger { Hotkey = "Ctrl+Alt+L", Action = ConfigActionCatalog.PanicAll },
+                },
+            });
+
+            var actionCombo = FindControl<ComboBox>(page, c => c.AccessibleName == "Trigger action")!;
+            var modeCombo = FindControl<ComboBox>(page, c => c.AccessibleName == "Trigger action mode")!;
+            var deviceCombo = FindControl<ComboBox>(page, c => c.AccessibleName == "Trigger target device")!;
+            var triggersList = FindControl<ListView>(page, c => c.AccessibleName == "Triggers list")!;
+
+            // First trigger is camera.off -> device picker is enabled and displays saved ID.
+            Assert.True(deviceCombo.Enabled);
+            Assert.Contains(@"USB\VID_046D\CAM_1", deviceCombo.SelectedItem?.ToString(), StringComparison.Ordinal);
+
+            // Second trigger is Lockdown All -> device picker disables cleanly.
+            page.SelectTrigger(1);
+            Assert.False(deviceCombo.Enabled);
+
+            // Select vcam + Toggle -> OBS Virtual Camera choice appears and persists to ConfigAction.Device.
+            actionCombo.SelectedItem = "vcam";
+            modeCombo.SelectedItem = ConfigActionVerb.Toggle;
+            Assert.True(deviceCombo.Enabled);
+            Assert.True(deviceCombo.Items.Count >= 2);
+            deviceCombo.SelectedIndex = 1;
+
+            var applied = page.ApplyToConfig(new ConfigDocument());
+            var vcamAction = Assert.Single(applied.Actions, a => a.Id == "vcam.toggle");
+            Assert.Equal("obs-virtualcam", vcamAction.Device);
+            var camAction = Assert.Single(applied.Actions, a => a.Id == "camera.off");
+            Assert.Equal(@"USB\VID_046D\CAM_1", camAction.Device);
+        });
+    }
+
     private static Task RunOnStaAsync(Func<Task> action)
     {
         var tcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);

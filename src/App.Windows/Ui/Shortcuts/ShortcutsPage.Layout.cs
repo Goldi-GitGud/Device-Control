@@ -77,7 +77,7 @@ public sealed partial class ShortcutsPage
             AutoSize = true,
             AutoSizeMode = AutoSizeMode.GrowAndShrink,
             ColumnCount = 6,
-            RowCount = 2,
+            RowCount = 3,
             Margin = new Padding(0, 6, 0, 4),
             Padding = new Padding(0),
         };
@@ -87,6 +87,7 @@ public sealed partial class ShortcutsPage
         triggerEditorLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 44F));
         triggerEditorLayout.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         triggerEditorLayout.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        triggerEditorLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         triggerEditorLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         triggerEditorLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
@@ -160,6 +161,24 @@ public sealed partial class ShortcutsPage
         triggerActionModeComboBox.Items.Add(ConfigActionVerb.On);
         triggerActionModeComboBox.SelectedItem = ConfigActionVerb.Toggle;
         triggerActionModeComboBox.SelectedIndexChanged += OnTriggerActionSelectionChanged;
+
+        triggerDeviceLabel = new Label
+        {
+            Text = "Target device:",
+            AutoSize = true,
+            Anchor = AnchorStyles.Left,
+            Margin = new Padding(0, 4, 6, 4),
+        };
+
+        triggerDeviceComboBox = new ComboBox
+        {
+            Dock = DockStyle.Fill,
+            DropDownStyle = ComboBoxStyle.DropDownList,
+            AccessibleName = "Trigger target device",
+            TabIndex = 4,
+            Margin = new Padding(0, 0, 0, 4),
+        };
+        triggerDeviceComboBox.SelectedIndexChanged += OnTriggerActionDeviceChanged;
 
         addTriggerButton = new Button
         {
@@ -245,7 +264,10 @@ public sealed partial class ShortcutsPage
         triggerEditorLayout.Controls.Add(triggerActionComboBox, 3, 0);
         triggerEditorLayout.Controls.Add(triggerActionModeLabel, 4, 0);
         triggerEditorLayout.Controls.Add(triggerActionModeComboBox, 5, 0);
-        triggerEditorLayout.Controls.Add(triggerButtonsFlow, 0, 1);
+        triggerEditorLayout.Controls.Add(triggerDeviceLabel, 0, 1);
+        triggerEditorLayout.Controls.Add(triggerDeviceComboBox, 1, 1);
+        triggerEditorLayout.SetColumnSpan(triggerDeviceComboBox, 5);
+        triggerEditorLayout.Controls.Add(triggerButtonsFlow, 0, 2);
         triggerEditorLayout.SetColumnSpan(triggerButtonsFlow, 6);
 
         triggerValidationLabel = new Label

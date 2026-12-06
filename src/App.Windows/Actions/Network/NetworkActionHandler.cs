@@ -58,6 +58,10 @@ public sealed class NetworkActionHandler : IActionHandler
                 "Only wifi.off, wifi.on, wifi.toggle, ethernet.off, ethernet.on, and ethernet.toggle reach this handler."));
         }
 
-        return _channel.ExecuteAsync(context.ActionId, context.Trigger, cancellationToken);
+        return _channel.ExecuteAsync(
+            context.ActionId,
+            context.Trigger,
+            new IpcActionExecutionOptions(TargetDevice: context.TargetDevice),
+            cancellationToken);
     }
 }

@@ -518,6 +518,37 @@ public sealed class NetworkActionAndRestorerTests
         Assert.Contains("readback disabled", timedOut.Detail);
     }
 
+    [Fact]
+    public async Task Wifi_off_with_target_selector_matches_instance_id_or_netCfg_guid_and_rejects_cross_family()
+    {
+        var controller = new FakeNetworkAdapterController();
+        var wifi2Id = @"PCI\VEN_8086&DEV_51F0\WIFI_1";
+        controller.Add(WifiId, "Intel Wi-Fi 6E", NetworkAdapterFamily.Wifi, NetworkAdapterState.Enabled, isActive: true);
+        controller.Add(wifi2Id, "USB Wi-Fi Dongle", NetworkAdapterFamily.Wifi, NetworkAdapterState.Enabled, isActive: false);
+        controller.Add(EthernetId, "Realtek PCIe GbE", NetworkAdapterFamily.Ethernet, NetworkAdapterState.Enabled, isActive: true);
+
+        var recorder = new FakeDeviceChangeRecorder();
+        var handler = new NetworkDeviceActionHandler(controller, recorder, new RecordingLogger());
+
+        // Target second WiFi adapter using its NetCfgInstanceId GUID (same ID format as HardwarePage).
+        var wifi2Guid = controller.Enumerate().First(a => a.InstanceId == wifi2Id).NetCfgInstanceId!.Value.ToString("B");
+        var result = await handler.ExecuteAsync(
+            Command("wifi.off") with { TargetDevice = wifi2Guid },
+            CancellationToken.None);
+
+        Assert.Equal(ActionStatus.Ok, result.Status);
+        Assert.Equal(NetworkAdapterState.Disabled, controller.ReadState(wifi2Id));
+        Assert.Equal(NetworkAdapterState.Enabled, controller.ReadState(WifiId));
+        Assert.Equal(NetworkAdapterState.Enabled, controller.ReadState(EthernetId));
+
+        // Cross-family ID (Ethernet passed to wifi.off) must fail closed without disabling anything.
+        var crossFamily = await handler.ExecuteAsync(
+            Command("wifi.off") with { TargetDevice = EthernetId },
+            CancellationToken.None);
+        Assert.Equal(ActionStatus.Failed, crossFamily.Status);
+        Assert.Equal(NetworkAdapterState.Enabled, controller.ReadState(EthernetId));
+    }
+
     private static ActionCommand Command(string actionId) => new()
     {
         ActionId = actionId,

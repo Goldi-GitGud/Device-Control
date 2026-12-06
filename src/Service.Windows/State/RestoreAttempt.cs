@@ -19,6 +19,8 @@ public sealed record RestoreAttempt
 
     public bool KeepEntry { get; init; }
 
+    public bool IsPersisted { get; init; }
+
     public bool IsResolved => Kind is RestoreAttemptKind.Restored or RestoreAttemptKind.AlreadyRestored;
 
     public static RestoreAttempt Restored(string? detail = null) =>
@@ -29,6 +31,15 @@ public sealed record RestoreAttempt
 
     public static RestoreAttempt Skipped(string reason, bool keepEntry = true) =>
         new() { Kind = RestoreAttemptKind.Skipped, Detail = reason, KeepEntry = keepEntry };
+
+    public static RestoreAttempt Persisted(string reason) =>
+        new()
+        {
+            Kind = RestoreAttemptKind.Skipped,
+            Detail = reason,
+            KeepEntry = true,
+            IsPersisted = true,
+        };
 
     public static RestoreAttempt Failed(string reason) =>
         new() { Kind = RestoreAttemptKind.Failed, Detail = reason, KeepEntry = true };

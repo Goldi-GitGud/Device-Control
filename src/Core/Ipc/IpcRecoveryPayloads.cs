@@ -1,5 +1,17 @@
 namespace DeviceControl.Core.Ipc;
 
+public enum IpcRestoreMode
+{
+    ManualForceAll = 0,
+
+    CleanExit = 1,
+}
+
+public sealed record IpcRestorePayload
+{
+    public required IpcRestoreMode Mode { get; init; }
+}
+
 public sealed record IpcHeartbeatPayload
 {
     public required Guid AppInstanceId { get; init; }
@@ -14,6 +26,10 @@ public sealed record IpcRecordPayload
     public required string PriorState { get; init; }
 
     public required bool RestoreRequired { get; init; }
+
+    public bool PersistOnCleanExit { get; init; }
+
+    public bool PersistOnReboot { get; init; }
 }
 
 public sealed record IpcRecoveryStatePayload
@@ -23,6 +39,10 @@ public sealed record IpcRecoveryStatePayload
     public required int PendingCount { get; init; }
 
     public required bool StateUsable { get; init; }
+
+    public int PersistedCount { get; init; }
+
+    public IReadOnlyList<string> PersistedFamilies { get; init; } = [];
 }
 
 public sealed record IpcRestoreResultPayload
@@ -38,4 +58,6 @@ public sealed record IpcRestoreResultPayload
     public required bool StateWritten { get; init; }
 
     public string? RefusalReason { get; init; }
+
+    public int Persisted { get; init; }
 }

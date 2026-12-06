@@ -14,11 +14,14 @@ public static class AppIcons
 
     public static Icon LoadWindowIcon() => LoadEmbeddedIcon(IdleResourceName, new Size(32, 32));
 
-    public static bool HasActiveCut(ActionStatusSnapshot snapshot, bool privacyCurtainActive = false)
+    public static bool HasActiveCut(
+        ActionStatusSnapshot snapshot,
+        bool privacyCurtainActive = false,
+        bool hasPersistedOff = false)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
 
-        if (privacyCurtainActive)
+        if (privacyCurtainActive || hasPersistedOff)
         {
             return true;
         }

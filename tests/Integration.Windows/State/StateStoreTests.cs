@@ -168,7 +168,7 @@ public sealed class StateStoreTests
     public async Task NewerSchemaVersion_IsRefusedAndTheFileIsUntouched()
     {
         using var directory = new StateTestDirectory();
-        var original = "{\"schemaVersion\":2,\"writtenAtUtc\":\"2030-01-01T00:00:00Z\",\"somethingNew\":true}";
+        var original = "{\"schemaVersion\":3,\"writtenAtUtc\":\"2030-01-01T00:00:00Z\",\"somethingNew\":true}";
         directory.WriteState(original);
         var logger = new RecordingLogger();
         var store = new StateStore(directory.StatePath, logger);
@@ -186,7 +186,7 @@ public sealed class StateStoreTests
     public async Task NewerSchemaVersion_RefusesAnUpdateWithoutRunningIt()
     {
         using var directory = new StateTestDirectory();
-        var original = "{\"schemaVersion\":2,\"writtenAtUtc\":\"2030-01-01T00:00:00Z\"}";
+        var original = "{\"schemaVersion\":3,\"writtenAtUtc\":\"2030-01-01T00:00:00Z\"}";
         directory.WriteState(original);
         var store = new StateStore(directory.StatePath, new RecordingLogger());
         var ran = false;
@@ -322,7 +322,7 @@ public sealed class StateStoreTests
     public async Task Clear_DoesNotDeleteAFileFromANewerSchemaVersion()
     {
         using var directory = new StateTestDirectory();
-        var original = "{\"schemaVersion\":2}";
+        var original = "{\"schemaVersion\":3}";
         directory.WriteState(original);
         var store = new StateStore(directory.StatePath, new RecordingLogger());
 
@@ -423,5 +423,49 @@ public sealed class StateStoreTests
 
         await reader;
         Assert.Null(failure);
+    }
+
+    [Fact]
+    public async Task V1StateFile_MigratesCleanlyToV2WithFalsePersistenceDefaults_AndCanBeResaved()
+    {
+        using var directory = new StateTestDirectory();
+        const string deviceId = @"USB\VID_046D&PID_085E\7&2b0f8a1c&0&0000";
+        directory.WriteState(Json(
+            devices: "[{\"instanceId\":\"" + deviceId.Replace("\\", "\\\\") + "\",\"deviceClass\":\"camera\",\"priorEnabled\":true,\"actionId\":\"camera.off\"}]",
+            mechanisms: "[{\"mechanism\":\"mic\",\"priorState\":\"unmuted\",\"actionId\":\"mic.off\"}]",
+            version: 1));
+        var logger = new RecordingLogger();
+        var store = new StateStore(directory.StatePath, logger);
+
+        var loaded = await store.LoadAsync();
+        Assert.Equal(StateLoadStatus.Loaded, loaded.Status);
+        Assert.Equal(StateSchema.Version, loaded.Document.SchemaVersion);
+        Assert.Contains(logger.Entries, e => e.Event == "state.migrated");
+
+        var dev = Assert.Single(loaded.Document.Devices);
+        Assert.False(dev.PersistOnCleanExit);
+        Assert.False(dev.PersistOnReboot);
+
+        var mech = Assert.Single(loaded.Document.Mechanisms);
+        Assert.False(mech.PersistOnCleanExit);
+        Assert.False(mech.PersistOnReboot);
+
+        var save = await store.SaveAsync(loaded.Document);
+        Assert.True(save.Succeeded, save.Message);
+        using var reparsed = JsonDocument.Parse(await File.ReadAllTextAsync(directory.StatePath));
+        Assert.Equal(StateSchema.Version, reparsed.RootElement.GetProperty("schemaVersion").GetInt32());
+    }
+
+    [Fact]
+    public async Task OlderZeroSchemaVersion_IsStillQuarantined()
+    {
+        using var directory = new StateTestDirectory();
+        directory.WriteState(Json(version: 0));
+        var store = new StateStore(directory.StatePath, new RecordingLogger());
+
+        var result = await store.LoadAsync();
+
+        Assert.Equal(StateLoadStatus.Corrupt, result.Status);
+        Assert.NotNull(result.QuarantinePath);
     }
 }

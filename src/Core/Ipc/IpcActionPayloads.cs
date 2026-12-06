@@ -8,6 +8,12 @@ public sealed record IpcActionPayload
     public required string ActionId { get; init; }
 
     public required string Trigger { get; init; }
+
+    public string? TargetDevice { get; init; }
+
+    public bool PersistOnCleanExit { get; init; }
+
+    public bool PersistOnReboot { get; init; }
 }
 
 public sealed record IpcActionItemPayload
@@ -42,9 +48,24 @@ public static class IpcActionRules
 {
     public const int MaxTriggerLength = 64;
 
+    public const int MaxTargetDeviceLength = 512;
+
     public static bool IsExecutableActionId(string? actionId) =>
         ConfigActionCatalog.IsDeviceAction(actionId)
         || ConfigActionCatalog.IsVirtualCameraAction(actionId);
+
+    public static bool IsValidTargetDevice(string? target)
+    {
+        if (target is null)
+        {
+            return true;
+        }
+
+        return !string.IsNullOrWhiteSpace(target)
+            && target.Length <= MaxTargetDeviceLength
+            && string.Equals(target, target.Trim(), StringComparison.Ordinal)
+            && !target.Any(char.IsControl);
+    }
 
     public static bool IsWellFormedTrigger(string? trigger)
     {

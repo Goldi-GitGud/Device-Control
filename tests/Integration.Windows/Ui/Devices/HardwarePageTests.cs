@@ -33,12 +33,14 @@ public sealed class HardwarePageTests
             var noticeLabel = FindControl<Label>(page, c => c.AccessibleName == "Hardware targeting notice");
             Assert.NotNull(noticeLabel);
             Assert.Contains("auto", noticeLabel!.Text, StringComparison.OrdinalIgnoreCase);
-            Assert.Contains("family-wide", noticeLabel.Text, StringComparison.OrdinalIgnoreCase);
 
             foreach (var displayName in new[] { "Microphone", "Camera", "Bluetooth", "WiFi", "Ethernet" })
             {
                 Assert.NotNull(FindControl<Control>(page, c => c.AccessibleName == $"{displayName} hardware section"));
                 Assert.NotNull(FindControl<Label>(page, c => c.AccessibleName == $"Verified status for {displayName}"));
+                Assert.NotNull(FindControl<ComboBox>(page, c => c.AccessibleName == $"Target device for {displayName}"));
+                Assert.NotNull(FindControl<CheckBox>(page, c => c.AccessibleName == $"Keep {displayName} off on clean exit"));
+                Assert.NotNull(FindControl<CheckBox>(page, c => c.AccessibleName == $"Keep {displayName} off after crash or reboot"));
             }
         });
     }
@@ -411,6 +413,72 @@ public sealed class HardwarePageTests
 
             Assert.Equal(SystemColors.Window.ToArgb(), btEmptyLabel.BackColor.ToArgb());
             Assert.Equal(SystemColors.GrayText.ToArgb(), btEmptyLabel.ForeColor.ToArgb());
+        });
+    }
+
+    [Fact]
+    public void TargetPickerAndPersistenceFlags_LoadApplyPreserveOfflineTargetsAndShowNetworkWarning()
+    {
+        StaTestRunner.Run(() =>
+        {
+            var services = new FakeSettingsHostServices();
+            var probe = new GatedFakeProbe();
+
+            using var form = new Form { Width = 840, Height = 640 };
+            using var page = new HardwarePage(services, probe);
+            form.Controls.Add(page);
+            form.Show();
+
+            var initial = new ConfigDocument
+            {
+                Settings = new ConfigSettings
+                {
+                    DeviceTargets = new ConfigDeviceTargets
+                    {
+                        Camera = @"USB\VID_0001\OFFLINE_CAM",
+                    },
+                    Persistence = new ConfigPersistence
+                    {
+                        Camera = new ConfigFamilyPersistence { StayOffOnCleanExit = true, StayOffAfterCrashOrReboot = true },
+                    },
+                },
+            };
+
+            page.LoadFromConfig(initial);
+            Assert.False(page.IsDirty);
+
+            var networkWarning = FindControl<Panel>(page, c => c.AccessibleName == "Network persistence warning banner")!;
+            Assert.False(networkWarning.Visible);
+
+            // Offline saved target survives probe completion without dirtying the page.
+            page.OnNavigatedTo();
+            probe.CompleteCall(0, CreateSnapshot(
+                mic: new HardwareFamilyInventory(
+                    ConfigDeviceKind.Microphone,
+                    new[] { new HardwareDeviceEntry("mic-usb", "Desk USB Mic", "Unmuted") }),
+                cam: new HardwareFamilyInventory(
+                    ConfigDeviceKind.Camera,
+                    new[] { new HardwareDeviceEntry(@"USB\VID_0002\ONLINE_CAM", "Built-in Cam", "Enabled") })));
+            PumpUntil(() => !page.IsRefreshing);
+            Assert.False(page.IsDirty);
+
+            var micCombo = FindControl<ComboBox>(page, c => c.AccessibleName == "Target device for Microphone")!;
+            Assert.Equal(2, micCombo.Items.Count);
+            micCombo.SelectedIndex = 1;
+            Assert.True(page.IsDirty);
+
+            var camCombo = FindControl<ComboBox>(page, c => c.AccessibleName == "Target device for Camera")!;
+            Assert.Contains("OFFLINE_CAM", camCombo.SelectedItem?.ToString(), StringComparison.Ordinal);
+
+            var wifiCleanExit = FindControl<CheckBox>(page, c => c.AccessibleName == "Keep WiFi off on clean exit")!;
+            wifiCleanExit.Checked = true;
+            Assert.True(networkWarning.Visible);
+
+            var applied = page.ApplyToConfig(initial);
+            Assert.Equal("mic-usb", applied.Settings.EffectiveDeviceTargets().Mic);
+            Assert.Equal(@"USB\VID_0001\OFFLINE_CAM", applied.Settings.EffectiveDeviceTargets().Camera);
+            Assert.True(applied.Settings.EffectivePersistence().Camera.StayOffAfterCrashOrReboot);
+            Assert.True(applied.Settings.EffectivePersistence().Wifi.StayOffOnCleanExit);
         });
     }
 

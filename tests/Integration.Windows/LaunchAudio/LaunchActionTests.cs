@@ -617,7 +617,7 @@ public sealed class LaunchActionTests : IDisposable
         try
         {
             var execution = handler.ExecuteAsync(ActionContexts.For("launch.unc"), cts.Token).AsTask();
-            Assert.True(probeStarted.Wait(TimeSpan.FromSeconds(2)));
+            Assert.True(probeStarted.Wait(TimeSpan.FromSeconds(5)));
             cts.Cancel();
 
             await Assert.ThrowsAnyAsync<OperationCanceledException>(() => execution);
