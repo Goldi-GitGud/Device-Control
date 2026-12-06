@@ -27,14 +27,21 @@ public sealed class ShortcutsPageTests
             Assert.Equal(AutoScaleMode.Dpi, page.AutoScaleMode);
 
             var actionCombo = FindControl<ComboBox>(page, c => c.AccessibleName == "Trigger action")!;
+            var modeCombo = FindControl<ComboBox>(page, c => c.AccessibleName == "Trigger action mode")!;
             var listedIds = actionCombo.Items.Cast<string>().ToArray();
-            foreach (var builtIn in ConfigActionCatalog.BuiltInActionIds)
+            foreach (var builtInTarget in ShortcutsPage.BuiltInActionTargets)
             {
-                Assert.Contains(builtIn, listedIds);
+                Assert.Contains(builtInTarget, listedIds);
             }
 
+            Assert.DoesNotContain("mic.off", listedIds);
+            Assert.DoesNotContain("mic.on", listedIds);
+            Assert.DoesNotContain("mic.toggle", listedIds);
             Assert.Contains("panic.all", listedIds);
             Assert.Contains("panic.restore", listedIds);
+            Assert.Equal(
+                new[] { ConfigActionVerb.Toggle, ConfigActionVerb.Off, ConfigActionVerb.On },
+                modeCombo.Items.Cast<ConfigActionVerb>().ToArray());
 
             var dirtyCount = 0;
             page.DirtyChanged += (_, _) => dirtyCount++;
@@ -75,7 +82,12 @@ public sealed class ShortcutsPageTests
             var triggersList = FindControl<ListView>(page, c => c.AccessibleName == "Triggers list")!;
             Assert.Equal(2, triggersList.Items.Count);
             Assert.Equal("Ctrl+Alt+M", triggersList.Items[0].SubItems[0].Text);
+            Assert.Equal("Microphone \u2014 Off", triggersList.Items[0].SubItems[1].Text);
+            Assert.Equal("mic", actionCombo.SelectedItem);
+            Assert.Equal(ConfigActionVerb.Off, modeCombo.SelectedItem);
+            Assert.True(modeCombo.Enabled);
             Assert.Equal("F13", triggersList.Items[1].SubItems[0].Text);
+            Assert.Equal("launch.notes", triggersList.Items[1].SubItems[1].Text);
         });
     }
 
@@ -110,7 +122,7 @@ public sealed class ShortcutsPageTests
             hotkeyInput.Text = "Alt+Ctrl+M";
             Assert.Contains("Duplicate hotkey", validationLabel.Text, StringComparison.OrdinalIgnoreCase);
 
-            actionCombo.SelectedItem = "camera.toggle";
+            actionCombo.SelectedItem = "camera";
             Assert.False(addTriggerButton.Enabled);
             addTriggerButton.PerformClick();
             Assert.False(page.IsDirty);
@@ -194,7 +206,7 @@ public sealed class ShortcutsPageTests
             // Conflicting loaded trigger shows strict block warning, disables Add/Update, fails ValidatePage and Apply.
             Assert.Contains("Blocked", conflictLabel.Text, StringComparison.Ordinal);
             Assert.Contains("Win+D is already registered by Windows.", conflictLabel.Text, StringComparison.Ordinal);
-            Assert.Equal(SystemColors.ControlText, conflictLabel.ForeColor);
+            Assert.Equal(UiThemeApplier.ErrorSemanticColor, conflictLabel.ForeColor);
             Assert.False(addButton.Enabled);
             Assert.False(updateButton.Enabled);
 
@@ -204,7 +216,7 @@ public sealed class ShortcutsPageTests
             // Attempting to add another conflicting hotkey via PerformClick is refused.
             page.SelectTrigger(-1);
             hotkeyInput.Text = "Win+D";
-            actionCombo.SelectedItem = "mic.toggle";
+            actionCombo.SelectedItem = "mic";
             Assert.False(addButton.Enabled);
             addButton.PerformClick();
             Assert.Single(triggersList.Items);
@@ -305,6 +317,7 @@ public sealed class ShortcutsPageTests
             var triggersList = FindControl<ListView>(page, c => c.AccessibleName == "Triggers list")!;
             var captureBox = FindControl<HotkeyCaptureBox>(page, c => c.AccessibleName == "Trigger hotkey")!;
             var actionCombo = FindControl<ComboBox>(page, c => c.AccessibleName == "Trigger action")!;
+            var modeCombo = FindControl<ComboBox>(page, c => c.AccessibleName == "Trigger action mode")!;
             var previewLabel = FindControl<Label>(page, c => c.AccessibleName == "Action test result")!;
             var previewButton = FindButton(page, "Preview trigger action");
             var addButton = FindButton(page, "Add trigger");
@@ -325,9 +338,10 @@ public sealed class ShortcutsPageTests
 
             // Row 0 selected: Add disabled (duplicate), Update enabled when action changes.
             Assert.Equal("Ctrl+Alt+M", captureBox.HotkeyText);
-            Assert.Equal("mic.toggle", actionCombo.SelectedItem);
+            Assert.Equal("mic", actionCombo.SelectedItem);
+            Assert.Equal(ConfigActionVerb.Toggle, modeCombo.SelectedItem);
             Assert.False(addButton.Enabled);
-            actionCombo.SelectedItem = "camera.toggle";
+            actionCombo.SelectedItem = "camera";
             Assert.True(updateButton.Enabled);
 
             // Run preview to populate previewResultLabel, then arm recording + capture error.
@@ -344,6 +358,7 @@ public sealed class ShortcutsPageTests
             Assert.Null(captureBox.LastCaptureError);
             Assert.Equal("F13", captureBox.HotkeyText);
             Assert.Equal(-1, actionCombo.SelectedIndex);
+            Assert.False(modeCombo.Enabled);
             Assert.Equal(string.Empty, previewLabel.Text);
             Assert.False(updateButton.Enabled);
 
@@ -418,7 +433,7 @@ public sealed class ShortcutsPageTests
 
             firstRun = page.PreviewSelectedActionAsync();
             Assert.False(previewButton.Enabled);
-            Assert.Contains("Testing 'mic.toggle'", resultLabel.Text, StringComparison.Ordinal);
+            Assert.Contains("Testing 'Microphone \u2014 Toggle'", resultLabel.Text, StringComparison.Ordinal);
 
             // Second call while busy must be ignored.
             await page.PreviewSelectedActionAsync();
@@ -743,7 +758,9 @@ public sealed class ShortcutsPageTests
             var darkText = ColorTranslator.FromHtml(UiTheme.Dark.Text).ToArgb();
             var darkMutedText = ColorTranslator.FromHtml(UiTheme.Dark.MutedText).ToArgb();
             var darkWarningText = ColorTranslator.FromHtml(UiTheme.Dark.WarningText).ToArgb();
+            var darkErrorText = ColorTranslator.FromHtml(UiTheme.Dark.ErrorText).ToArgb();
 
+            var captureBox = FindControl<HotkeyCaptureBox>(page, c => c.AccessibleName == "Trigger hotkey")!;
             var hotkeyInput = FindControl<TextBox>(page, c => c.AccessibleName == "Hotkey input")!;
             var actionCombo = FindControl<ComboBox>(page, c => c.AccessibleName == "Trigger action")!;
             var validationLabel = FindControl<Label>(page, c => c.AccessibleName == "Trigger validation status")!;
@@ -762,27 +779,35 @@ public sealed class ShortcutsPageTests
             Assert.Equal(darkMutedText, validationLabel.ForeColor.ToArgb());
             Assert.Equal(darkMutedText, conflictLabel.ForeColor.ToArgb());
             Assert.Equal(darkMutedText, customActionLabel.ForeColor.ToArgb());
-            Assert.NotEqual(SystemColors.ControlText.ToArgb(), validationLabel.ForeColor.ToArgb());
-            Assert.NotEqual(SystemColors.ControlText.ToArgb(), conflictLabel.ForeColor.ToArgb());
+            Assert.NotEqual(darkText, validationLabel.ForeColor.ToArgb());
+            Assert.NotEqual(darkText, conflictLabel.ForeColor.ToArgb());
 
-            // Invalid hotkey input switches triggerValidationLabel to Dark Text, never raw SystemColors.ControlText.
+            // Right-click while recording shows Dark WarningText (amber, not white).
+            captureBox.SetRecording(true);
+            Assert.True(captureBox.HandleCaptureMouseDown(MouseButtons.Right));
+            Assert.Equal(HotkeyCaptureBox.RightClickNotSupportedMessage, validationLabel.Text);
+            Assert.Equal(darkWarningText, validationLabel.ForeColor.ToArgb());
+            Assert.NotEqual(darkText, validationLabel.ForeColor.ToArgb());
+            captureBox.SetRecording(false);
+
+            // Invalid hotkey input switches triggerValidationLabel to Dark ErrorText (red, not white).
             page.SelectTrigger(-1);
             hotkeyInput.Text = "M";
-            Assert.Equal(darkText, validationLabel.ForeColor.ToArgb());
-            Assert.NotEqual(SystemColors.ControlText.ToArgb(), validationLabel.ForeColor.ToArgb());
+            Assert.Equal(darkErrorText, validationLabel.ForeColor.ToArgb());
+            Assert.NotEqual(darkText, validationLabel.ForeColor.ToArgb());
 
-            // External conflict switches conflictWarningLabel to Dark Text, while duplicate action shows Dark WarningText
+            // External conflict switches conflictWarningLabel to Dark ErrorText, while duplicate action shows Dark WarningText
             // and switching to an unassigned action restores triggerValidationLabel to MutedText.
             hotkeyInput.Text = "Win+D";
             Assert.Equal(darkWarningText, validationLabel.ForeColor.ToArgb());
-            actionCombo.SelectedItem = "camera.toggle";
+            actionCombo.SelectedItem = "camera";
             Assert.Equal(darkMutedText, validationLabel.ForeColor.ToArgb());
-            Assert.Equal(darkText, conflictLabel.ForeColor.ToArgb());
-            Assert.NotEqual(SystemColors.ControlText.ToArgb(), conflictLabel.ForeColor.ToArgb());
+            Assert.Equal(darkErrorText, conflictLabel.ForeColor.ToArgb());
+            Assert.NotEqual(darkText, conflictLabel.ForeColor.ToArgb());
 
-            // Invalid custom action input switches customActionValidationLabel to Dark Text, then back to MutedText.
+            // Invalid custom action input switches customActionValidationLabel to Dark ErrorText, then back to MutedText.
             actionIdBox.Text = "Invalid_ID";
-            Assert.Equal(darkText, customActionLabel.ForeColor.ToArgb());
+            Assert.Equal(darkErrorText, customActionLabel.ForeColor.ToArgb());
             actionIdBox.Text = string.Empty;
             Assert.Equal(darkMutedText, customActionLabel.ForeColor.ToArgb());
         });
@@ -898,14 +923,19 @@ public sealed class ShortcutsPageTests
             var addButton = FindButton(page, "Add trigger");
             var hotkeyInput = FindControl<TextBox>(page, c => c.AccessibleName == "Hotkey input")!;
             var actionCombo = FindControl<ComboBox>(page, c => c.AccessibleName == "Trigger action")!;
+            var modeCombo = FindControl<ComboBox>(page, c => c.AccessibleName == "Trigger action mode")!;
             var validationLabel = FindControl<Label>(page, c => c.AccessibleName == "Trigger validation status")!;
 
             clearButton.PerformClick();
             hotkeyInput.Text = "F14";
-            actionCombo.SelectedItem = "mic.toggle";
+            actionCombo.SelectedItem = "mic";
+            modeCombo.SelectedItem = ConfigActionVerb.Off;
+            Assert.DoesNotContain("Warning:", validationLabel.Text, StringComparison.Ordinal);
+
+            modeCombo.SelectedItem = ConfigActionVerb.Toggle;
 
             Assert.Contains("Warning:", validationLabel.Text, StringComparison.Ordinal);
-            Assert.Contains("mic.toggle", validationLabel.Text, StringComparison.Ordinal);
+            Assert.Contains("Microphone \u2014 Toggle", validationLabel.Text, StringComparison.Ordinal);
             Assert.Contains("Ctrl+Alt+M", validationLabel.Text, StringComparison.Ordinal);
             Assert.True(addButton.Enabled);
             Assert.Empty(page.ValidatePage());
@@ -919,6 +949,120 @@ public sealed class ShortcutsPageTests
             var saved = page.ApplyToConfig(new ConfigDocument());
             Assert.Equal(2, saved.Triggers.Count);
             Assert.All(saved.Triggers, trigger => Assert.Equal("mic.toggle", trigger.Action));
+        });
+    }
+
+    [Fact]
+    public void ActionAndModeSelectors_ComposeAndDecomposeCanonicalIdsAcrossBuiltInTargets()
+    {
+        StaTestRunner.Run(() =>
+        {
+            var services = new FakeSettingsHostServices();
+            using var page = new ShortcutsPage(services, _ => null);
+
+            page.LoadFromConfig(new ConfigDocument
+            {
+                Triggers = new[]
+                {
+                    new ConfigTrigger { Hotkey = "Ctrl+Alt+M", Action = "mic.off" },
+                    new ConfigTrigger { Hotkey = "Ctrl+Alt+V", Action = "vcam.on" },
+                    new ConfigTrigger { Hotkey = "Ctrl+Alt+O", Action = "obs.privacy.toggle" },
+                    new ConfigTrigger { Hotkey = "Ctrl+Alt+W", Action = "wifi.off" },
+                },
+            });
+
+            var triggersList = FindControl<ListView>(page, c => c.AccessibleName == "Triggers list")!;
+            var actionCombo = FindControl<ComboBox>(page, c => c.AccessibleName == "Trigger action")!;
+            var modeCombo = FindControl<ComboBox>(page, c => c.AccessibleName == "Trigger action mode")!;
+            var hotkeyInput = FindControl<TextBox>(page, c => c.AccessibleName == "Hotkey input")!;
+            var addButton = FindButton(page, "Add trigger");
+            var updateButton = FindButton(page, "Update trigger");
+
+            Assert.Equal("Microphone \u2014 Off", triggersList.Items[0].SubItems[1].Text);
+            Assert.Equal("Virtual Camera \u2014 On", triggersList.Items[1].SubItems[1].Text);
+            Assert.Equal("OBS Privacy Scene \u2014 Toggle", triggersList.Items[2].SubItems[1].Text);
+            Assert.Equal("WiFi \u2014 Off", triggersList.Items[3].SubItems[1].Text);
+
+            page.SelectTrigger(1);
+            Assert.Equal("vcam", actionCombo.SelectedItem);
+            Assert.Equal(ConfigActionVerb.On, modeCombo.SelectedItem);
+
+            page.SelectTrigger(2);
+            Assert.Equal("obs.privacy", actionCombo.SelectedItem);
+            Assert.Equal(ConfigActionVerb.Toggle, modeCombo.SelectedItem);
+
+            page.SelectTrigger(3);
+            Assert.Equal("wifi", actionCombo.SelectedItem);
+            Assert.Equal(ConfigActionVerb.Off, modeCombo.SelectedItem);
+
+            modeCombo.SelectedItem = ConfigActionVerb.Toggle;
+            updateButton.PerformClick();
+
+            FindButton(page, "Clear trigger inputs").PerformClick();
+            hotkeyInput.Text = "Ctrl+Alt+B";
+            actionCombo.SelectedItem = "bluetooth";
+            modeCombo.SelectedItem = ConfigActionVerb.Off;
+            addButton.PerformClick();
+
+            var saved = page.ApplyToConfig(new ConfigDocument());
+            Assert.Equal(
+                new[] { "mic.off", "vcam.on", "obs.privacy.toggle", "wifi.toggle", "bluetooth.off" },
+                saved.Triggers.Select(static t => t.Action).ToArray());
+        });
+    }
+
+    [Fact]
+    public void ActionModeSelector_EnablesOnlyForToggleableBuiltInTargets()
+    {
+        StaTestRunner.Run(() =>
+        {
+            var services = new FakeSettingsHostServices();
+            using var page = new ShortcutsPage(services, _ => null);
+
+            page.LoadFromConfig(new ConfigDocument
+            {
+                Actions = new[]
+                {
+                    new ConfigAction
+                    {
+                        Id = "launch.notes",
+                        Type = ConfigActionType.Launch,
+                        Executable = @"C:\Windows\System32\notepad.exe",
+                    },
+                },
+                Profiles = new[]
+                {
+                    new ConfigProfile
+                    {
+                        Id = "profile.meeting",
+                        Name = "Meeting",
+                        Includes = new[] { ConfigProfileTarget.Mic, ConfigProfileTarget.Screen },
+                    },
+                },
+                Triggers = new[]
+                {
+                    new ConfigTrigger { Hotkey = "Ctrl+Alt+U", Action = "unknown.action" },
+                },
+            });
+
+            var actionCombo = FindControl<ComboBox>(page, c => c.AccessibleName == "Trigger action")!;
+            var modeCombo = FindControl<ComboBox>(page, c => c.AccessibleName == "Trigger action mode")!;
+
+            // Unknown action selected -> ComboBox has no match and Mode is disabled.
+            Assert.Equal(-1, actionCombo.SelectedIndex);
+            Assert.False(modeCombo.Enabled);
+
+            foreach (var toggleable in new[] { "mic", "camera", "vcam", "bluetooth", "wifi", "ethernet", "screen", "obs.privacy" })
+            {
+                actionCombo.SelectedItem = toggleable;
+                Assert.True(modeCombo.Enabled, $"Expected Mode enabled for {toggleable}");
+            }
+
+            foreach (var standalone in new[] { ConfigActionCatalog.PanicAll, ConfigActionCatalog.PanicRestore, "profile.meeting", "launch.notes" })
+            {
+                actionCombo.SelectedItem = standalone;
+                Assert.False(modeCombo.Enabled, $"Expected Mode disabled for {standalone}");
+            }
         });
     }
 

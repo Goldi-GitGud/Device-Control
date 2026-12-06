@@ -19,6 +19,8 @@ public sealed partial class ShortcutsPage : SettingsPageBase
     private ListView triggersListView = null!;
     private HotkeyCaptureBox hotkeyCaptureBox = null!;
     private ComboBox triggerActionComboBox = null!;
+    private Label triggerActionModeLabel = null!;
+    private ComboBox triggerActionModeComboBox = null!;
     private Button addTriggerButton = null!;
     private Button updateTriggerButton = null!;
     private Button removeTriggerButton = null!;
@@ -104,7 +106,7 @@ public sealed partial class ShortcutsPage : SettingsPageBase
             RefreshCustomActionsListView(selectIndex: customActions.Count > 0 ? 0 : -1);
             RefreshActionSelector(preferredSelection: triggers.Count > 0
                 ? triggers[0].Action
-                : ConfigActionCatalog.BuiltInActionIds[0]);
+                : DefaultSelectedActionId);
             RefreshTriggersListView(selectIndex: triggers.Count > 0 ? 0 : -1);
 
             if (triggers.Count == 0)
@@ -222,6 +224,7 @@ public sealed partial class ShortcutsPage : SettingsPageBase
             hotkeyCaptureBox.RecordingChanged -= OnTriggerInputChanged;
             hotkeyCaptureBox.CaptureErrorChanged -= OnTriggerInputChanged;
             triggerActionComboBox.SelectedIndexChanged -= OnTriggerActionSelectionChanged;
+            triggerActionModeComboBox.SelectedIndexChanged -= OnTriggerActionSelectionChanged;
             addTriggerButton.Click -= OnAddTriggerClicked;
             updateTriggerButton.Click -= OnUpdateTriggerClicked;
             removeTriggerButton.Click -= OnRemoveTriggerClicked;

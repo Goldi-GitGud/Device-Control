@@ -5,6 +5,8 @@ public sealed record CameraDevice
     public required string InstanceId { get; init; }
 
     public string? Description { get; init; }
+
+    public bool IsVirtual { get; init; }
 }
 
 public enum CameraDeviceState
@@ -36,6 +38,8 @@ public static class CameraDeviceStates
 public sealed record CameraDeviceChange
 {
     public required bool Started { get; init; }
+
+    public bool TimedOut { get; init; }
 
     public required int ExitCode { get; init; }
 

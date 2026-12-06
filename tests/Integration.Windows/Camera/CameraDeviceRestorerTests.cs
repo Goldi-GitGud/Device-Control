@@ -139,4 +139,31 @@ public sealed class CameraDeviceRestorerTests
         Assert.Equal(RestoreAttemptKind.Failed, attempt.Kind);
         Assert.Contains("could not be started", attempt.Detail);
     }
+
+    [Fact]
+    public async Task ACommandThatTimesOut_UsesReadbackToReportRestoredOrTimedOut()
+    {
+        var (restorer, controller) = Create();
+        controller.Add(CameraA, CameraDeviceState.Disabled);
+        controller.OnChange = (_, _) => new CameraDeviceChange
+        {
+            Started = true,
+            TimedOut = true,
+            ExitCode = -1,
+            Detail = "pnputil did not finish within 8 seconds",
+        };
+
+        var restored = await restorer.RestoreAsync(Entry(), CancellationToken.None);
+        Assert.Equal(RestoreAttemptKind.Restored, restored.Kind);
+        Assert.True(restored.IsResolved);
+
+        controller.SetState(CameraA, CameraDeviceState.Disabled);
+        controller.ApplyChanges = false;
+
+        var timedOut = await restorer.RestoreAsync(Entry(), CancellationToken.None);
+        Assert.Equal(RestoreAttemptKind.Failed, timedOut.Kind);
+        Assert.True(timedOut.KeepEntry);
+        Assert.Contains("timed out", timedOut.Detail, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("readback disabled", timedOut.Detail);
+    }
 }

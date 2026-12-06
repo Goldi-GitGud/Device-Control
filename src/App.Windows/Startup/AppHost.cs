@@ -36,6 +36,8 @@ public sealed class AppHost : IDisposable
 
     public static readonly TimeSpan PanicRestoreTimeout = TimeSpan.FromSeconds(35);
 
+    public static readonly TimeSpan NetworkActionTimeout = TimeSpan.FromSeconds(26);
+
     private const int ErrorHotkeyAlreadyRegistered = 1409;
 
     private readonly string configPath;
@@ -63,10 +65,13 @@ public sealed class AppHost : IDisposable
 
     private ActionHandlerRegistry registry = new();
     private PrivacyCurtainActionHandler? screenHandler;
+    private VirtualCameraActionHandler? virtualCameraHandler;
     private AppLog? log;
     private IDisposable? logSubscription;
     private AppRecoveryReporter? recovery;
     private IpcClient? cameraClient;
+    private IpcClient? virtualCameraClient;
+    private IPrivilegedActionChannel? virtualCameraChannel;
     private IpcClient? wifiClient;
     private IpcClient? ethernetClient;
     private ConfigDocument? config;
@@ -297,6 +302,11 @@ public sealed class AppHost : IDisposable
         ThrowIfDisposed();
         DisarmMicGuard();
         DismissPrivacyCurtain();
+        var vcam = Volatile.Read(ref virtualCameraHandler);
+        if (vcam is not null && vcam.HasStoppedObsVirtualCam)
+        {
+            await vcam.RestoreIfStoppedByUsAsync(cancellationToken).ConfigureAwait(false);
+        }
 
         var reporter = Volatile.Read(ref recovery);
         if (reporter is null)
@@ -363,6 +373,7 @@ public sealed class AppHost : IDisposable
         TraceShutdown("hotkeys-stopped");
 
         StopRecovery();
+        RestoreAndDisposeVirtualCamera();
         DisarmMicGuard();
         if (portableMode)
         {
@@ -484,6 +495,11 @@ public sealed class AppHost : IDisposable
         if (ConfigActionCatalog.IsObsAction(actionId))
         {
             return "obs";
+        }
+
+        if (ConfigActionCatalog.IsVirtualCameraAction(actionId))
+        {
+            return "vcam";
         }
 
         if (ConfigActionCatalog.IsProfileActionId(actionId))
@@ -760,6 +776,7 @@ public sealed class AppHost : IDisposable
 
         IpcClient? client = null;
         IpcClient? camClient = null;
+        IpcClient? vcamClient = null;
         IpcClient? wifiActionClient = null;
         IpcClient? ethernetActionClient = null;
         AppRecoveryReporter? reporter = null;
@@ -769,6 +786,7 @@ public sealed class AppHost : IDisposable
             var actionClientOptions = options.ClientOptions.WithPersistConnection(false);
             client = new IpcClient(options.ClientOptions, log.Logger);
             camClient = new IpcClient(actionClientOptions, log.Logger);
+            vcamClient = new IpcClient(actionClientOptions, log.Logger);
             wifiActionClient = new IpcClient(actionClientOptions, log.Logger);
             ethernetActionClient = new IpcClient(actionClientOptions, log.Logger);
             reporter = new AppRecoveryReporter(
@@ -806,8 +824,12 @@ public sealed class AppHost : IDisposable
                 registry.Register(NetworkActionHandler.EthernetToggleActionId, ethernet);
             });
 
+            var vcamChannel = new IpcActionChannel(vcamClient, log.Logger);
+            Volatile.Write(ref virtualCameraChannel, vcamChannel);
+
             dispatcher.Completed += reporter.OnCompleted;
             Volatile.Write(ref cameraClient, camClient);
+            Volatile.Write(ref virtualCameraClient, vcamClient);
             Volatile.Write(ref wifiClient, wifiActionClient);
             Volatile.Write(ref ethernetClient, ethernetActionClient);
             Volatile.Write(ref recovery, reporter);
@@ -848,9 +870,12 @@ public sealed class AppHost : IDisposable
                 }
 
                 Volatile.Write(ref cameraClient, null);
+                Volatile.Write(ref virtualCameraClient, null);
+                Volatile.Write(ref virtualCameraChannel, null);
                 Volatile.Write(ref wifiClient, null);
                 Volatile.Write(ref ethernetClient, null);
                 DisposeClientQuietly(camClient);
+                DisposeClientQuietly(vcamClient);
                 DisposeClientQuietly(wifiActionClient);
                 DisposeClientQuietly(ethernetActionClient);
             }
@@ -864,9 +889,15 @@ public sealed class AppHost : IDisposable
     {
         var reporter = Interlocked.Exchange(ref recovery, null);
         var camClient = Interlocked.Exchange(ref cameraClient, null);
+        var vcamClient = Interlocked.Exchange(ref virtualCameraClient, null);
+        Volatile.Write(ref virtualCameraChannel, null);
         var wifiActionClient = Interlocked.Exchange(ref wifiClient, null);
         var ethernetActionClient = Interlocked.Exchange(ref ethernetClient, null);
-        if (reporter is null && camClient is null && wifiActionClient is null && ethernetActionClient is null)
+        if (reporter is null
+            && camClient is null
+            && vcamClient is null
+            && wifiActionClient is null
+            && ethernetActionClient is null)
         {
             return;
         }
@@ -912,6 +943,7 @@ public sealed class AppHost : IDisposable
         }
 
         DisposeClientQuietly(camClient);
+        DisposeClientQuietly(vcamClient);
         DisposeClientQuietly(wifiActionClient);
         DisposeClientQuietly(ethernetActionClient);
 
@@ -1266,6 +1298,11 @@ public sealed class AppHost : IDisposable
             fresh.Register(NetworkActionHandler.EthernetToggleActionId, serviceRequired);
         }
 
+        var vcamHandler = EnsureVirtualCameraHandler();
+        fresh.Register(VirtualCameraActionHandler.OffActionId, vcamHandler);
+        fresh.Register(VirtualCameraActionHandler.OnActionId, vcamHandler);
+        fresh.Register(VirtualCameraActionHandler.ToggleActionId, vcamHandler);
+
         var degraded = 0;
 
         foreach (var configure in explicitSnapshot)
@@ -1351,6 +1388,60 @@ public sealed class AppHost : IDisposable
         }
         catch (Exception)
         {
+        }
+
+        try
+        {
+            handler.Dispose();
+        }
+        catch (Exception)
+        {
+        }
+    }
+
+    private VirtualCameraActionHandler EnsureVirtualCameraHandler()
+    {
+        var current = Volatile.Read(ref virtualCameraHandler);
+        if (current is not null)
+        {
+            return current;
+        }
+
+        var channel = portableMode ? null : Volatile.Read(ref virtualCameraChannel);
+        var created = new VirtualCameraActionHandler(
+            channel,
+            AppPaths.DefaultObsSettingsPath,
+            diagnostics: WriteDiagnostic);
+
+        var existing = Interlocked.CompareExchange(ref virtualCameraHandler, created, null);
+        if (existing is not null)
+        {
+            created.Dispose();
+            return existing;
+        }
+
+        return created;
+    }
+
+    private void RestoreAndDisposeVirtualCamera()
+    {
+        var handler = Interlocked.Exchange(ref virtualCameraHandler, null);
+        if (handler is null)
+        {
+            return;
+        }
+
+        try
+        {
+            if (handler.HasStoppedObsVirtualCam)
+            {
+                using var budget = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+                handler.RestoreIfStoppedByUsAsync(budget.Token).AsTask().GetAwaiter().GetResult();
+            }
+        }
+        catch (Exception)
+        {
+            // Best-effort OBS Virtual Camera restore on shutdown.
         }
 
         try
@@ -1448,7 +1539,10 @@ public sealed class AppHost : IDisposable
             ? dispatcher.Options.PanicTimeout
             : string.Equals(actionId, ConfigActionCatalog.PanicRestore, StringComparison.Ordinal)
                 ? PanicRestoreTimeout
-                : null;
+                : actionId.StartsWith("wifi.", StringComparison.Ordinal)
+                    || actionId.StartsWith("ethernet.", StringComparison.Ordinal)
+                    ? NetworkActionTimeout
+                    : null;
 
     private static (bool Success, IReadOnlyList<HotkeyBinding> Bindings, IReadOnlyList<ConfigError> Errors)
         BuildBindings(ConfigDocument document)

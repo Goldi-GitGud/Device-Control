@@ -520,6 +520,37 @@ public sealed class UiThemeApplierTests
         });
     }
 
+    [Fact]
+    public void WarningAndErrorSemanticMarkerColors_MapToThemePaletteAndRestoreUnderSystem()
+    {
+        StaTestRunner.Run(() =>
+        {
+            using var form = new Form();
+            var label = new Label { Text = "Status" };
+            form.Controls.Add(label);
+
+            UiThemeApplier.Apply(form, UiTheme.Dark);
+
+            UiThemeApplier.UpdateSemanticForeColor(label, UiThemeApplier.WarningSemanticColor);
+            Assert.Equal(ColorTranslator.FromHtml(UiTheme.Dark.WarningText).ToArgb(), label.ForeColor.ToArgb());
+
+            UiThemeApplier.UpdateSemanticForeColor(label, UiThemeApplier.ErrorSemanticColor);
+            Assert.Equal(ColorTranslator.FromHtml(UiTheme.Dark.ErrorText).ToArgb(), label.ForeColor.ToArgb());
+
+            UiThemeApplier.Apply(form, UiTheme.Light);
+            Assert.Equal(ColorTranslator.FromHtml(UiTheme.Light.ErrorText).ToArgb(), label.ForeColor.ToArgb());
+
+            UiThemeApplier.UpdateSemanticForeColor(label, UiThemeApplier.WarningSemanticColor);
+            Assert.Equal(ColorTranslator.FromHtml(UiTheme.Light.WarningText).ToArgb(), label.ForeColor.ToArgb());
+
+            UiThemeApplier.Apply(form, UiTheme.SystemDefault);
+            Assert.Equal(UiThemeApplier.WarningSemanticColor.ToArgb(), label.ForeColor.ToArgb());
+
+            UiThemeApplier.UpdateSemanticForeColor(label, UiThemeApplier.ErrorSemanticColor);
+            Assert.Equal(UiThemeApplier.ErrorSemanticColor.ToArgb(), label.ForeColor.ToArgb());
+        });
+    }
+
     private static T? FindControlByName<T>(Control root, string name)
         where T : Control
     {

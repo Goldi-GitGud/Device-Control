@@ -25,6 +25,11 @@ public sealed class PortableServiceRequiredHandler : IActionHandler
 
     private static string DescribeTarget(string actionId)
     {
+        if (ConfigActionCatalog.IsVirtualCameraAction(actionId))
+        {
+            return "PnP virtual camera driver control";
+        }
+
         if (ConfigActionCatalog.TryParseDeviceAction(actionId, out var device, out _))
         {
             return device switch

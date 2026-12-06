@@ -120,7 +120,9 @@ public sealed class NetworkDeviceRestorer : IDeviceRestorer
         if (verified != NetworkAdapterState.Enabled)
         {
             return RestoreAttempt.Failed(
-                "the " + DeviceClass + " adapter did not report enabled; readback "
+                (change.TimedOut
+                    ? "the " + DeviceClass + " adapter enable command timed out; readback "
+                    : "the " + DeviceClass + " adapter did not report enabled; readback ")
                     + NetworkAdapterStates.Describe(verified)
                     + (change.Detail is null ? string.Empty : " (" + change.Detail + ")"));
         }

@@ -39,7 +39,7 @@ public sealed partial class ShortcutsPage
             return;
         }
 
-        UiThemeApplier.UpdateSemanticForeColor(conflictWarningLabel, SystemColors.ControlText);
+        UiThemeApplier.UpdateSemanticForeColor(conflictWarningLabel, UiThemeApplier.ErrorSemanticColor);
         conflictWarningLabel.Text =
             "Blocked \u2014 hotkey already in use by Windows or another app: " +
             string.Join("; ", snapshot.AllConflicts.Select(conflict => conflict.Message));

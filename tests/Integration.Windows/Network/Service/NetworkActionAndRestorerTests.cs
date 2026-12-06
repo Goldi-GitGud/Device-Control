@@ -418,6 +418,106 @@ public sealed class NetworkActionAndRestorerTests
         Assert.True(mismatched.KeepEntry);
     }
 
+    [Fact]
+    public async Task Wifi_on_when_pnputil_times_out_but_readback_confirms_enabled_succeeds_and_clears_record()
+    {
+        var controller = new FakeNetworkAdapterController();
+        controller.Add(WifiId, "Intel Wi-Fi", NetworkAdapterFamily.Wifi, NetworkAdapterState.Disabled, isActive: false);
+        controller.CustomSetEnabledAsync = (_, _) => Task.FromResult(new NetworkAdapterChange
+        {
+            Started = true,
+            TimedOut = true,
+            ExitCode = -1,
+            Detail = "pnputil did not finish within 12 seconds",
+        });
+
+        var recorder = new FakeDeviceChangeRecorder();
+        recorder.SavedEntries.Add(new StateDeviceEntry
+        {
+            InstanceId = WifiId,
+            DeviceClass = StateVocabulary.Wifi,
+            PriorEnabled = true,
+            ActionId = "wifi.off",
+        });
+
+        var handler = new NetworkDeviceActionHandler(controller, recorder, new RecordingLogger());
+        var result = await handler.ExecuteAsync(Command("wifi.on"), CancellationToken.None);
+
+        Assert.Equal(ActionStatus.Ok, result.Status);
+        Assert.Equal("1 enabled", result.VerifiedState);
+        Assert.Empty(recorder.SavedEntries);
+        Assert.Contains("pnputil did not finish", result.Items[0].Detail);
+    }
+
+    [Fact]
+    public async Task Wifi_on_when_pnputil_times_out_and_readback_stays_disabled_reports_timed_out()
+    {
+        var controller = new FakeNetworkAdapterController();
+        controller.Add(WifiId, "Intel Wi-Fi", NetworkAdapterFamily.Wifi, NetworkAdapterState.Disabled, isActive: false);
+        controller.ForceReadbackState[WifiId] = NetworkAdapterState.Disabled;
+        controller.CustomSetEnabledAsync = (_, _) => Task.FromResult(new NetworkAdapterChange
+        {
+            Started = true,
+            TimedOut = true,
+            ExitCode = -1,
+            Detail = "pnputil did not finish within 12 seconds",
+        });
+
+        var recorder = new FakeDeviceChangeRecorder();
+        recorder.SavedEntries.Add(new StateDeviceEntry
+        {
+            InstanceId = WifiId,
+            DeviceClass = StateVocabulary.Wifi,
+            PriorEnabled = true,
+            ActionId = "wifi.off",
+        });
+
+        var handler = new NetworkDeviceActionHandler(controller, recorder, new RecordingLogger());
+        var result = await handler.ExecuteAsync(Command("wifi.toggle"), CancellationToken.None);
+
+        Assert.Equal(ActionStatus.Failed, result.Status);
+        Assert.Equal("0 enabled, 1 failed", result.VerifiedState);
+        Assert.Contains("timed out", result.Items[0].Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("readback disabled", result.Items[0].Detail);
+        Assert.Single(recorder.SavedEntries);
+    }
+
+    [Fact]
+    public async Task NetworkDeviceRestorer_handles_pnputil_timeout_using_readback()
+    {
+        var controller = new FakeNetworkAdapterController();
+        controller.Add(WifiId, "Intel Wi-Fi", NetworkAdapterFamily.Wifi, NetworkAdapterState.Disabled, isActive: false);
+        controller.CustomSetEnabledAsync = (_, _) => Task.FromResult(new NetworkAdapterChange
+        {
+            Started = true,
+            TimedOut = true,
+            ExitCode = -1,
+            Detail = "pnputil did not finish within 12 seconds",
+        });
+
+        var restorer = NetworkDeviceRestorer.ForWifi(controller);
+        var entry = new StateDeviceEntry
+        {
+            InstanceId = WifiId,
+            DeviceClass = StateVocabulary.Wifi,
+            PriorEnabled = true,
+            ActionId = "wifi.off",
+        };
+
+        var restored = await restorer.RestoreAsync(entry, CancellationToken.None);
+        Assert.Equal(RestoreAttemptKind.Restored, restored.Kind);
+        Assert.True(restored.IsResolved);
+
+        controller.SetSimulatedState(WifiId, NetworkAdapterState.Disabled);
+        controller.ForceReadbackState[WifiId] = NetworkAdapterState.Disabled;
+
+        var timedOut = await restorer.RestoreAsync(entry, CancellationToken.None);
+        Assert.Equal(RestoreAttemptKind.Failed, timedOut.Kind);
+        Assert.True(timedOut.KeepEntry);
+        Assert.Contains("timed out", timedOut.Detail, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("readback disabled", timedOut.Detail);
+    }
+
     private static ActionCommand Command(string actionId) => new()
     {
         ActionId = actionId,

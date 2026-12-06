@@ -6,6 +6,7 @@ using System.Runtime.Versioning;
 using System.Text;
 using DeviceControl.App.Windows.Actions.Bluetooth;
 using DeviceControl.Core.Audio;
+using DeviceControl.Core.Devices;
 using DeviceControl.Core.Models;
 using DeviceControl.Core.Status;
 
@@ -439,6 +440,13 @@ public sealed class WindowsHardwareInventoryProbe : IHardwareInventoryProbe
         return BuildBluetoothInventory(radios);
     }
 
+    private enum CameraScanMode
+    {
+        AllCameraClass = 0,
+        UsbVideoOrVirtual = 1,
+        VirtualOnly = 2,
+    }
+
     private static HardwareFamilyInventory ProbeCameraCore(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -446,8 +454,9 @@ public sealed class WindowsHardwareInventoryProbe : IHardwareInventoryProbe
         var nodes = new List<(string InstanceId, string? DisplayName, CameraNodeStatus Status, uint ProblemNumber)>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-        EnumerateCameraClass(HardwareNativeMethods.GuidDevClassCamera, requireUsbVideo: false, seen, nodes, cancellationToken);
-        EnumerateCameraClass(HardwareNativeMethods.GuidDevClassImage, requireUsbVideo: true, seen, nodes, cancellationToken);
+        EnumerateCameraClass(HardwareNativeMethods.GuidDevClassCamera, CameraScanMode.AllCameraClass, seen, nodes, cancellationToken);
+        EnumerateCameraClass(HardwareNativeMethods.GuidDevClassImage, CameraScanMode.UsbVideoOrVirtual, seen, nodes, cancellationToken);
+        EnumerateCameraClass(HardwareNativeMethods.GuidDevClassMedia, CameraScanMode.VirtualOnly, seen, nodes, cancellationToken);
 
         return BuildCameraInventory(nodes);
     }
@@ -483,7 +492,7 @@ public sealed class WindowsHardwareInventoryProbe : IHardwareInventoryProbe
 
     private static void EnumerateCameraClass(
         Guid classGuid,
-        bool requireUsbVideo,
+        CameraScanMode mode,
         HashSet<string> seen,
         List<(string InstanceId, string? DisplayName, CameraNodeStatus Status, uint ProblemNumber)> nodes,
         CancellationToken cancellationToken)
@@ -529,18 +538,60 @@ public sealed class WindowsHardwareInventoryProbe : IHardwareInventoryProbe
                 continue;
             }
 
-            if (requireUsbVideo
-                && !string.Equals(
-                    ReadStringProperty(set, ref info, HardwareNativeMethods.SpdrpService),
-                    UsbVideoService,
-                    StringComparison.OrdinalIgnoreCase))
+            var serviceName = ReadStringProperty(set, ref info, HardwareNativeMethods.SpdrpService);
+            var friendlyName = ReadStringProperty(set, ref info, HardwareNativeMethods.SpdrpFriendlyName);
+            var description = ReadStringProperty(set, ref info, HardwareNativeMethods.SpdrpDeviceDesc);
+            var displayName = friendlyName ?? description;
+
+            bool isVirtual;
+            switch (mode)
             {
-                seen.Remove(instanceId);
-                continue;
+                case CameraScanMode.AllCameraClass:
+                    isVirtual = VirtualCameraMatcher.IsVirtualCamera(
+                        instanceId,
+                        serviceName,
+                        displayName,
+                        isCameraClass: true);
+                    break;
+
+                case CameraScanMode.UsbVideoOrVirtual:
+                    isVirtual = VirtualCameraMatcher.IsVirtualCameraInAuxiliaryClass(
+                        instanceId,
+                        serviceName,
+                        displayName);
+                    if (!isVirtual
+                        && !string.Equals(serviceName, UsbVideoService, StringComparison.OrdinalIgnoreCase))
+                    {
+                        seen.Remove(instanceId);
+                        continue;
+                    }
+
+                    break;
+
+                case CameraScanMode.VirtualOnly:
+                    if (!VirtualCameraMatcher.IsVirtualCameraInAuxiliaryClass(
+                        instanceId,
+                        serviceName,
+                        displayName))
+                    {
+                        seen.Remove(instanceId);
+                        continue;
+                    }
+
+                    isVirtual = true;
+                    break;
+
+                default:
+                    isVirtual = false;
+                    break;
             }
 
-            var displayName = ReadStringProperty(set, ref info, HardwareNativeMethods.SpdrpFriendlyName)
-                ?? ReadStringProperty(set, ref info, HardwareNativeMethods.SpdrpDeviceDesc);
+            if (isVirtual
+                && !string.IsNullOrWhiteSpace(displayName)
+                && !displayName.Contains("virtual", StringComparison.OrdinalIgnoreCase))
+            {
+                displayName += " (Virtual)";
+            }
 
             var (status, problemNumber) = ReadCameraNodeStatus(info.DevInst);
             nodes.Add((instanceId, displayName, status, problemNumber));

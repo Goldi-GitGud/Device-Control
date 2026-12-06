@@ -355,6 +355,13 @@ public sealed class AppearancePageTests
                 Location = new Point(-32000, -32000),
                 ClientSize = new Size(780, 580),
             };
+            hostForm.CreateControl();
+            var dpiScale = Math.Max(1.0, hostForm.DeviceDpi / 96.0);
+            if (dpiScale > 1.0)
+            {
+                hostForm.ClientSize = new Size((int)Math.Ceiling(780 * dpiScale), (int)Math.Ceiling(580 * dpiScale));
+            }
+
             using var page = new AppearancePage(services, dir.PathFor("theme.json"));
             hostForm.Controls.Add(page);
 
@@ -370,15 +377,20 @@ public sealed class AppearancePageTests
             var previewCard = FindControl<Panel>(page, "previewCardPanel");
             var previewAccentBadge = FindControl<Label>(page, "previewAccentBadge");
 
+            var maxHeaderHeight = (int)Math.Ceiling(80 * dpiScale);
+            var maxTopControlsHeight = (int)Math.Ceiling(145 * dpiScale);
+            var maxFooterHeight = (int)Math.Ceiling(95 * dpiScale);
+            var maxRowDelta = (int)Math.Ceiling(12 * dpiScale);
+
             Assert.True(
-                headerPanel.Height <= 80,
-                $"Expected compact headerPanel height <= 80, got {headerPanel.Height}.");
+                headerPanel.Height <= maxHeaderHeight,
+                $"Expected compact headerPanel height <= {maxHeaderHeight}, got {headerPanel.Height}.");
             Assert.True(
-                topControlsTable.Height <= 145,
-                $"Expected compact topControlsTable height <= 145, got {topControlsTable.Height}.");
+                topControlsTable.Height <= maxTopControlsHeight,
+                $"Expected compact topControlsTable height <= {maxTopControlsHeight}, got {topControlsTable.Height}.");
             Assert.True(
-                footerPanel.Height <= 95,
-                $"Expected compact footerPanel height <= 95, got {footerPanel.Height}.");
+                footerPanel.Height <= maxFooterHeight,
+                $"Expected compact footerPanel height <= {maxFooterHeight}, got {footerPanel.Height}.");
             Assert.True(
                 previewCard.ClientSize.Height >= 185,
                 $"Expected generous previewCard height >= 185, got {previewCard.ClientSize.Height}.");
@@ -386,7 +398,7 @@ public sealed class AppearancePageTests
             var labelScreenY = curtainLabel.PointToScreen(Point.Empty).Y;
             var buttonScreenY = chooseCurtainButton.PointToScreen(Point.Empty).Y;
             Assert.True(
-                Math.Abs(buttonScreenY - labelScreenY) <= 12,
+                Math.Abs(buttonScreenY - labelScreenY) <= maxRowDelta,
                 $"Expected curtain label ({labelScreenY}) and button ({buttonScreenY}) aligned on the top row.");
 
             Assert.True(previewCard.AutoScroll);

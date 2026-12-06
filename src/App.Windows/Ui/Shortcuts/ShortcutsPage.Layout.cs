@@ -76,15 +76,17 @@ public sealed partial class ShortcutsPage
             Dock = DockStyle.Fill,
             AutoSize = true,
             AutoSizeMode = AutoSizeMode.GrowAndShrink,
-            ColumnCount = 4,
+            ColumnCount = 6,
             RowCount = 2,
             Margin = new Padding(0, 6, 0, 4),
             Padding = new Padding(0),
         };
         triggerEditorLayout.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        triggerEditorLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 55F));
+        triggerEditorLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 56F));
         triggerEditorLayout.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        triggerEditorLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 45F));
+        triggerEditorLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 44F));
+        triggerEditorLayout.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        triggerEditorLayout.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         triggerEditorLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         triggerEditorLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
@@ -127,13 +129,45 @@ public sealed partial class ShortcutsPage
         triggerActionComboBox.Format += OnTriggerActionFormat;
         triggerActionComboBox.SelectedIndexChanged += OnTriggerActionSelectionChanged;
 
+        triggerActionModeLabel = new Label
+        {
+            Text = "Mode:",
+            AutoSize = true,
+            Anchor = AnchorStyles.Left,
+            Margin = new Padding(10, 6, 6, 4),
+        };
+
+        triggerActionModeComboBox = new ComboBox
+        {
+            Dock = DockStyle.Fill,
+            DropDownStyle = ComboBoxStyle.DropDownList,
+            FormattingEnabled = true,
+            AccessibleName = "Trigger action mode",
+            Width = 96,
+            MinimumSize = new Size(88, 0),
+            TabIndex = 3,
+            Margin = new Padding(0, 0, 0, 4),
+        };
+        triggerActionModeComboBox.Format += static (_, e) =>
+        {
+            if (e.ListItem is ConfigActionVerb verb)
+            {
+                e.Value = FormatActionModeDisplay(verb);
+            }
+        };
+        triggerActionModeComboBox.Items.Add(ConfigActionVerb.Toggle);
+        triggerActionModeComboBox.Items.Add(ConfigActionVerb.Off);
+        triggerActionModeComboBox.Items.Add(ConfigActionVerb.On);
+        triggerActionModeComboBox.SelectedItem = ConfigActionVerb.Toggle;
+        triggerActionModeComboBox.SelectedIndexChanged += OnTriggerActionSelectionChanged;
+
         addTriggerButton = new Button
         {
             Text = "Add",
             AccessibleName = "Add trigger",
             AutoSize = true,
             MinimumSize = new Size(70, 26),
-            TabIndex = 3,
+            TabIndex = 4,
             Margin = new Padding(0, 0, 6, 0),
         };
         addTriggerButton.Click += OnAddTriggerClicked;
@@ -144,7 +178,7 @@ public sealed partial class ShortcutsPage
             AccessibleName = "Update trigger",
             AutoSize = true,
             MinimumSize = new Size(70, 26),
-            TabIndex = 4,
+            TabIndex = 5,
             Enabled = false,
             Margin = new Padding(0, 0, 6, 0),
         };
@@ -156,7 +190,7 @@ public sealed partial class ShortcutsPage
             AccessibleName = "Remove trigger",
             AutoSize = true,
             MinimumSize = new Size(74, 26),
-            TabIndex = 5,
+            TabIndex = 6,
             Enabled = false,
             Margin = new Padding(0, 0, 6, 0),
         };
@@ -168,7 +202,7 @@ public sealed partial class ShortcutsPage
             AccessibleName = "Clear trigger inputs",
             AutoSize = true,
             MinimumSize = new Size(70, 26),
-            TabIndex = 6,
+            TabIndex = 7,
             Margin = new Padding(0, 0, 12, 0),
         };
         clearTriggerButton.Click += OnClearTriggerClicked;
@@ -180,7 +214,7 @@ public sealed partial class ShortcutsPage
             AccessibleDescription = "Runs the selected action directly (does not simulate pressing the shortcut key).",
             AutoSize = true,
             MinimumSize = new Size(104, 26),
-            TabIndex = 7,
+            TabIndex = 8,
             Enabled = false,
             Margin = new Padding(0),
         };
@@ -209,8 +243,10 @@ public sealed partial class ShortcutsPage
         triggerEditorLayout.Controls.Add(hotkeyCaptureBox, 1, 0);
         triggerEditorLayout.Controls.Add(triggerActionLabel, 2, 0);
         triggerEditorLayout.Controls.Add(triggerActionComboBox, 3, 0);
+        triggerEditorLayout.Controls.Add(triggerActionModeLabel, 4, 0);
+        triggerEditorLayout.Controls.Add(triggerActionModeComboBox, 5, 0);
         triggerEditorLayout.Controls.Add(triggerButtonsFlow, 0, 1);
-        triggerEditorLayout.SetColumnSpan(triggerButtonsFlow, 4);
+        triggerEditorLayout.SetColumnSpan(triggerButtonsFlow, 6);
 
         triggerValidationLabel = new Label
         {
@@ -513,7 +549,7 @@ public sealed partial class ShortcutsPage
         rootLayout.Controls.Add(actionsGroup, 0, 1);
         Controls.Add(rootLayout);
 
-        RefreshActionSelector(preferredSelection: ConfigActionCatalog.BuiltInActionIds[0]);
+        RefreshActionSelector(preferredSelection: DefaultSelectedActionId);
         SyncCustomActionTypeUi();
         UpdateTriggerValidationAndConflicts();
         UpdateCustomActionValidation();

@@ -431,12 +431,13 @@ internal static class ConfigValidator
                 if (idIsValid
                     && !ConfigActionCatalog.IsDeviceAction(id)
                     && !ConfigActionCatalog.IsScreenAction(id)
-                    && !ConfigActionCatalog.IsObsAction(id))
+                    && !ConfigActionCatalog.IsObsAction(id)
+                    && !ConfigActionCatalog.IsVirtualCameraAction(id))
                 {
                     Add(
                         errors,
                         idPath,
-                        $"'{id}' is not a built-in device action (expected one of: {string.Join(", ", ConfigActionCatalog.DeviceActionIds)}, {string.Join(", ", ConfigActionCatalog.ScreenActionIds)}, {string.Join(", ", ConfigActionCatalog.ObsActionIds)})");
+                        $"'{id}' is not a built-in device action (expected one of: {string.Join(", ", ConfigActionCatalog.DeviceActionIds)}, {string.Join(", ", ConfigActionCatalog.ScreenActionIds)}, {string.Join(", ", ConfigActionCatalog.ObsActionIds)}, {string.Join(", ", ConfigActionCatalog.VirtualCameraActionIds)})");
                 }
 
                 RejectField(properties, path, "executable", "device", errors);

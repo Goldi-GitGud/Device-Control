@@ -43,7 +43,8 @@ public static class IpcActionRules
     public const int MaxTriggerLength = 64;
 
     public static bool IsExecutableActionId(string? actionId) =>
-        ConfigActionCatalog.IsDeviceAction(actionId);
+        ConfigActionCatalog.IsDeviceAction(actionId)
+        || ConfigActionCatalog.IsVirtualCameraAction(actionId);
 
     public static bool IsWellFormedTrigger(string? trigger)
     {

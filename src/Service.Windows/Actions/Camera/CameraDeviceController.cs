@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
+using DeviceControl.Core.Devices;
 using DeviceControl.Core.Logging;
 
 namespace DeviceControl.Service.Windows.Actions.Camera;
@@ -24,6 +25,14 @@ public sealed class CameraDeviceController : ICameraDeviceController
 
     private static readonly Guid CameraClassGuid = new("ca3e7ab9-b4c3-4ae6-8251-579ef933890f");
     private static readonly Guid ImageClassGuid = new("6bdd1fc6-810f-11d0-bec7-08002be2092f");
+    private static readonly Guid MediaClassGuid = new("4d36e96c-e325-11ce-bfc1-08002be10318");
+
+    private enum CameraScanMode
+    {
+        AllCameraClass = 0,
+        UsbVideoOrVirtual = 1,
+        VirtualOnly = 2,
+    }
 
     private readonly ILogger _logger;
 
@@ -37,9 +46,11 @@ public sealed class CameraDeviceController : ICameraDeviceController
         var devices = new List<CameraDevice>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-        // Camera is scanned unfiltered; Image only contributes usbvideo nodes.
-        AddClass(devices, seen, CameraClassGuid, requireUsbVideo: false);
-        AddClass(devices, seen, ImageClassGuid, requireUsbVideo: true);
+        // Camera is scanned unfiltered; Image contributes usbvideo and virtual camera nodes;
+        // MEDIA is filtered strictly to known virtual camera drivers so audio devices are ignored.
+        AddClass(devices, seen, CameraClassGuid, CameraScanMode.AllCameraClass);
+        AddClass(devices, seen, ImageClassGuid, CameraScanMode.UsbVideoOrVirtual);
+        AddClass(devices, seen, MediaClassGuid, CameraScanMode.VirtualOnly);
 
         devices.Sort(static (left, right) =>
             string.Compare(left.InstanceId, right.InstanceId, StringComparison.OrdinalIgnoreCase));
@@ -156,7 +167,8 @@ public sealed class CameraDeviceController : ICameraDeviceController
             TryKill(process);
             return new CameraDeviceChange
             {
-                Started = false,
+                Started = true,
+                TimedOut = true,
                 ExitCode = -1,
                 Detail = "pnputil did not finish within "
                     + CommandTimeout.TotalSeconds + " seconds",
@@ -208,7 +220,7 @@ public sealed class CameraDeviceController : ICameraDeviceController
         List<CameraDevice> devices,
         HashSet<string> seen,
         Guid classGuid,
-        bool requireUsbVideo)
+        CameraScanMode mode)
     {
         var set = CameraNativeMethods.SetupDiGetClassDevs(
             ref classGuid,
@@ -254,20 +266,66 @@ public sealed class CameraDeviceController : ICameraDeviceController
                     continue;
                 }
 
-                if (requireUsbVideo
-                    && !string.Equals(
-                        ReadStringProperty(set, ref info, CameraNativeMethods.SpdrpService),
-                        UsbVideoService,
-                        StringComparison.OrdinalIgnoreCase))
+                var serviceName = ReadStringProperty(set, ref info, CameraNativeMethods.SpdrpService);
+                var description = ReadStringProperty(set, ref info, CameraNativeMethods.SpdrpDeviceDesc);
+
+                bool isVirtual;
+                switch (mode)
                 {
-                    seen.Remove(instanceId);
-                    continue;
+                    case CameraScanMode.AllCameraClass:
+                        isVirtual = VirtualCameraMatcher.IsVirtualCamera(
+                            instanceId,
+                            serviceName,
+                            description,
+                            isCameraClass: true);
+                        break;
+
+                    case CameraScanMode.UsbVideoOrVirtual:
+                        if (string.Equals(serviceName, UsbVideoService, StringComparison.OrdinalIgnoreCase))
+                        {
+                            isVirtual = VirtualCameraMatcher.IsVirtualCameraInAuxiliaryClass(
+                                instanceId,
+                                serviceName,
+                                description);
+                        }
+                        else if (VirtualCameraMatcher.IsVirtualCameraInAuxiliaryClass(
+                            instanceId,
+                            serviceName,
+                            description))
+                        {
+                            isVirtual = true;
+                        }
+                        else
+                        {
+                            seen.Remove(instanceId);
+                            continue;
+                        }
+
+                        break;
+
+                    case CameraScanMode.VirtualOnly:
+                        if (!VirtualCameraMatcher.IsVirtualCameraInAuxiliaryClass(
+                            instanceId,
+                            serviceName,
+                            description))
+                        {
+                            seen.Remove(instanceId);
+                            continue;
+                        }
+
+                        isVirtual = true;
+                        break;
+
+                    default:
+                        isVirtual = false;
+                        break;
                 }
 
                 devices.Add(new CameraDevice
                 {
                     InstanceId = instanceId,
-                    Description = ReadStringProperty(set, ref info, CameraNativeMethods.SpdrpDeviceDesc),
+                    Description = description,
+                    IsVirtual = isVirtual,
                 });
             }
         }

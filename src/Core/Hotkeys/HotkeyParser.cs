@@ -131,7 +131,9 @@ public static class HotkeyParser
 
         if (!combo.IsValid)
         {
-            error = $"hotkey '{combo.Display}' {RuleErrorSuffix}";
+            error = combo.Kind is HotkeyTriggerKind.Gamepad or HotkeyTriggerKind.Midi
+                ? $"hotkey '{combo.Display}' does not support keyboard modifiers for gamepad or MIDI triggers"
+                : $"hotkey '{combo.Display}' {RuleErrorSuffix}";
             return false;
         }
 

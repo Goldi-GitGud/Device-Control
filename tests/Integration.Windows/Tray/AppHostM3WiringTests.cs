@@ -140,7 +140,7 @@ public sealed class AppHostM3WiringTests
                 }));
                 registry.Register("camera.off", new DelegateActionHandler("cam-slow", async (_, ct) =>
                 {
-                    await Task.Delay(300, ct);
+                    await Task.Delay(TimeSpan.FromSeconds(5), ct);
                     return ActionHandlerResult.Ok("1 disabled");
                 }));
             });
@@ -160,6 +160,82 @@ public sealed class AppHostM3WiringTests
             var panicCompleted = Assert.Single(completions, c => c.ActionId == ConfigActionCatalog.PanicAll);
             Assert.Equal(ActionStatus.Ok, panicCompleted.Result.Status);
             Assert.Null(panicCompleted.Result.Failure);
+
+            var cameraCompleted = Assert.Single(completions, c => c.ActionId == "camera.off");
+            Assert.Equal(ActionStatus.Failed, cameraCompleted.Result.Status);
+            Assert.Equal(ActionFailureKind.TimedOut, cameraCompleted.Result.Failure);
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task WifiAndEthernet_HotkeyPress_PassNetworkActionTimeoutInsteadOfL2Timeout()
+    {
+        var directory = NewTempDirectory();
+        try
+        {
+            var path = Path.Combine(directory, "config.json");
+            File.WriteAllText(path, PanicConfigJson(
+                includes: ["mic"],
+                triggers:
+                [
+                    ("Ctrl+Alt+W", "wifi.toggle"),
+                    ("Ctrl+Alt+E", "ethernet.on"),
+                    ("Ctrl+Alt+C", "camera.off"),
+                ]));
+
+            var hotkeys = new FakeHotkeyProvider();
+            var sink = new RecordingNotificationSink();
+            using var dispatcher = new ActionDispatcher(new ActionDispatcherOptions
+            {
+                L2Timeout = TimeSpan.FromMilliseconds(150),
+                PanicTimeout = TimeSpan.FromSeconds(2),
+                RepeatGuardWindow = TimeSpan.Zero,
+            });
+            using var host = new AppHost(path, hotkeys, dispatcher, sink);
+
+            host.RegisterHandlers(registry =>
+            {
+                registry.Register("wifi.toggle", new DelegateActionHandler("wifi-slow", async (_, ct) =>
+                {
+                    await Task.Delay(300, ct);
+                    return ActionHandlerResult.Ok("1 enabled");
+                }));
+                registry.Register("ethernet.on", new DelegateActionHandler("eth-slow", async (_, ct) =>
+                {
+                    await Task.Delay(300, ct);
+                    return ActionHandlerResult.Ok("1 enabled");
+                }));
+                registry.Register("camera.off", new DelegateActionHandler("cam-slow", async (_, ct) =>
+                {
+                    await Task.Delay(TimeSpan.FromSeconds(5), ct);
+                    return ActionHandlerResult.Ok("1 disabled");
+                }));
+            });
+
+            Assert.True(host.Start().Success);
+
+            var completions = new ConcurrentQueue<ActionCompleted>();
+            dispatcher.Completed += completions.Enqueue;
+
+            hotkeys.Raise(HotkeyParser.Parse("Ctrl+Alt+W"), "wifi.toggle");
+            hotkeys.Raise(HotkeyParser.Parse("Ctrl+Alt+E"), "ethernet.on");
+            hotkeys.Raise(HotkeyParser.Parse("Ctrl+Alt+C"), "camera.off");
+
+            await WaitUntilAsync(
+                () => completions.Count >= 3,
+                "wifi.toggle, ethernet.on, and camera.off completions");
+
+            var wifiCompleted = Assert.Single(completions, c => c.ActionId == "wifi.toggle");
+            Assert.Equal(ActionStatus.Ok, wifiCompleted.Result.Status);
+            Assert.Null(wifiCompleted.Result.Failure);
+
+            var ethCompleted = Assert.Single(completions, c => c.ActionId == "ethernet.on");
+            Assert.Equal(ActionStatus.Ok, ethCompleted.Result.Status);
+            Assert.Null(ethCompleted.Result.Failure);
 
             var cameraCompleted = Assert.Single(completions, c => c.ActionId == "camera.off");
             Assert.Equal(ActionStatus.Failed, cameraCompleted.Result.Status);
@@ -352,7 +428,7 @@ public sealed class AppHostM3WiringTests
                 }));
                 registry.Register("camera.off", new DelegateActionHandler("cam-slow", async (_, ct) =>
                 {
-                    await Task.Delay(300, ct);
+                    await Task.Delay(TimeSpan.FromSeconds(5), ct);
                     return ActionHandlerResult.Ok("1 disabled");
                 }));
             });
@@ -382,6 +458,14 @@ public sealed class AppHostM3WiringTests
         {
             Directory.Delete(directory, recursive: true);
         }
+    }
+
+    [Fact]
+    public void NetworkTimeoutNesting_AllowsPnputilVerificationAndRecoveryBeforeOuterCancels()
+    {
+        Assert.Equal(TimeSpan.FromSeconds(26), AppHost.NetworkActionTimeout);
+        Assert.True(DeviceControl.Service.Windows.Ipc.IpcServerOptions.Default.ActionTimeout < AppHost.NetworkActionTimeout);
+        Assert.True(AppHost.NetworkActionTimeout < DeviceControl.App.Windows.Actions.IpcActionChannel.RequestTimeout);
     }
 
     [Fact]

@@ -114,6 +114,23 @@ internal static class HotkeyTokens
         tokens["NumpadDecimal"] = HotkeyKey.NumDecimal;
         tokens["NumpadDivide"] = HotkeyKey.NumDivide;
 
+        tokens["MouseBack"] = HotkeyKey.MouseX1;
+        tokens["XButton1"] = HotkeyKey.MouseX1;
+        tokens["MouseForward"] = HotkeyKey.MouseX2;
+        tokens["XButton2"] = HotkeyKey.MouseX2;
+        tokens["MButton"] = HotkeyKey.MouseMiddle;
+
+        tokens["GamepadView"] = HotkeyKey.GamepadBack;
+        tokens["GamepadMenu"] = HotkeyKey.GamepadStart;
+        tokens["GamepadLeftShoulder"] = HotkeyKey.GamepadLB;
+        tokens["GamepadRightShoulder"] = HotkeyKey.GamepadRB;
+        tokens["GamepadLeftStick"] = HotkeyKey.GamepadL3;
+        tokens["GamepadRightStick"] = HotkeyKey.GamepadR3;
+        tokens["GamepadDPadUp"] = HotkeyKey.GamepadUp;
+        tokens["GamepadDPadDown"] = HotkeyKey.GamepadDown;
+        tokens["GamepadDPadLeft"] = HotkeyKey.GamepadLeft;
+        tokens["GamepadDPadRight"] = HotkeyKey.GamepadRight;
+
         return tokens;
     }
 

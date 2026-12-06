@@ -122,6 +122,21 @@
       "device": "auto"
     },
     {
+      "id": "vcam.off",
+      "type": "device",
+      "device": "auto"
+    },
+    {
+      "id": "vcam.on",
+      "type": "device",
+      "device": "auto"
+    },
+    {
+      "id": "vcam.toggle",
+      "type": "device",
+      "device": "auto"
+    },
+    {
       "id": "panic.all",
       "type": "panic"
     },

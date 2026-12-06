@@ -349,6 +349,32 @@ public sealed class ObsPrivacyTests
             CancellationToken cancellationToken) =>
             Task.FromResult(ObsOperationResult<ObsConnectionSnapshot>.Ok(
                 new ObsConnectionSnapshot(CurrentScene, new[] { CurrentScene })));
+
+        public bool VirtualCamActive { get; set; }
+
+        public Task<ObsOperationResult<bool>> GetVirtualCamStatusAsync(
+            ObsPrivacySettings settings,
+            string? password,
+            CancellationToken cancellationToken) =>
+            Task.FromResult(ObsOperationResult<bool>.Ok(VirtualCamActive));
+
+        public Task<ObsOperationResult<bool>> StopVirtualCamAsync(
+            ObsPrivacySettings settings,
+            string? password,
+            CancellationToken cancellationToken)
+        {
+            VirtualCamActive = false;
+            return Task.FromResult(ObsOperationResult<bool>.Ok(false));
+        }
+
+        public Task<ObsOperationResult<bool>> StartVirtualCamAsync(
+            ObsPrivacySettings settings,
+            string? password,
+            CancellationToken cancellationToken)
+        {
+            VirtualCamActive = true;
+            return Task.FromResult(ObsOperationResult<bool>.Ok(true));
+        }
     }
 
     private sealed class MockObsWebSocketServer : IAsyncDisposable

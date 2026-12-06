@@ -319,4 +319,31 @@ public sealed class CameraDeviceActionHandlerTests
         Assert.Empty(controller.Changes);
         Assert.Equal(0, controller.EnumerateCalls);
     }
+
+    [Fact]
+    public async Task On_WhenPnputilTimesOut_UsesReadbackToReportSuccessOrTimeoutFailure()
+    {
+        var (handler, controller, recorder, _) = Create();
+        controller.Add(CameraA, CameraDeviceState.Disabled);
+        controller.OnChange = (_, _) => new CameraDeviceChange
+        {
+            Started = true,
+            TimedOut = true,
+            ExitCode = -1,
+            Detail = "pnputil did not finish within 8 seconds",
+        };
+
+        var okResult = await handler.ExecuteAsync(Command("camera.on"), CancellationToken.None);
+        Assert.Equal(ActionStatus.Ok, okResult.Status);
+        Assert.Equal("1 enabled", okResult.VerifiedState);
+        Assert.Equal(new[] { CameraA }, Assert.Single(recorder.Calls).Reenabled);
+
+        controller.SetState(CameraA, CameraDeviceState.Disabled);
+        controller.ApplyChanges = false;
+        var failedResult = await handler.ExecuteAsync(Command("camera.on"), CancellationToken.None);
+        Assert.Equal(ActionStatus.Failed, failedResult.Status);
+        var failedItem = Assert.Single(failedResult.Items);
+        Assert.Contains("timed out", failedItem.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("readback disabled", failedItem.Detail);
+    }
 }

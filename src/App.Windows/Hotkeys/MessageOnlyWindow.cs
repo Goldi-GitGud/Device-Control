@@ -14,9 +14,14 @@ internal sealed class MessageOnlyWindow : IDisposable
     private static bool classRegistered;
 
     private readonly Action<IntPtr>? onRawInput;
+    private readonly Action? onSyncMouse;
     private IntPtr handle;
 
-    internal MessageOnlyWindow(Action<IntPtr>? onRawInput) => this.onRawInput = onRawInput;
+    internal MessageOnlyWindow(Action<IntPtr>? onRawInput, Action? onSyncMouse = null)
+    {
+        this.onRawInput = onRawInput;
+        this.onSyncMouse = onSyncMouse;
+    }
 
     internal IntPtr Handle => handle;
 
@@ -118,6 +123,11 @@ internal sealed class MessageOnlyWindow : IDisposable
         if (msg == Win32.WmInput)
         {
             onRawInput?.Invoke(lParam);
+        }
+        else if (msg == Win32.WmAppSyncMouse)
+        {
+            onSyncMouse?.Invoke();
+            return IntPtr.Zero;
         }
 
         // WM_INPUT must reach DefWindowProc so the raw input buffer is released.

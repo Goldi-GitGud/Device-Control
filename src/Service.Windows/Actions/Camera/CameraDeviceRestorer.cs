@@ -63,7 +63,9 @@ public sealed class CameraDeviceRestorer : IDeviceRestorer
         return verified == CameraDeviceState.Enabled
             ? RestoreAttempt.Restored("enabled")
             : RestoreAttempt.Failed(
-                "the camera did not report enabled; readback "
+                (change.TimedOut
+                    ? "the camera enable command timed out; readback "
+                    : "the camera did not report enabled; readback ")
                     + CameraDeviceStates.Describe(verified)
                     + (change.Detail is null ? string.Empty : " (" + change.Detail + ")"));
     }

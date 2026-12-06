@@ -9,13 +9,14 @@ public sealed class ConfigActionCatalogTests
     [Fact]
     public void BuiltInIds_AreUniqueAndComplete()
     {
-        Assert.Equal(23, ConfigActionCatalog.BuiltInActionIds.Count);
+        Assert.Equal(26, ConfigActionCatalog.BuiltInActionIds.Count);
         Assert.Equal(
             ConfigActionCatalog.BuiltInActionIds.Count,
             new HashSet<string>(ConfigActionCatalog.BuiltInActionIds, StringComparer.Ordinal).Count);
         Assert.Equal(15, ConfigActionCatalog.DeviceActionIds.Count);
         Assert.Equal(3, ConfigActionCatalog.ScreenActionIds.Count);
         Assert.Equal(3, ConfigActionCatalog.ObsActionIds.Count);
+        Assert.Equal(3, ConfigActionCatalog.VirtualCameraActionIds.Count);
         Assert.Contains(ConfigActionCatalog.PanicAll, ConfigActionCatalog.BuiltInActionIds);
         Assert.Contains(ConfigActionCatalog.PanicRestore, ConfigActionCatalog.BuiltInActionIds);
         Assert.Contains(ConfigActionCatalog.ScreenOff, ConfigActionCatalog.BuiltInActionIds);
@@ -24,10 +25,36 @@ public sealed class ConfigActionCatalogTests
         Assert.Contains(ConfigActionCatalog.ObsPrivacyOff, ConfigActionCatalog.BuiltInActionIds);
         Assert.Contains(ConfigActionCatalog.ObsPrivacyOn, ConfigActionCatalog.BuiltInActionIds);
         Assert.Contains(ConfigActionCatalog.ObsPrivacyToggle, ConfigActionCatalog.BuiltInActionIds);
+        Assert.Contains(ConfigActionCatalog.VirtualCameraOff, ConfigActionCatalog.BuiltInActionIds);
+        Assert.Contains(ConfigActionCatalog.VirtualCameraOn, ConfigActionCatalog.BuiltInActionIds);
+        Assert.Contains(ConfigActionCatalog.VirtualCameraToggle, ConfigActionCatalog.BuiltInActionIds);
         Assert.DoesNotContain(ConfigActionCatalog.PanicAll, ConfigActionCatalog.DeviceActionIds);
         Assert.DoesNotContain(ConfigActionCatalog.PanicRestore, ConfigActionCatalog.DeviceActionIds);
         Assert.DoesNotContain(ConfigActionCatalog.ScreenOff, ConfigActionCatalog.DeviceActionIds);
         Assert.DoesNotContain(ConfigActionCatalog.ObsPrivacyOff, ConfigActionCatalog.DeviceActionIds);
+        Assert.DoesNotContain(ConfigActionCatalog.VirtualCameraOff, ConfigActionCatalog.DeviceActionIds);
+    }
+
+    [Fact]
+    public void VirtualCameraActions_AreBuiltInAndRecognizedByCatalog()
+    {
+        foreach (var id in ConfigActionCatalog.VirtualCameraActionIds)
+        {
+            Assert.True(ConfigActionCatalog.IsBuiltIn(id), id);
+            Assert.True(ConfigActionCatalog.IsVirtualCameraAction(id), id);
+            Assert.True(ConfigActionCatalog.TryParseVirtualCameraVerb(id, out _), id);
+            Assert.False(ConfigActionCatalog.IsScreenAction(id), id);
+            Assert.False(ConfigActionCatalog.IsObsAction(id), id);
+            Assert.False(ConfigActionCatalog.IsDeviceAction(id), id);
+            Assert.False(ConfigActionCatalog.IsPanicAction(id), id);
+        }
+
+        Assert.Equal(
+            ConfigActionCatalog.VirtualCameraOff,
+            ConfigActionCatalog.OffActionId(ConfigProfileTarget.VirtualCamera));
+        Assert.False(ConfigActionCatalog.IsVirtualCameraAction("VCAM.OFF"));
+        Assert.False(ConfigActionCatalog.IsVirtualCameraAction("camera.off"));
+        Assert.False(ConfigActionCatalog.IsVirtualCameraAction(null));
     }
 
     [Fact]

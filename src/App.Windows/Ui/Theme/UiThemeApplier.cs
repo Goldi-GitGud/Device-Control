@@ -6,6 +6,10 @@ namespace DeviceControl.App.Windows.Ui.Theme;
 
 public static class UiThemeApplier
 {
+    public static readonly Color WarningSemanticColor = Color.FromArgb(0x9A, 0x67, 0x00);
+
+    public static readonly Color ErrorSemanticColor = Color.FromArgb(0xB4, 0x23, 0x18);
+
     private const int DwmwaUseImmersiveDarkMode = 20;
     private const int DwmwaUseImmersiveDarkModeBefore20H1 = 19;
     private const int LvmGetHeader = 0x101F;
@@ -838,6 +842,16 @@ public static class UiThemeApplier
             (foreArgb == SystemColors.GrayText.ToArgb() && foreArgb != controlTextArgb))
         {
             return palette.MutedText;
+        }
+
+        if (foreColor == ErrorSemanticColor || foreArgb == ErrorSemanticColor.ToArgb())
+        {
+            return palette.ErrorText;
+        }
+
+        if (foreColor == WarningSemanticColor || foreArgb == WarningSemanticColor.ToArgb())
+        {
+            return palette.WarningText;
         }
 
         if (foreColor == SystemColors.InfoText ||

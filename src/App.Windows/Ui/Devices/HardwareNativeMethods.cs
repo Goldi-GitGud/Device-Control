@@ -7,6 +7,7 @@ internal static class HardwareNativeMethods
 {
     internal static readonly Guid GuidDevClassCamera = new("ca3e7ab9-b4c3-4ae6-8251-579ef933890f");
     internal static readonly Guid GuidDevClassImage = new("6bdd1fc6-810f-11d0-bec7-08002be2092f");
+    internal static readonly Guid GuidDevClassMedia = new("4d36e96c-e325-11ce-bfc1-08002be10318");
 
     internal const uint DigcfPresent = 0x00000002;
     internal const uint SpdrpDeviceDesc = 0x00000000;

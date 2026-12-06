@@ -47,6 +47,7 @@ public sealed class PanicPage : SettingsPageBase
         new(ConfigProfileTarget.Ethernet, "Ethernet (ethernet.off)"),
         new(ConfigProfileTarget.Screen, "Privacy Curtain (screen.off)"),
         new(ConfigProfileTarget.Obs, "OBS Privacy Scene (obs.privacy.off)"),
+        new(ConfigProfileTarget.VirtualCamera, "Virtual Camera (vcam.off)"),
     };
 
     private readonly ISettingsHostServices services;
@@ -1189,7 +1190,7 @@ public sealed class PanicPage : SettingsPageBase
 
         UiThemeApplier.UpdateSemanticForeColor(
             profileValidationLabel,
-            isError ? SystemColors.ControlText : SystemColors.GrayText);
+            isError ? UiThemeApplier.ErrorSemanticColor : SystemColors.GrayText);
         profileValidationLabel.Text = message;
     }
 

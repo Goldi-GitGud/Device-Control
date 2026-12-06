@@ -39,6 +39,21 @@ public interface IObsSceneClient
         ObsPrivacySettings settings,
         string? password,
         CancellationToken cancellationToken);
+
+    Task<ObsOperationResult<bool>> GetVirtualCamStatusAsync(
+        ObsPrivacySettings settings,
+        string? password,
+        CancellationToken cancellationToken);
+
+    Task<ObsOperationResult<bool>> StopVirtualCamAsync(
+        ObsPrivacySettings settings,
+        string? password,
+        CancellationToken cancellationToken);
+
+    Task<ObsOperationResult<bool>> StartVirtualCamAsync(
+        ObsPrivacySettings settings,
+        string? password,
+        CancellationToken cancellationToken);
 }
 
 public sealed class ObsWebSocketClient : IObsSceneClient
@@ -161,6 +176,92 @@ public sealed class ObsWebSocketClient : IObsSceneClient
 
         return ObsOperationResult<ObsConnectionSnapshot>.Ok(
             new ObsConnectionSnapshot(currentScene, Array.AsReadOnly(scenes.ToArray())));
+    }
+
+    public async Task<ObsOperationResult<bool>> GetVirtualCamStatusAsync(
+        ObsPrivacySettings settings,
+        string? password,
+        CancellationToken cancellationToken)
+    {
+        var result = await ExecuteRequestAsync(
+                settings,
+                password,
+                requestType: "GetVirtualCamStatus",
+                requestData: null,
+                cancellationToken)
+            .ConfigureAwait(false);
+
+        if (!result.IsSuccess)
+        {
+            return ObsOperationResult<bool>.Fail(result.ErrorMessage!, result.Detail);
+        }
+
+        if (result.Value is { ValueKind: JsonValueKind.Object } data
+            && data.TryGetProperty("outputActive", out var activeProp)
+            && (activeProp.ValueKind == JsonValueKind.True || activeProp.ValueKind == JsonValueKind.False))
+        {
+            return ObsOperationResult<bool>.Ok(activeProp.GetBoolean());
+        }
+
+        return ObsOperationResult<bool>.Fail(
+            "OBS returned an unexpected GetVirtualCamStatus response.",
+            "outputActive was missing from responseData.");
+    }
+
+    public async Task<ObsOperationResult<bool>> StopVirtualCamAsync(
+        ObsPrivacySettings settings,
+        string? password,
+        CancellationToken cancellationToken)
+    {
+        var stopResult = await ExecuteRequestAsync(
+                settings,
+                password,
+                requestType: "StopVirtualCam",
+                requestData: null,
+                cancellationToken)
+            .ConfigureAwait(false);
+
+        var status = await GetVirtualCamStatusAsync(settings, password, cancellationToken).ConfigureAwait(false);
+        if (status.IsSuccess)
+        {
+            return !status.Value
+                ? ObsOperationResult<bool>.Ok(false)
+                : ObsOperationResult<bool>.Fail(
+                    "OBS Virtual Camera remained active after StopVirtualCam.",
+                    stopResult.Detail);
+        }
+
+        return !stopResult.IsSuccess
+            ? ObsOperationResult<bool>.Fail(stopResult.ErrorMessage!, stopResult.Detail)
+            : ObsOperationResult<bool>.Fail(status.ErrorMessage!, status.Detail);
+    }
+
+    public async Task<ObsOperationResult<bool>> StartVirtualCamAsync(
+        ObsPrivacySettings settings,
+        string? password,
+        CancellationToken cancellationToken)
+    {
+        var startResult = await ExecuteRequestAsync(
+                settings,
+                password,
+                requestType: "StartVirtualCam",
+                requestData: null,
+                cancellationToken)
+            .ConfigureAwait(false);
+
+        var status = await GetVirtualCamStatusAsync(settings, password, cancellationToken).ConfigureAwait(false);
+        if (status.IsSuccess)
+        {
+            return status.Value
+                ? ObsOperationResult<bool>.Ok(true)
+                : ObsOperationResult<bool>.Fail(
+                    "OBS Virtual Camera remained inactive after StartVirtualCam.",
+                    startResult.Detail);
+        }
+
+        return !startResult.IsSuccess
+            ? ObsOperationResult<bool>.Fail(startResult.ErrorMessage!, startResult.Detail)
+            : ObsOperationResult<bool>.Fail(status.ErrorMessage!, status.Detail);
     }
 
     private static async Task<ObsOperationResult<JsonElement?>> ExecuteRequestAsync(

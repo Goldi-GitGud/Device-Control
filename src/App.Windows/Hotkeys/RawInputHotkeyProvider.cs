@@ -19,6 +19,8 @@ public sealed class RawInputHotkeyProvider : IHotkeyProvider, IHotkeyConflictChe
     private readonly Func<Thread, TimeSpan, bool> joinListener;
     private readonly Action<string> diagnostics;
     private readonly TimeSpan stopTimeout;
+    private readonly XInputGamepadListener gamepadListener;
+    private readonly WinMmMidiListener midiListener;
 
     private BindingSet bindings = BindingSet.Empty;
     private Thread? thread;
@@ -26,6 +28,8 @@ public sealed class RawInputHotkeyProvider : IHotkeyProvider, IHotkeyConflictChe
     private IntPtr windowHandle;
     private Exception? startupError;
     private byte[] buffer = new byte[256];
+    private bool hasMouseBindings;
+    private bool mouseRegistered;
     private volatile bool running;
     private volatile bool stopping;
 
@@ -42,7 +46,9 @@ public sealed class RawInputHotkeyProvider : IHotkeyProvider, IHotkeyConflictChe
         Func<int, bool> isKeyPhysicallyDown,
         TimeSpan stopTimeout,
         Func<Thread, TimeSpan, bool>? joinListener = null,
-        Action<string>? diagnostics = null)
+        Action<string>? diagnostics = null,
+        IXInputSource? xinputSource = null,
+        IMidiInputSource? midiSource = null)
     {
         ArgumentNullException.ThrowIfNull(isKeyPhysicallyDown);
         if (stopTimeout < TimeSpan.Zero)
@@ -54,6 +60,8 @@ public sealed class RawInputHotkeyProvider : IHotkeyProvider, IHotkeyConflictChe
         this.stopTimeout = stopTimeout;
         this.joinListener = joinListener ?? (static (listener, timeout) => listener.Join(timeout));
         this.diagnostics = diagnostics ?? TrayDiagnostics.Write;
+        gamepadListener = new XInputGamepadListener(xinputSource, OnExternalTriggerKey, this.diagnostics);
+        midiListener = new WinMmMidiListener(midiSource, OnExternalTriggerKey, this.diagnostics);
     }
 
     public event EventHandler<HotkeyPressedEventArgs>? Pressed;
@@ -63,6 +71,8 @@ public sealed class RawInputHotkeyProvider : IHotkeyProvider, IHotkeyConflictChe
     public IReadOnlyList<HotkeyBinding> Bindings => Volatile.Read(ref bindings).Ordered;
 
     internal IntPtr WindowHandle => windowHandle;
+
+    internal bool IsMouseRawInputRegistered => Volatile.Read(ref mouseRegistered);
 
     public void Start()
     {
@@ -124,6 +134,8 @@ public sealed class RawInputHotkeyProvider : IHotkeyProvider, IHotkeyConflictChe
                 StopCore();
                 throw new InvalidOperationException("The raw input hotkey listener failed to start.", error);
             }
+
+            SyncExtraInputListeners();
         }
     }
 
@@ -171,9 +183,27 @@ public sealed class RawInputHotkeyProvider : IHotkeyProvider, IHotkeyConflictChe
             ordered.Add(binding);
         }
 
+        var bindingArray = ordered.ToArray();
+        var needsMouse = bindingArray.Any(static b => b.Combo.IsMouseButton);
+
+        IntPtr handleToSync;
+        bool isRunning;
         lock (stateLock)
         {
-            Volatile.Write(ref bindings, new BindingSet(byCombo, ordered.ToArray()));
+            Volatile.Write(ref bindings, new BindingSet(byCombo, bindingArray));
+            hasMouseBindings = needsMouse;
+            isRunning = running;
+            handleToSync = isRunning ? windowHandle : IntPtr.Zero;
+        }
+
+        if (handleToSync != IntPtr.Zero)
+        {
+            Win32.PostMessage(handleToSync, Win32.WmAppSyncMouse, IntPtr.Zero, IntPtr.Zero);
+        }
+
+        if (isRunning)
+        {
+            SyncExtraInputListeners();
         }
     }
 
@@ -188,7 +218,7 @@ public sealed class RawInputHotkeyProvider : IHotkeyProvider, IHotkeyConflictChe
 
         if (!RawInputDecoder.TryDecode(rawInput, out var input))
         {
-            return false;
+            return ProcessMouseRawInputBuffer(rawInput);
         }
 
         HotkeyBinding? matched = null;
@@ -240,7 +270,95 @@ public sealed class RawInputHotkeyProvider : IHotkeyProvider, IHotkeyConflictChe
     public void Dispose()
     {
         Stop();
+        gamepadListener.Dispose();
+        midiListener.Dispose();
         GC.SuppressFinalize(this);
+    }
+
+    private bool ProcessMouseRawInputBuffer(ReadOnlySpan<byte> rawInput)
+    {
+        if (!RawInputDecoder.TryDecodeMouseButtonFlags(rawInput, out var buttonFlags) || buttonFlags == 0)
+        {
+            return false;
+        }
+
+        var pressedButtons = RawInputDecoder.EnumeratePressedMouseButtons(buttonFlags);
+        if (pressedButtons.Count == 0)
+        {
+            return false;
+        }
+
+        List<HotkeyBinding>? matchedBindings = null;
+        lock (stateLock)
+        {
+            var modifiers = ReconcileModifiers();
+            var currentBindings = Volatile.Read(ref bindings).ByCombo;
+
+            foreach (var buttonKey in pressedButtons)
+            {
+                var combo = new HotkeyCombo(modifiers, buttonKey);
+                if (currentBindings.TryGetValue(combo, out var binding))
+                {
+                    matchedBindings ??= new List<HotkeyBinding>(1);
+                    matchedBindings.Add(binding);
+                }
+            }
+        }
+
+        if (matchedBindings is null || matchedBindings.Count == 0)
+        {
+            return false;
+        }
+
+        foreach (var binding in matchedBindings)
+        {
+            RaisePressed(binding);
+        }
+
+        return true;
+    }
+
+    private void OnExternalTriggerKey(HotkeyKey key)
+    {
+        if (stopping || !running)
+        {
+            return;
+        }
+
+        var combo = new HotkeyCombo(HotkeyModifiers.None, key);
+        if (Volatile.Read(ref bindings).ByCombo.TryGetValue(combo, out var binding))
+        {
+            RaisePressed(binding);
+        }
+    }
+
+    private void SyncExtraInputListeners()
+    {
+        var active = running && !stopping;
+        var current = Volatile.Read(ref bindings).Ordered;
+
+        HashSet<HotkeyKey>? gamepadKeys = null;
+        HashSet<HotkeyKey>? midiKeys = null;
+
+        if (active)
+        {
+            foreach (var binding in current)
+            {
+                if (binding.Combo.IsGamepadButton)
+                {
+                    gamepadKeys ??= new HashSet<HotkeyKey>();
+                    gamepadKeys.Add(binding.Combo.Key);
+                }
+                else if (binding.Combo.IsMidiTrigger)
+                {
+                    midiKeys ??= new HashSet<HotkeyKey>();
+                    midiKeys.Add(binding.Combo.Key);
+                }
+            }
+        }
+
+        gamepadListener.Configure(active && gamepadKeys is not null, gamepadKeys);
+        midiListener.Configure(active && midiKeys is not null, midiKeys);
     }
 
     private HotkeyModifiers ReconcileModifiers()
@@ -262,11 +380,18 @@ public sealed class RawInputHotkeyProvider : IHotkeyProvider, IHotkeyConflictChe
 
     private void StopCore()
     {
-        stopping = true;
-        running = false;
+        IntPtr handle;
+        lock (stateLock)
+        {
+            stopping = true;
+            running = false;
+            handle = windowHandle;
+        }
+
+        gamepadListener.Stop();
+        midiListener.Stop();
 
         var listener = thread;
-        var handle = windowHandle;
         if (handle != IntPtr.Zero)
         {
             Win32.PostMessage(handle, Win32.WmQuit, IntPtr.Zero, IntPtr.Zero);
@@ -318,9 +443,8 @@ public sealed class RawInputHotkeyProvider : IHotkeyProvider, IHotkeyConflictChe
         MessageOnlyWindow? window = null;
         try
         {
-            window = new MessageOnlyWindow(OnRawInputMessage);
+            window = new MessageOnlyWindow(OnRawInputMessage, SyncMouseRegistration);
             window.Create();
-            windowHandle = window.Handle;
 
             var device = new Win32.RawInputDevice
             {
@@ -340,7 +464,13 @@ public sealed class RawInputHotkeyProvider : IHotkeyProvider, IHotkeyConflictChe
                     "Could not register the raw keyboard input device.");
             }
 
-            running = true;
+            lock (stateLock)
+            {
+                windowHandle = window.Handle;
+                running = true;
+            }
+
+            SyncMouseRegistration();
             signal.Set();
 
             while (!stopping && Win32.GetMessage(out var message, IntPtr.Zero, 0, 0) > 0)
@@ -359,15 +489,23 @@ public sealed class RawInputHotkeyProvider : IHotkeyProvider, IHotkeyConflictChe
         catch (Exception ex)
         {
             startupError ??= ex;
-            running = false;
+            lock (stateLock)
+            {
+                running = false;
+            }
+
             signal.Set();
         }
         finally
         {
-            running = false;
             UnregisterRawInput();
             window?.Destroy();
-            windowHandle = IntPtr.Zero;
+            lock (stateLock)
+            {
+                running = false;
+                windowHandle = IntPtr.Zero;
+            }
+
             signal.Set();
             CompleteStop();
         }
@@ -433,9 +571,50 @@ public sealed class RawInputHotkeyProvider : IHotkeyProvider, IHotkeyConflictChe
         }
     }
 
-    private static void UnregisterRawInput()
+    private void SyncMouseRegistration()
     {
-        var device = new Win32.RawInputDevice
+        bool wantMouse;
+        IntPtr handle;
+        lock (stateLock)
+        {
+            wantMouse = hasMouseBindings;
+            handle = windowHandle;
+        }
+
+        if (wantMouse == Volatile.Read(ref mouseRegistered))
+        {
+            return;
+        }
+
+        if (wantMouse && handle == IntPtr.Zero)
+        {
+            return;
+        }
+
+        var mouseDevice = new Win32.RawInputDevice
+        {
+            UsagePage = Win32.HidUsagePageGenericDesktop,
+            Usage = Win32.HidUsageMouse,
+            Flags = wantMouse ? Win32.RidevInputSink : Win32.RidevRemove,
+            Target = wantMouse ? handle : IntPtr.Zero,
+        };
+
+        if (Win32.RegisterRawInputDevices(
+                new[] { mouseDevice },
+                1,
+                (uint)Marshal.SizeOf<Win32.RawInputDevice>()))
+        {
+            Volatile.Write(ref mouseRegistered, wantMouse);
+        }
+        else if (wantMouse)
+        {
+            diagnostics($"Could not register raw mouse input device (Win32 {Marshal.GetLastWin32Error()}).");
+        }
+    }
+
+    private void UnregisterRawInput()
+    {
+        var keyboard = new Win32.RawInputDevice
         {
             UsagePage = Win32.HidUsagePageGenericDesktop,
             Usage = Win32.HidUsageKeyboard,
@@ -443,7 +622,21 @@ public sealed class RawInputHotkeyProvider : IHotkeyProvider, IHotkeyConflictChe
             Target = IntPtr.Zero,
         };
 
-        Win32.RegisterRawInputDevices(new[] { device }, 1, (uint)Marshal.SizeOf<Win32.RawInputDevice>());
+        Win32.RegisterRawInputDevices(new[] { keyboard }, 1, (uint)Marshal.SizeOf<Win32.RawInputDevice>());
+
+        if (Volatile.Read(ref mouseRegistered))
+        {
+            var mouse = new Win32.RawInputDevice
+            {
+                UsagePage = Win32.HidUsagePageGenericDesktop,
+                Usage = Win32.HidUsageMouse,
+                Flags = Win32.RidevRemove,
+                Target = IntPtr.Zero,
+            };
+
+            Win32.RegisterRawInputDevices(new[] { mouse }, 1, (uint)Marshal.SizeOf<Win32.RawInputDevice>());
+            Volatile.Write(ref mouseRegistered, false);
+        }
     }
 
     private sealed class BindingSet

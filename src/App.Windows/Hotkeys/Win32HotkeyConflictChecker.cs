@@ -21,7 +21,7 @@ public sealed class Win32HotkeyConflictChecker : IHotkeyConflictChecker
                 throw new ArgumentException(error, nameof(combos));
             }
 
-            if (seen.Add(combo))
+            if (combo.Kind == HotkeyTriggerKind.Keyboard && seen.Add(combo))
             {
                 unique.Add(combo);
             }

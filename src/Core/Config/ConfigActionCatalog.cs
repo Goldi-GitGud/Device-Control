@@ -22,6 +22,12 @@ public static class ConfigActionCatalog
 
     public const string ObsPrivacyToggle = "obs.privacy.toggle";
 
+    public const string VirtualCameraOff = "vcam.off";
+
+    public const string VirtualCameraOn = "vcam.on";
+
+    public const string VirtualCameraToggle = "vcam.toggle";
+
     public const int MaxDeviceNameLength = 128;
 
     public const int MaxActionIdLength = 64;
@@ -68,6 +74,14 @@ public static class ConfigActionCatalog
             ObsPrivacyToggle,
         });
 
+    public static IReadOnlyList<string> VirtualCameraActionIds { get; } = Array.AsReadOnly(
+        new[]
+        {
+            VirtualCameraOff,
+            VirtualCameraOn,
+            VirtualCameraToggle,
+        });
+
     public static IReadOnlyList<string> BuiltInActionIds { get; } = Array.AsReadOnly(
         new[]
         {
@@ -92,6 +106,9 @@ public static class ConfigActionCatalog
             ObsPrivacyOff,
             ObsPrivacyOn,
             ObsPrivacyToggle,
+            VirtualCameraOff,
+            VirtualCameraOn,
+            VirtualCameraToggle,
             PanicAll,
             PanicRestore,
         });
@@ -99,6 +116,7 @@ public static class ConfigActionCatalog
     private static readonly HashSet<string> DeviceActionIdSet = new(DeviceActionIds, StringComparer.Ordinal);
     private static readonly HashSet<string> ScreenActionIdSet = new(ScreenActionIds, StringComparer.Ordinal);
     private static readonly HashSet<string> ObsActionIdSet = new(ObsActionIds, StringComparer.Ordinal);
+    private static readonly HashSet<string> VirtualCameraActionIdSet = new(VirtualCameraActionIds, StringComparer.Ordinal);
     private static readonly HashSet<string> BuiltInActionIdSet = new(BuiltInActionIds, StringComparer.Ordinal);
 
     public static bool IsBuiltIn(string? id) => id is not null && BuiltInActionIdSet.Contains(id);
@@ -108,6 +126,31 @@ public static class ConfigActionCatalog
     public static bool IsScreenAction(string? id) => id is not null && ScreenActionIdSet.Contains(id);
 
     public static bool IsObsAction(string? id) => id is not null && ObsActionIdSet.Contains(id);
+
+    public static bool IsVirtualCameraAction(string? id) => id is not null && VirtualCameraActionIdSet.Contains(id);
+
+    public static bool TryParseVirtualCameraVerb(string? id, out ConfigActionVerb verb)
+    {
+        verb = default;
+        if (!IsVirtualCameraAction(id))
+        {
+            return false;
+        }
+
+        return id switch
+        {
+            VirtualCameraOff => AssignVerb(ConfigActionVerb.Off, out verb),
+            VirtualCameraOn => AssignVerb(ConfigActionVerb.On, out verb),
+            VirtualCameraToggle => AssignVerb(ConfigActionVerb.Toggle, out verb),
+            _ => false,
+        };
+    }
+
+    private static bool AssignVerb(ConfigActionVerb value, out ConfigActionVerb verb)
+    {
+        verb = value;
+        return true;
+    }
 
     public static bool IsPanicAction(string? id) =>
         string.Equals(id, PanicAll, StringComparison.Ordinal)
@@ -155,6 +198,7 @@ public static class ConfigActionCatalog
         {
             ConfigProfileTarget.Mic => DeviceActionId(ConfigDeviceKind.Microphone, ConfigActionVerb.Off),
             ConfigProfileTarget.Camera => DeviceActionId(ConfigDeviceKind.Camera, ConfigActionVerb.Off),
+            ConfigProfileTarget.VirtualCamera => VirtualCameraOff,
             ConfigProfileTarget.Bluetooth => DeviceActionId(ConfigDeviceKind.Bluetooth, ConfigActionVerb.Off),
             ConfigProfileTarget.Wifi => DeviceActionId(ConfigDeviceKind.Wifi, ConfigActionVerb.Off),
             ConfigProfileTarget.Ethernet => DeviceActionId(ConfigDeviceKind.Ethernet, ConfigActionVerb.Off),

@@ -8,6 +8,36 @@ namespace DeviceControl.App.Windows.Ui.Shortcuts;
 
 public sealed partial class ShortcutsPage
 {
+    private const string DefaultSelectedActionId = "mic.toggle";
+
+    internal static readonly IReadOnlyList<string> BuiltInActionTargets = Array.AsReadOnly(
+        new[]
+        {
+            "mic",
+            "camera",
+            "vcam",
+            "bluetooth",
+            "wifi",
+            "ethernet",
+            "screen",
+            "obs.privacy",
+            ConfigActionCatalog.PanicAll,
+            ConfigActionCatalog.PanicRestore,
+        });
+
+    private static readonly IReadOnlyList<string> ToggleableActionTargets = Array.AsReadOnly(
+        new[]
+        {
+            "mic",
+            "camera",
+            "vcam",
+            "bluetooth",
+            "wifi",
+            "ethernet",
+            "screen",
+            "obs.privacy",
+        });
+
     private void OnTriggerSelectionChanged(object? sender, EventArgs e)
     {
         if (synchronizingSelection)
@@ -60,6 +90,7 @@ public sealed partial class ShortcutsPage
             return;
         }
 
+        SyncTriggerActionModeUi();
         UpdateTriggerValidationAndConflicts();
         UpdateButtonStates();
     }
@@ -150,7 +181,7 @@ public sealed partial class ShortcutsPage
     private ConfigTrigger ReadTriggerFromInputs()
     {
         var hotkey = hotkeyCaptureBox.HotkeyText.Trim();
-        var action = triggerActionComboBox.SelectedItem as string ?? string.Empty;
+        var action = GetSelectedTriggerActionId();
         return new ConfigTrigger
         {
             Hotkey = hotkey,
@@ -198,11 +229,12 @@ public sealed partial class ShortcutsPage
 
     private void RefreshActionSelector(string? preferredSelection)
     {
-        var previous = preferredSelection ?? (triggerActionComboBox.SelectedItem as string);
-        var items = new List<string>(ConfigActionCatalog.BuiltInActionIds.Count + profileActionIds.Count + customActions.Count);
+        var currentSelected = GetSelectedTriggerActionId();
+        var previous = preferredSelection ?? (string.IsNullOrEmpty(currentSelected) ? null : currentSelected);
+        var items = new List<string>(BuiltInActionTargets.Count + profileActionIds.Count + customActions.Count);
         var seen = new HashSet<string>(StringComparer.Ordinal);
 
-        foreach (var builtIn in ConfigActionCatalog.BuiltInActionIds)
+        foreach (var builtIn in BuiltInActionTargets)
         {
             if (seen.Add(builtIn))
             {
@@ -227,6 +259,7 @@ public sealed partial class ShortcutsPage
             }
         }
 
+        var wasSynchronizing = synchronizingSelection;
         synchronizingSelection = true;
         try
         {
@@ -242,43 +275,212 @@ public sealed partial class ShortcutsPage
         finally
         {
             triggerActionComboBox.EndUpdate();
-            synchronizingSelection = false;
+            synchronizingSelection = wasSynchronizing;
         }
     }
 
     private void SelectActionInComboBox(string? actionId)
     {
-        if (string.IsNullOrEmpty(actionId))
+        var wasSynchronizing = synchronizingSelection;
+        synchronizingSelection = true;
+        try
         {
-            triggerActionComboBox.SelectedIndex = -1;
-            return;
+            if (string.IsNullOrEmpty(actionId))
+            {
+                triggerActionComboBox.SelectedIndex = -1;
+                SyncTriggerActionModeUi();
+                return;
+            }
+
+            var lookupKey = TryDecomposeActionId(actionId, out var targetKey, out var mode)
+                ? targetKey
+                : actionId;
+
+            var matched = -1;
+            for (var i = 0; i < triggerActionComboBox.Items.Count; i++)
+            {
+                if (string.Equals(triggerActionComboBox.Items[i] as string, lookupKey, StringComparison.Ordinal))
+                {
+                    matched = i;
+                    break;
+                }
+            }
+
+            triggerActionComboBox.SelectedIndex = matched;
+            if (matched >= 0 && mode is { } verb)
+            {
+                triggerActionModeComboBox.SelectedItem = verb;
+            }
+
+            SyncTriggerActionModeUi();
+        }
+        finally
+        {
+            synchronizingSelection = wasSynchronizing;
+        }
+    }
+
+    private string GetSelectedTriggerActionId()
+    {
+        if (triggerActionComboBox.SelectedItem is not string targetKey || string.IsNullOrWhiteSpace(targetKey))
+        {
+            return string.Empty;
         }
 
-        for (var i = 0; i < triggerActionComboBox.Items.Count; i++)
+        if (!SupportsActionMode(targetKey))
         {
-            if (string.Equals(triggerActionComboBox.Items[i] as string, actionId, StringComparison.Ordinal))
+            return targetKey;
+        }
+
+        return triggerActionModeComboBox.SelectedItem is ConfigActionVerb mode
+            ? ComposeActionId(targetKey, mode)
+            : string.Empty;
+    }
+
+    private void SyncTriggerActionModeUi()
+    {
+        var supportsMode = SupportsActionMode(triggerActionComboBox.SelectedItem as string);
+        var wasSynchronizing = synchronizingSelection;
+        synchronizingSelection = true;
+        try
+        {
+            if (supportsMode && triggerActionModeComboBox.SelectedIndex < 0)
             {
-                triggerActionComboBox.SelectedIndex = i;
-                return;
+                triggerActionModeComboBox.SelectedItem = ConfigActionVerb.Toggle;
+            }
+
+            triggerActionModeLabel.Enabled = supportsMode;
+            triggerActionModeComboBox.Enabled = supportsMode;
+        }
+        finally
+        {
+            synchronizingSelection = wasSynchronizing;
+        }
+    }
+
+    internal static bool SupportsActionMode(string? targetKey)
+    {
+        if (string.IsNullOrEmpty(targetKey))
+        {
+            return false;
+        }
+
+        for (var i = 0; i < ToggleableActionTargets.Count; i++)
+        {
+            if (string.Equals(ToggleableActionTargets[i], targetKey, StringComparison.Ordinal))
+            {
+                return true;
             }
         }
 
-        triggerActionComboBox.SelectedIndex = -1;
+        return false;
     }
 
-    internal static string FormatActionDisplay(string? actionId) =>
-        actionId switch
+    internal static bool TryDecomposeActionId(
+        string? actionId,
+        out string targetKey,
+        out ConfigActionVerb? mode)
+    {
+        if (!string.IsNullOrEmpty(actionId))
         {
+            for (var i = 0; i < ToggleableActionTargets.Count; i++)
+            {
+                var prefix = ToggleableActionTargets[i];
+                if (!actionId.StartsWith(prefix, StringComparison.Ordinal) || actionId.Length <= prefix.Length + 1)
+                {
+                    continue;
+                }
+
+                if (actionId[prefix.Length] != '.')
+                {
+                    continue;
+                }
+
+                var suffix = actionId.AsSpan(prefix.Length + 1);
+                if (suffix.Equals("toggle", StringComparison.Ordinal))
+                {
+                    targetKey = prefix;
+                    mode = ConfigActionVerb.Toggle;
+                    return true;
+                }
+
+                if (suffix.Equals("off", StringComparison.Ordinal))
+                {
+                    targetKey = prefix;
+                    mode = ConfigActionVerb.Off;
+                    return true;
+                }
+
+                if (suffix.Equals("on", StringComparison.Ordinal))
+                {
+                    targetKey = prefix;
+                    mode = ConfigActionVerb.On;
+                    return true;
+                }
+            }
+        }
+
+        targetKey = actionId ?? string.Empty;
+        mode = null;
+        return false;
+    }
+
+    internal static string ComposeActionId(string targetKey, ConfigActionVerb? mode)
+    {
+        if (!SupportsActionMode(targetKey))
+        {
+            return targetKey;
+        }
+
+        var suffix = mode switch
+        {
+            ConfigActionVerb.Off => "off",
+            ConfigActionVerb.On => "on",
+            _ => "toggle",
+        };
+        return targetKey + "." + suffix;
+    }
+
+    internal static string FormatActionTargetDisplay(string? targetKey) =>
+        targetKey switch
+        {
+            "mic" => "Microphone",
+            "camera" => "Camera",
+            "vcam" => "Virtual Camera",
+            "bluetooth" => "Bluetooth",
+            "wifi" => "WiFi",
+            "ethernet" => "Ethernet",
+            "screen" => "Privacy Curtain",
+            "obs.privacy" => "OBS Privacy Scene",
             ConfigActionCatalog.PanicAll => "Lockdown All",
             ConfigActionCatalog.PanicRestore => "End Lockdown / Restore All",
-            _ => actionId ?? string.Empty,
+            _ => targetKey ?? string.Empty,
         };
+
+    internal static string FormatActionModeDisplay(ConfigActionVerb mode) =>
+        mode switch
+        {
+            ConfigActionVerb.Toggle => "Toggle",
+            ConfigActionVerb.Off => "Off",
+            ConfigActionVerb.On => "On",
+            _ => mode.ToString(),
+        };
+
+    internal static string FormatActionDisplay(string? actionId)
+    {
+        if (TryDecomposeActionId(actionId, out var targetKey, out var mode) && mode is { } verb)
+        {
+            return $"{FormatActionTargetDisplay(targetKey)} \u2014 {FormatActionModeDisplay(verb)}";
+        }
+
+        return FormatActionTargetDisplay(actionId);
+    }
 
     private static void OnTriggerActionFormat(object? sender, ListControlConvertEventArgs e)
     {
-        if (e.ListItem is string actionId)
+        if (e.ListItem is string targetKey)
         {
-            e.Value = FormatActionDisplay(actionId);
+            e.Value = FormatActionTargetDisplay(targetKey);
         }
     }
 
@@ -290,23 +492,23 @@ public sealed partial class ShortcutsPage
 
         if (!string.IsNullOrEmpty(inputMessage))
         {
-            UiThemeApplier.UpdateSemanticForeColor(triggerValidationLabel, SystemColors.ControlText);
             var showInlineWarning = string.IsNullOrWhiteSpace(hotkeyCaptureBox.HotkeyText)
                 && !hotkeyCaptureBox.IsRecording
                 && string.IsNullOrEmpty(hotkeyCaptureBox.LastCaptureError)
                 && !string.IsNullOrEmpty(duplicateActionWarning);
+            UiThemeApplier.UpdateSemanticForeColor(triggerValidationLabel, ResolveTriggerInputForeColor(showInlineWarning));
             triggerValidationLabel.Text = showInlineWarning
                 ? inputMessage + " " + duplicateActionWarning
                 : inputMessage;
         }
         else if (!string.IsNullOrEmpty(listErrors))
         {
-            UiThemeApplier.UpdateSemanticForeColor(triggerValidationLabel, SystemColors.ControlText);
+            UiThemeApplier.UpdateSemanticForeColor(triggerValidationLabel, UiThemeApplier.ErrorSemanticColor);
             triggerValidationLabel.Text = listErrors;
         }
         else if (!string.IsNullOrEmpty(duplicateActionWarning))
         {
-            UiThemeApplier.UpdateSemanticForeColor(triggerValidationLabel, SystemColors.InfoText);
+            UiThemeApplier.UpdateSemanticForeColor(triggerValidationLabel, UiThemeApplier.WarningSemanticColor);
             triggerValidationLabel.Text = duplicateActionWarning;
         }
         else
@@ -318,9 +520,27 @@ public sealed partial class ShortcutsPage
         UpdateConflictWarnings();
     }
 
+    private Color ResolveTriggerInputForeColor(bool showInlineWarning)
+    {
+        if (!string.IsNullOrEmpty(hotkeyCaptureBox.LastCaptureError) || hotkeyCaptureBox.IsRecording)
+        {
+            return UiThemeApplier.WarningSemanticColor;
+        }
+
+        if (string.IsNullOrWhiteSpace(hotkeyCaptureBox.HotkeyText))
+        {
+            return showInlineWarning
+                ? UiThemeApplier.WarningSemanticColor
+                : SystemColors.GrayText;
+        }
+
+        return UiThemeApplier.ErrorSemanticColor;
+    }
+
     private string? BuildDuplicateActionWarningMessage()
     {
-        if (triggerActionComboBox.SelectedItem is not string actionId || string.IsNullOrWhiteSpace(actionId))
+        var actionId = GetSelectedTriggerActionId();
+        if (string.IsNullOrWhiteSpace(actionId))
         {
             return null;
         }
@@ -471,10 +691,11 @@ public sealed partial class ShortcutsPage
         return false;
     }
 
-    private bool HasValidSelectedTriggerAction() =>
-        triggerActionComboBox.SelectedItem is string actionId &&
-        !string.IsNullOrWhiteSpace(actionId) &&
-        BuildKnownActionIdSet().Contains(actionId);
+    private bool HasValidSelectedTriggerAction()
+    {
+        var actionId = GetSelectedTriggerActionId();
+        return !string.IsNullOrWhiteSpace(actionId) && BuildKnownActionIdSet().Contains(actionId);
+    }
 
     private bool CanCommitTriggerDraft(int excludeTriggerIndex, bool checkExternalConflictLive)
     {

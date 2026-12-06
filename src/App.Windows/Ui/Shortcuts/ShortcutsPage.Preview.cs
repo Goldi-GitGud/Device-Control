@@ -67,7 +67,8 @@ public sealed partial class ShortcutsPage
 
     private string? GetSelectedActionIdForPreview()
     {
-        if (triggerActionComboBox.SelectedItem is string selected && !string.IsNullOrWhiteSpace(selected))
+        var selected = GetSelectedTriggerActionId();
+        if (!string.IsNullOrWhiteSpace(selected))
         {
             return selected;
         }
@@ -126,7 +127,7 @@ public sealed partial class ShortcutsPage
                 {
                     UiThemeApplier.UpdateSemanticForeColor(
                         previewResultLabel,
-                        isError ? SystemColors.ControlText : SystemColors.GrayText);
+                        isError ? UiThemeApplier.ErrorSemanticColor : SystemColors.GrayText);
                     previewResultLabel.Text = text;
                 }
             }).ConfigureAwait(true);
@@ -135,7 +136,7 @@ public sealed partial class ShortcutsPage
 
         UiThemeApplier.UpdateSemanticForeColor(
             previewResultLabel,
-            isError ? SystemColors.ControlText : SystemColors.GrayText);
+            isError ? UiThemeApplier.ErrorSemanticColor : SystemColors.GrayText);
         previewResultLabel.Text = text;
     }
 

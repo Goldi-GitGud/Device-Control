@@ -33,6 +33,8 @@ public sealed record NetworkAdapterChange
 {
     public required bool Started { get; init; }
 
+    public bool TimedOut { get; init; }
+
     public required int ExitCode { get; init; }
 
     public string? Detail { get; init; }

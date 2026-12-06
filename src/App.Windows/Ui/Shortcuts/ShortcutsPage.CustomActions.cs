@@ -257,7 +257,7 @@ public sealed partial class ShortcutsPage
             var draftErrors = ShortcutsValidation.ValidateCustomAction(draft, "$.actions[draft]", reservedIds);
             if (draftErrors.Count > 0)
             {
-                UiThemeApplier.UpdateSemanticForeColor(customActionValidationLabel, SystemColors.ControlText);
+                UiThemeApplier.UpdateSemanticForeColor(customActionValidationLabel, UiThemeApplier.ErrorSemanticColor);
                 customActionValidationLabel.Text = draftErrors[0].Message;
                 return;
             }
@@ -265,7 +265,7 @@ public sealed partial class ShortcutsPage
 
         if (listActionError is not null)
         {
-            UiThemeApplier.UpdateSemanticForeColor(customActionValidationLabel, SystemColors.ControlText);
+            UiThemeApplier.UpdateSemanticForeColor(customActionValidationLabel, UiThemeApplier.ErrorSemanticColor);
             customActionValidationLabel.Text = listActionError.ToString();
             return;
         }

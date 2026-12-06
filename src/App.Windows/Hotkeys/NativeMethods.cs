@@ -7,14 +7,21 @@ internal static class Win32
     internal const int WmQuit = 0x0012;
     internal const int WmInput = 0x00FF;
     internal const int WmKeyDown = 0x0100;
+    internal const int WmAppSyncMouse = 0x8001;
 
     internal const uint RidInput = 0x10000003;
+    internal const uint RimTypeMouse = 0;
     internal const uint RimTypeKeyboard = 1;
     internal const uint RidevRemove = 0x00000001;
     internal const uint RidevInputSink = 0x00000100;
 
     internal const ushort HidUsagePageGenericDesktop = 0x01;
+    internal const ushort HidUsageMouse = 0x02;
     internal const ushort HidUsageKeyboard = 0x06;
+
+    internal const ushort RiMouseMiddleButtonDown = 0x0010;
+    internal const ushort RiMouseButton4Down = 0x0040;
+    internal const ushort RiMouseButton5Down = 0x0100;
 
     internal const uint ModAlt = 0x0001;
     internal const uint ModControl = 0x0002;

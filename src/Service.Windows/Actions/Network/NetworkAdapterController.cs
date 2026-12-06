@@ -20,7 +20,7 @@ public sealed class NetworkAdapterController : INetworkAdapterController
 
     internal static readonly TimeSpan RecoveryPollInterval = TimeSpan.FromMilliseconds(200);
 
-    internal static readonly TimeSpan CommandTimeout = TimeSpan.FromSeconds(8);
+    internal static readonly TimeSpan CommandTimeout = TimeSpan.FromSeconds(12);
 
     internal static readonly string PnputilExecutablePath =
         Path.Combine(Environment.SystemDirectory, "pnputil.exe");
@@ -229,7 +229,8 @@ public sealed class NetworkAdapterController : INetworkAdapterController
             TryKill(process);
             return new NetworkAdapterChange
             {
-                Started = false,
+                Started = true,
+                TimedOut = true,
                 ExitCode = -1,
                 Detail = "pnputil did not finish within "
                     + CommandTimeout.TotalSeconds + " seconds",

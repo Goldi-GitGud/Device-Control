@@ -16,7 +16,7 @@ public sealed class IpcServerOptions
 
     public TimeSpan RestoreTimeout { get; init; } = TimeSpan.FromSeconds(35);
 
-    public TimeSpan ActionTimeout { get; init; } = TimeSpan.FromSeconds(10);
+    public TimeSpan ActionTimeout { get; init; } = TimeSpan.FromSeconds(25);
 
     public int MaxConcurrentConnections { get; init; } = 6;
 }

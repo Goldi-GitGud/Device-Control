@@ -16,7 +16,7 @@ public interface IPrivilegedActionChannel
 
 public sealed class IpcActionChannel : IPrivilegedActionChannel
 {
-    public static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(15);
+    public static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(28);
 
     private readonly IpcClient _client;
     private readonly ILogger _logger;

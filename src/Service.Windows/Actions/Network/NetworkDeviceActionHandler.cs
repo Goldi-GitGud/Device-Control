@@ -241,6 +241,9 @@ public sealed class NetworkDeviceActionHandler
                     }
                     else
                     {
+                        itemMessage = change.TimedOut
+                            ? "the adapter change timed out"
+                            : "the device did not reach the requested state";
                         changeDetail = JoinDetail(
                             change.Detail,
                             "readback " + NetworkAdapterStates.Describe(verified));

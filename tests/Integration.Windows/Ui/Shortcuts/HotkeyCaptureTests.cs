@@ -228,6 +228,121 @@ public sealed class HotkeyCaptureTests
             Assert.True(textEvents > textsBeforeFlush);
             Assert.Equal(string.Empty, observedTextDuringErrorChanged);
             Assert.Equal(string.Empty, observedTextDuringRecordingChanged);
+            Assert.False(box.IsMouseCaptureFilterInstalled);
+        });
+    }
+
+    [Fact]
+    public void CaptureBox_MouseCaptureMessageFilter_CapturesOverRecordButtonAndSwallowsReleaseAndAppCommand()
+    {
+        StaTestRunner.Run(() =>
+        {
+            const int wmNcXButtonDown = 0x00AB;
+            const int wmMButtonDown = 0x0207;
+            const int wmXButtonDown = 0x020B;
+            const int wmXButtonUp = 0x020C;
+            const int wmAppCommand = 0x0319;
+
+            using var box = new HotkeyCaptureBox(enableHardwareCapture: false, getModifierKeys: static () => Keys.None);
+            var recordButton = FindButton(box, "Record hotkey");
+            var buttonHandle = recordButton.Handle;
+
+            // Clicking Record leaves pointer over recordButton; WM_XBUTTONDOWN XButton1 on recordButton must capture.
+            recordButton.PerformClick();
+            Assert.True(box.IsRecording);
+            Assert.True(box.IsMouseCaptureFilterInstalled);
+
+            var x1Down = Message.Create(buttonHandle, wmXButtonDown, new IntPtr(1 << 16), IntPtr.Zero);
+            Assert.True(box.PreFilterCaptureMessage(ref x1Down));
+            Assert.False(box.IsRecording);
+            Assert.Equal("MouseX1", box.HotkeyText);
+            Assert.True(box.IsMouseCaptureFilterInstalled);
+
+            // Immediately following WM_APPCOMMAND and WM_XBUTTONUP are swallowed; UP uninstalls the filter.
+            var appCmd = Message.Create(buttonHandle, wmAppCommand, buttonHandle, IntPtr.Zero);
+            Assert.True(box.PreFilterCaptureMessage(ref appCmd));
+
+            var x1Up = Message.Create(buttonHandle, wmXButtonUp, new IntPtr(1 << 16), IntPtr.Zero);
+            Assert.True(box.PreFilterCaptureMessage(ref x1Up));
+            Assert.False(box.IsMouseCaptureFilterInstalled);
+
+            var trailingAppCmd = Message.Create(buttonHandle, wmAppCommand, buttonHandle, IntPtr.Zero);
+            Assert.False(box.PreFilterCaptureMessage(ref trailingAppCmd));
+
+            // XButton2 via non-client WM_NCXBUTTONDOWN also captures cleanly.
+            box.SetRecording(true);
+            var x2NcDown = Message.Create(buttonHandle, wmNcXButtonDown, new IntPtr(2 << 16), IntPtr.Zero);
+            Assert.True(box.PreFilterCaptureMessage(ref x2NcDown));
+            Assert.False(box.IsRecording);
+            Assert.Equal("MouseX2", box.HotkeyText);
+
+            var x2Up = Message.Create(buttonHandle, wmXButtonUp, new IntPtr(2 << 16), IntPtr.Zero);
+            Assert.True(box.PreFilterCaptureMessage(ref x2Up));
+            Assert.False(box.IsMouseCaptureFilterInstalled);
+
+            // Middle click on recordButton captures MouseMiddle.
+            box.SetRecording(true);
+            var mDown = Message.Create(buttonHandle, wmMButtonDown, IntPtr.Zero, IntPtr.Zero);
+            Assert.True(box.PreFilterCaptureMessage(ref mDown));
+            Assert.False(box.IsRecording);
+            Assert.Equal("MouseMiddle", box.HotkeyText);
+
+            // Setting HotkeyText while armed/filtering clears the installed filter.
+            box.SetRecording(true);
+            Assert.True(box.IsMouseCaptureFilterInstalled);
+            box.HotkeyText = "Ctrl+Alt+M";
+            Assert.False(box.IsRecording);
+            Assert.False(box.IsMouseCaptureFilterInstalled);
+        });
+    }
+
+    [Fact]
+    public void CaptureBox_RightClickWhileRecording_ShowsHintSuppressesContextMenuAndStaysArmed()
+    {
+        StaTestRunner.Run(() =>
+        {
+            const int wmContextMenu = 0x007B;
+            const int wmNcRButtonDown = 0x00A4;
+            const int wmNcRButtonUp = 0x00A5;
+            const int wmRButtonDown = 0x0204;
+            const int wmRButtonUp = 0x0205;
+            const int wmXButtonDown = 0x020B;
+
+            using var box = new HotkeyCaptureBox(enableHardwareCapture: false, getModifierKeys: static () => Keys.None);
+            box.HotkeyText = "Ctrl+Alt+M";
+            var recordButton = FindButton(box, "Record hotkey");
+            var buttonHandle = recordButton.Handle;
+
+            recordButton.PerformClick();
+            Assert.True(box.IsRecording);
+
+            var rDown = Message.Create(buttonHandle, wmRButtonDown, IntPtr.Zero, IntPtr.Zero);
+            Assert.True(box.PreFilterCaptureMessage(ref rDown));
+            Assert.True(box.IsRecording);
+            Assert.Equal(HotkeyCaptureBox.RightClickNotSupportedMessage, box.LastCaptureError);
+            Assert.Equal("Ctrl+Alt+M", box.HotkeyText);
+
+            var rUp = Message.Create(buttonHandle, wmRButtonUp, IntPtr.Zero, IntPtr.Zero);
+            Assert.True(box.PreFilterCaptureMessage(ref rUp));
+
+            var contextMenu = Message.Create(buttonHandle, wmContextMenu, buttonHandle, IntPtr.Zero);
+            Assert.True(box.PreFilterCaptureMessage(ref contextMenu));
+
+            var ncRDown = Message.Create(buttonHandle, wmNcRButtonDown, IntPtr.Zero, IntPtr.Zero);
+            Assert.True(box.PreFilterCaptureMessage(ref ncRDown));
+            var ncRUp = Message.Create(buttonHandle, wmNcRButtonUp, IntPtr.Zero, IntPtr.Zero);
+            Assert.True(box.PreFilterCaptureMessage(ref ncRUp));
+
+            Assert.True(box.HandleCaptureMouseDown(MouseButtons.Right));
+            Assert.True(box.IsRecording);
+            Assert.Equal(HotkeyCaptureBox.RightClickNotSupportedMessage, box.LastCaptureError);
+
+            // Immediately pressing MouseX1 succeeds and clears the right-click hint.
+            var x1Down = Message.Create(buttonHandle, wmXButtonDown, new IntPtr(1 << 16), IntPtr.Zero);
+            Assert.True(box.PreFilterCaptureMessage(ref x1Down));
+            Assert.False(box.IsRecording);
+            Assert.Null(box.LastCaptureError);
+            Assert.Equal("MouseX1", box.HotkeyText);
         });
     }
 

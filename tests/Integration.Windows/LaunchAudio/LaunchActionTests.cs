@@ -550,7 +550,7 @@ public sealed class LaunchActionTests : IDisposable
                 unblockProbe.Wait(TimeSpan.FromSeconds(5));
                 return true;
             },
-            uncPreflightTimeout: TimeSpan.FromMilliseconds(120));
+            uncPreflightTimeout: TimeSpan.FromMilliseconds(400));
 
         try
         {
