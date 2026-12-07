@@ -416,6 +416,60 @@ public sealed class SettingsFormTests
         });
     }
 
+    [Fact]
+    public void CreateDefault_MaterializesOnlyActivePageUntilOtherTabsAreSelected()
+    {
+        StaTestRunner.Run(() =>
+        {
+            using var tempDir = new TempUiDirectory("lazy-tabs");
+            var themePath = tempDir.PathFor("theme.json");
+            UiThemeStore.Save(themePath, UiTheme.Dark);
+
+            var services = new FakeSettingsHostServices
+            {
+                LoadResultToReturn = ConfigLoader.Parse(
+                    "{\"schemaVersion\":1,\"settings\":{\"autostart\":false},\"actions\":[],\"triggers\":[]}"),
+            };
+
+            using var form = SettingsForm.CreateDefault(services, (_, _) => true, themePath);
+            form.Show();
+            Application.DoEvents();
+
+            Assert.True(UiThemeColors.TryParseHex(UiTheme.Dark.Background, out var darkBg));
+            Assert.True(UiThemeColors.TryParseHex(UiTheme.Light.Background, out var lightBg));
+
+            Assert.Equal(
+                new[] { "status", "shortcuts", "panic", "hardware", "logs", "service", "appearance" },
+                form.Controller.PageRegistrations.Select(reg => reg.PageId).ToArray());
+
+            var initialMaterialized = Assert.Single(form.Controller.MaterializedPages);
+            Assert.Equal("status", initialMaterialized.PageId);
+            Assert.Equal(darkBg, form.BackColor);
+
+            Assert.True(form.SelectPage("shortcuts"));
+            Application.DoEvents();
+            Assert.Equal(
+                new[] { "status", "shortcuts" },
+                form.Controller.MaterializedPages.Select(p => p.PageId).ToArray());
+            Assert.Equal(darkBg, form.Controller.ActivePage!.View.BackColor);
+
+            Assert.True(form.SelectPage("appearance"));
+            Application.DoEvents();
+            Assert.Equal(
+                new[] { "status", "shortcuts", "appearance" },
+                form.Controller.MaterializedPages.Select(p => p.PageId).ToArray());
+            var appearance = Assert.IsType<AppearancePage>(form.Controller.ActivePage);
+            var presetCombo = FindControl<ComboBox>(appearance, c => c.Name == "presetComboBox")!;
+            presetCombo.SelectedItem = UiThemePreset.Light;
+            Application.DoEvents();
+            Assert.Equal(lightBg, form.BackColor);
+            form.Controller.DiscardChanges();
+            Assert.False(form.Controller.HasUnsavedChanges);
+
+            form.Close();
+        });
+    }
+
     private static void AssertValidFontsRecursive(Control root)
     {
         Assert.True(root.Font.Height > 0);

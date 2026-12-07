@@ -40,7 +40,6 @@ internal sealed class StateTestDirectory : IDisposable
     {
         var devices = entries.OfType<StateDeviceEntry>().ToArray();
         var mechanisms = entries.OfType<StateMechanismEntry>().ToArray();
-        var rules = entries.OfType<StateFirewallRuleEntry>().ToArray();
 
         return new StateDocument
         {
@@ -48,7 +47,6 @@ internal sealed class StateTestDirectory : IDisposable
             AppInstanceId = Guid.Parse("9f1c2b7e-4a55-4c2e-9a1f-6d3f0c2b8e11"),
             Devices = devices,
             Mechanisms = mechanisms,
-            FirewallRules = rules,
         };
     }
 

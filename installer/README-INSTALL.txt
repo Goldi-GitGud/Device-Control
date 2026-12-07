@@ -24,8 +24,8 @@ If you received SHA256SUMS.txt alongside the release archive, verify hashes
 from PowerShell before extracting or running, then unblock the verified zip so
 extracted files do not retain the browser Mark-of-the-Web tag:
 
-  Get-FileHash -Algorithm SHA256 .\DeviceControl-v1.0.0-win-x64.zip
-  Unblock-File .\DeviceControl-v1.0.0-win-x64.zip
+  Get-FileHash -Algorithm SHA256 .\DeviceControl-v1.5.0-win-x64.zip
+  Unblock-File .\DeviceControl-v1.5.0-win-x64.zip
 
 4. Clean Install (Elevated 64-bit PowerShell)
 ---------------------------------------------

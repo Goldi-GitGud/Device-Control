@@ -99,7 +99,12 @@ public sealed class RepeatGuardStressTests
                 RepeatGuardWindow = TimeSpan.FromMilliseconds(300),
             },
             clock);
-        using var host = new AppHost(configPath, hotkeys, dispatcher, sink);
+        using var host = new AppHost(
+            configPath,
+            hotkeys,
+            dispatcher,
+            sink,
+            logDirectory: dir.PathFor("logs"));
 
         var executionCount = 0;
         var muted = false;
@@ -168,7 +173,12 @@ public sealed class RepeatGuardStressTests
                 RepeatGuardWindow = window,
             },
             clock);
-        using var host = new AppHost(configPath, hotkeys, dispatcher, sink);
+        using var host = new AppHost(
+            configPath,
+            hotkeys,
+            dispatcher,
+            sink,
+            logDirectory: dir.PathFor("logs"));
 
         var active = 0;
         var maxConcurrent = 0;

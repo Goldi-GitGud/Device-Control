@@ -3,7 +3,6 @@ using DeviceControl.App.Windows.Ipc;
 using DeviceControl.App.Windows.Recovery;
 using DeviceControl.App.Windows.Startup;
 using DeviceControl.App.Windows.Tray;
-using DeviceControl.Core.Actions;
 
 namespace DeviceControl.App.Windows;
 
@@ -61,9 +60,7 @@ internal static class Program
         TrayApplicationContext? context = null;
         try
         {
-            var providers = HandlerProviderDiscovery.Discover(
-                typeof(Program).Assembly,
-                TrayDiagnostics.Write);
+            var providers = DefaultHandlerProviders.Create();
             context = new TrayApplicationContext(options, guard, providers);
 
             Application.ThreadException += (_, eventArgs) => context?.ReportFatal("UI thread", eventArgs.Exception);

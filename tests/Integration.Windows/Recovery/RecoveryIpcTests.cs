@@ -7,6 +7,7 @@ using DeviceControl.Core.Models;
 using DeviceControl.Integration.Windows.Ipc;
 using DeviceControl.Integration.Windows.State;
 using DeviceControl.Service.Windows.Recovery;
+using DeviceControl.Service.Windows.State;
 using Xunit;
 using RecordingLogger = DeviceControl.Integration.Windows.State.RecordingLogger;
 
@@ -303,5 +304,105 @@ public sealed class RecoveryIpcTests
         var entry = Assert.Single(loaded.Document!.Mechanisms);
         Assert.Equal("mic", entry.Mechanism);
         Assert.False(entry.PersistOnCleanExit);
+    }
+
+    [Fact]
+    public async Task SyncPersistenceFromConfig_UpdatesAllFamiliesIncludingCameraAndWifiAndClearsPersistedFamilies()
+    {
+        using var harness = new RecoveryHarness();
+        await harness.Coordinator.InitializeAsync();
+        await harness.Coordinator.RecordDevicesAsync(
+            disabled:
+            [
+                new StateDeviceEntry
+                {
+                    InstanceId = @"USB\VID_046D&PID_085E\7&2b0f8a1c&0&0000",
+                    DeviceClass = StateVocabulary.Camera,
+                    PriorEnabled = true,
+                    ActionId = "camera.off",
+                    PersistOnCleanExit = true,
+                    PersistOnReboot = true,
+                },
+                new StateDeviceEntry
+                {
+                    InstanceId = @"PCI\VEN_14C3&DEV_7961\4&75A1E93&0&0011",
+                    DeviceClass = StateVocabulary.Wifi,
+                    PriorEnabled = true,
+                    ActionId = "wifi.off",
+                    PersistOnCleanExit = true,
+                    PersistOnReboot = false,
+                },
+            ],
+            reenabled: [],
+            caller: "test",
+            CancellationToken.None);
+
+        await using var server = await RunningIpcServer.StartAsync(
+            recovery: () => harness.Coordinator);
+
+        var persistCameraCleanExit = true;
+        var persistWifiCleanExit = true;
+        var reporterOptions = new AppRecoveryOptions
+        {
+            HeartbeatInterval = TimeSpan.FromMilliseconds(50),
+            RecordRetryInterval = TimeSpan.FromMilliseconds(20),
+            MaxRecordRetryInterval = TimeSpan.FromMilliseconds(100),
+            ClientOptions = new IpcClientOptions
+            {
+                PipeName = server.PipeName,
+                ConnectTimeout = TimeSpan.FromSeconds(2),
+                RequestTimeout = TimeSpan.FromSeconds(5),
+                InitialReconnectDelay = TimeSpan.FromMilliseconds(10),
+                MaxReconnectDelay = TimeSpan.FromMilliseconds(50),
+                RequirePrivilegedServer = false,
+            },
+        };
+
+        await using var reporter = new AppRecoveryReporter(
+            new RecordingLogger(),
+            reporterOptions,
+            persistenceProvider: () => new ConfigPersistence
+            {
+                Camera = new ConfigFamilyPersistence
+                {
+                    StayOffOnCleanExit = persistCameraCleanExit,
+                    StayOffAfterCrashOrReboot = true,
+                },
+                Wifi = new ConfigFamilyPersistence
+                {
+                    StayOffOnCleanExit = persistWifiCleanExit,
+                    StayOffAfterCrashOrReboot = false,
+                },
+            });
+
+        reporter.Start();
+
+        var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(10);
+        while (!reporter.PersistedFamilies.Contains("camera", StringComparer.OrdinalIgnoreCase)
+            || !reporter.PersistedFamilies.Contains("wifi", StringComparer.OrdinalIgnoreCase))
+        {
+            Assert.True(DateTime.UtcNow < deadline, "Timed out waiting for persisted camera and wifi families.");
+            await Task.Delay(20);
+        }
+
+        persistCameraCleanExit = false;
+        persistWifiCleanExit = false;
+        reporter.SyncPersistenceFromConfig();
+
+        deadline = DateTime.UtcNow + TimeSpan.FromSeconds(10);
+        while (reporter.PersistedFamilies.Contains("wifi", StringComparer.OrdinalIgnoreCase))
+        {
+            Assert.True(DateTime.UtcNow < deadline, "Timed out waiting for wifi persisted badge to clear.");
+            await Task.Delay(20);
+        }
+
+        var loaded = await harness.Store.LoadAsync(CancellationToken.None);
+        Assert.NotNull(loaded.Document);
+        var cameraEntry = Assert.Single(loaded.Document!.Devices, d => d.DeviceClass == StateVocabulary.Camera);
+        var wifiEntry = Assert.Single(loaded.Document.Devices, d => d.DeviceClass == StateVocabulary.Wifi);
+        Assert.False(cameraEntry.PersistOnCleanExit);
+        Assert.True(cameraEntry.PersistOnReboot);
+        Assert.False(wifiEntry.PersistOnCleanExit);
+        Assert.False(wifiEntry.PersistOnReboot);
     }
 }

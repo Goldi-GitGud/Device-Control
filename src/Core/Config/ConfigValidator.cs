@@ -525,7 +525,9 @@ internal static class ConfigValidator
                 RejectField(properties, path, "device", "launch", errors);
                 RejectField(properties, path, "file", "launch", errors);
 
-                if (!properties.TryGetValue("executable", out var executable))
+                var hasExecutableString = properties.TryGetValue("executable", out var executable)
+                    && executable.ValueKind == JsonValueKind.String;
+                if (!properties.TryGetValue("executable", out executable))
                 {
                     Add(errors, $"{path}.executable", "is required");
                 }
@@ -539,6 +541,18 @@ internal static class ConfigValidator
                 {
                     // An explicit null means "no arguments", as the model documents.
                     ValidateArguments(arguments, $"{path}.arguments", errors);
+                    if (arguments.ValueKind == JsonValueKind.Array
+                        && arguments.GetArrayLength() > 0
+                        && hasExecutableString
+                        && !string.IsNullOrWhiteSpace(executable.GetString())
+                        && Path.IsPathFullyQualified(executable.GetString()!)
+                        && !ConfigValidationRules.LaunchTargetSupportsArguments(executable.GetString()))
+                    {
+                        Add(
+                            errors,
+                            $"{path}.arguments",
+                            "arguments are only supported for .exe and .ps1 targets");
+                    }
                 }
 
                 break;

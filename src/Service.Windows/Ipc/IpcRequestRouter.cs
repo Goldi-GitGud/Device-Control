@@ -78,6 +78,7 @@ public sealed class IpcRequestRouter
             IpcOperations.Record => RecordAsync(request, caller, cancellationToken),
             IpcOperations.Restore => RestoreAsync(request, caller, cancellationToken),
             IpcOperations.Action => ActionAsync(request, caller, cancellationToken),
+            IpcOperations.SyncPersistence => SyncPersistenceAsync(request, caller, cancellationToken),
             _ => RefuseUnrouted(request, caller),
         };
     }
@@ -175,6 +176,51 @@ public sealed class IpcRequestRouter
         catch (Exception exception)
         {
             return InternalFailure(request, "record", caller, exception);
+        }
+    }
+
+    private async ValueTask<IpcEnvelope> SyncPersistenceAsync(
+        IpcEnvelope request,
+        PipeCallerIdentity caller,
+        CancellationToken cancellationToken)
+    {
+        if (!IpcPayload.TryRead(request.Payload, out IpcSyncPersistencePayload? payload, out var problem))
+        {
+            _logger.Warning(
+                "IPC syncPersistence from " + caller.Describe() + " was malformed: " + problem,
+                "ipc.request.refused");
+            return IpcMessages.Failure(request, IpcErrorCode.Malformed, problem!);
+        }
+
+        var recovery = ResolveRecovery(request, caller);
+        if (recovery is null)
+        {
+            return RecoveryUnavailable(request);
+        }
+
+        try
+        {
+            var result = await recovery
+                .SyncPersistenceAsync(payload!, caller.Describe(), cancellationToken)
+                .ConfigureAwait(false);
+
+            if (!result.Succeeded)
+            {
+                return IpcMessages.Failure(
+                    request,
+                    result.InvalidRequest ? IpcErrorCode.Malformed : IpcErrorCode.Internal,
+                    "Persistence flags were not updated: " + (result.Failure ?? "unknown reason"));
+            }
+
+            return IpcMessages.Success(request, SerializeSnapshot(result.Snapshot));
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception exception)
+        {
+            return InternalFailure(request, "syncPersistence", caller, exception);
         }
     }
 

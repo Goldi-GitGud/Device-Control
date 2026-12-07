@@ -30,7 +30,8 @@ public sealed class IpcActionChannel : IPrivilegedActionChannel
 {
     public static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(28);
 
-    private readonly IpcClient _client;
+    private readonly IpcClient? _client;
+    private readonly IpcClientOptions? _clientOptions;
     private readonly ILogger _logger;
     private readonly Func<string, IpcActionExecutionOptions>? _optionsResolver;
 
@@ -40,6 +41,16 @@ public sealed class IpcActionChannel : IPrivilegedActionChannel
         Func<string, IpcActionExecutionOptions>? optionsResolver = null)
     {
         _client = client ?? throw new ArgumentNullException(nameof(client));
+        _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+        _optionsResolver = optionsResolver;
+    }
+
+    public IpcActionChannel(
+        IpcClientOptions options,
+        ILogger logger,
+        Func<string, IpcActionExecutionOptions>? optionsResolver = null)
+    {
+        _clientOptions = (options ?? throw new ArgumentNullException(nameof(options))).WithPersistConnection(false);
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _optionsResolver = optionsResolver;
     }
@@ -86,13 +97,27 @@ public sealed class IpcActionChannel : IPrivilegedActionChannel
         IpcClientResult result;
         try
         {
-            result = await _client
-                .RequestAsync(
-                    IpcOperations.Action,
-                    payload,
-                    cancellationToken,
-                    RequestTimeout)
-                .ConfigureAwait(false);
+            if (_client is not null)
+            {
+                result = await _client
+                    .RequestAsync(
+                        IpcOperations.Action,
+                        payload,
+                        cancellationToken,
+                        RequestTimeout)
+                    .ConfigureAwait(false);
+            }
+            else
+            {
+                await using var client = new IpcClient(_clientOptions!, _logger);
+                result = await client
+                    .RequestAsync(
+                        IpcOperations.Action,
+                        payload,
+                        cancellationToken,
+                        RequestTimeout)
+                    .ConfigureAwait(false);
+            }
         }
         catch (ObjectDisposedException)
         {

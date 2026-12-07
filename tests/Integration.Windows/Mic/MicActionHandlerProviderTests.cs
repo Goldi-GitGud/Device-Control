@@ -1,4 +1,5 @@
 using DeviceControl.App.Windows.Actions.Mic;
+using DeviceControl.App.Windows.Startup;
 using DeviceControl.Core.Actions;
 using DeviceControl.Core.Models;
 using Xunit;
@@ -8,11 +9,20 @@ namespace DeviceControl.Integration.Windows.Mic;
 public sealed class MicActionHandlerProviderTests
 {
     [Fact]
-    public void Discovery_FindsTheMicProvider()
+    public void DefaultProviders_IncludeTheMicProvider()
     {
-        var providers = HandlerProviderDiscovery.Discover(typeof(MicActionHandlerProvider).Assembly);
-
-        Assert.Contains(providers, provider => provider is MicActionHandlerProvider);
+        var providers = DefaultHandlerProviders.Create();
+        try
+        {
+            Assert.Contains(providers, provider => provider is MicActionHandlerProvider);
+        }
+        finally
+        {
+            foreach (var provider in providers)
+            {
+                (provider as IDisposable)?.Dispose();
+            }
+        }
     }
 
     [Fact]

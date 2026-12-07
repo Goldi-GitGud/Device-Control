@@ -1,10 +1,9 @@
-using System.Diagnostics;
 using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using System.Runtime.InteropServices;
-using System.Text;
 using DeviceControl.Core.Logging;
+using DeviceControl.Windows.Devices;
 using Microsoft.Win32;
 using Microsoft.Win32.SafeHandles;
 
@@ -22,12 +21,6 @@ public sealed class NetworkAdapterController : INetworkAdapterController
 
     internal static readonly TimeSpan CommandTimeout = TimeSpan.FromSeconds(12);
 
-    internal static readonly string PnputilExecutablePath =
-        Path.Combine(Environment.SystemDirectory, "pnputil.exe");
-
-    private const int MaximumDetailLength = 500;
-    private const int MaximumInstanceIdLength = 512;
-
     private readonly ILogger _logger;
 
     public NetworkAdapterController(ILogger logger)
@@ -41,14 +34,14 @@ public sealed class NetworkAdapterController : INetworkAdapterController
         var devices = new List<NetworkAdapter>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-        var classGuid = NetworkNativeMethods.GuidDevClassNet;
-        var set = NetworkNativeMethods.SetupDiGetClassDevs(
+        var classGuid = SetupApiNativeMethods.GuidDevClassNet;
+        using var set = SetupApiNativeMethods.SetupDiGetClassDevs(
             ref classGuid,
             IntPtr.Zero,
             IntPtr.Zero,
-            NetworkNativeMethods.DigcfPresent);
+            SetupApiNativeMethods.DigcfPresent);
 
-        if (set == NetworkNativeMethods.InvalidHandleValue)
+        if (set.IsInvalid)
         {
             _logger.Warning(
                 "Network adapter enumeration failed (SetupDiGetClassDevs "
@@ -57,64 +50,57 @@ public sealed class NetworkAdapterController : INetworkAdapterController
             return devices;
         }
 
-        try
+        for (uint index = 0; ; index++)
         {
-            for (uint index = 0; ; index++)
+            var info = new SetupApiNativeMethods.SpDevinfoData
             {
-                var info = new NetworkNativeMethods.SpDevinfoData
-                {
-                    Size = (uint)Marshal.SizeOf<NetworkNativeMethods.SpDevinfoData>(),
-                };
+                Size = (uint)Marshal.SizeOf<SetupApiNativeMethods.SpDevinfoData>(),
+            };
 
-                if (!NetworkNativeMethods.SetupDiEnumDeviceInfo(set, index, ref info))
+            if (!SetupApiNativeMethods.SetupDiEnumDeviceInfo(set, index, ref info))
+            {
+                var error = Marshal.GetLastWin32Error();
+                if (error != SetupApiNativeMethods.ErrorNoMoreItems)
                 {
-                    var error = Marshal.GetLastWin32Error();
-                    if (error != NetworkNativeMethods.ErrorNoMoreItems)
-                    {
-                        _logger.Warning(
-                            "Network adapter enumeration stopped after " + index
-                                + " device(s) (SetupDiEnumDeviceInfo " + error + ").",
-                            "network.enumerate_failed");
-                    }
-
-                    break;
+                    _logger.Warning(
+                        "Network adapter enumeration stopped after " + index
+                            + " device(s) (SetupDiEnumDeviceInfo " + error + ").",
+                        "network.enumerate_failed");
                 }
 
-                var instanceId = ReadInstanceId(set, ref info);
-                if (instanceId is null || !seen.Add(instanceId))
-                {
-                    continue;
-                }
-
-                if (!TryReadDriverMetadata(
-                        set,
-                        ref info,
-                        out var family,
-                        out var netCfgInstanceId))
-                {
-                    continue;
-                }
-
-                var isActive = netCfgInstanceId is Guid cfgGuid
-                    && interfacesById.TryGetValue(cfgGuid, out var nic)
-                    && IsInterfaceActive(nic);
-
-                var description = ReadStringProperty(set, ref info, NetworkNativeMethods.SpdrpFriendlyName)
-                    ?? ReadStringProperty(set, ref info, NetworkNativeMethods.SpdrpDeviceDesc);
-
-                devices.Add(new NetworkAdapter
-                {
-                    InstanceId = instanceId,
-                    Description = description,
-                    Family = family,
-                    NetCfgInstanceId = netCfgInstanceId,
-                    IsActive = isActive,
-                });
+                break;
             }
-        }
-        finally
-        {
-            _ = NetworkNativeMethods.SetupDiDestroyDeviceInfoList(set);
+
+            var instanceId = SetupApiNativeMethods.ReadInstanceId(set, ref info);
+            if (instanceId is null || !seen.Add(instanceId))
+            {
+                continue;
+            }
+
+            if (!TryReadDriverMetadata(
+                    set,
+                    ref info,
+                    out var family,
+                    out var netCfgInstanceId))
+            {
+                continue;
+            }
+
+            var isActive = netCfgInstanceId is Guid cfgGuid
+                && interfacesById.TryGetValue(cfgGuid, out var nic)
+                && IsInterfaceActive(nic);
+
+            var description = SetupApiNativeMethods.ReadStringProperty(set, ref info, SetupApiNativeMethods.SpdrpFriendlyName)
+                ?? SetupApiNativeMethods.ReadStringProperty(set, ref info, SetupApiNativeMethods.SpdrpDeviceDesc);
+
+            devices.Add(new NetworkAdapter
+            {
+                InstanceId = instanceId,
+                Description = description,
+                Family = family,
+                NetCfgInstanceId = netCfgInstanceId,
+                IsActive = isActive,
+            });
         }
 
         devices.Sort(static (left, right) =>
@@ -127,12 +113,12 @@ public sealed class NetworkAdapterController : INetworkAdapterController
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(instanceId);
 
-        var locate = NetworkNativeMethods.CmLocateDevNode(
+        var locate = SetupApiNativeMethods.CmLocateDevNode(
             out var deviceInstance,
             instanceId,
-            NetworkNativeMethods.CmLocateDevnodeNormal);
+            SetupApiNativeMethods.CmLocateDevnodeNormal);
 
-        if (locate != NetworkNativeMethods.CrSuccess)
+        if (locate != SetupApiNativeMethods.CrSuccess)
         {
             _logger.Debug(
                 "Network adapter state could not be located for " + instanceId
@@ -141,13 +127,13 @@ public sealed class NetworkAdapterController : INetworkAdapterController
             return NetworkAdapterState.Unknown;
         }
 
-        var status = NetworkNativeMethods.CmGetDevNodeStatus(
+        var status = SetupApiNativeMethods.CmGetDevNodeStatus(
             out var nodeStatus,
             out var problemNumber,
             deviceInstance,
             0);
 
-        if (status != NetworkNativeMethods.CrSuccess)
+        if (status != SetupApiNativeMethods.CrSuccess)
         {
             _logger.Debug(
                 "Network adapter state could not be read for " + instanceId
@@ -156,14 +142,14 @@ public sealed class NetworkAdapterController : INetworkAdapterController
             return NetworkAdapterState.Unknown;
         }
 
-        if ((nodeStatus & NetworkNativeMethods.DnHasProblem) != 0)
+        if ((nodeStatus & SetupApiNativeMethods.DnHasProblem) != 0)
         {
-            return problemNumber == NetworkNativeMethods.CmProbDisabled
+            return problemNumber == SetupApiNativeMethods.CmProbDisabled
                 ? NetworkAdapterState.Disabled
                 : NetworkAdapterState.Unknown;
         }
 
-        return (nodeStatus & NetworkNativeMethods.DnStarted) != 0
+        return (nodeStatus & SetupApiNativeMethods.DnStarted) != 0
             ? NetworkAdapterState.Enabled
             : NetworkAdapterState.Unknown;
     }
@@ -173,78 +159,18 @@ public sealed class NetworkAdapterController : INetworkAdapterController
         bool enabled,
         CancellationToken cancellationToken)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(instanceId);
-
-        // ArgumentList prevents an instance id containing spaces or quotes from altering flags.
-        var startInfo = new ProcessStartInfo(PnputilExecutablePath)
-        {
-            UseShellExecute = false,
-            CreateNoWindow = true,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-        };
-
-        foreach (var argument in BuildArguments(instanceId, enabled))
-        {
-            startInfo.ArgumentList.Add(argument);
-        }
-
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        timeout.CancelAfter(CommandTimeout);
-
-        using var process = new Process { StartInfo = startInfo };
-
-        try
-        {
-            if (!process.Start())
-            {
-                return new NetworkAdapterChange
-                {
-                    Started = false,
-                    ExitCode = -1,
-                    Detail = "pnputil could not be started",
-                };
-            }
-        }
-        catch (Exception exception) when (
-            exception is InvalidOperationException or System.ComponentModel.Win32Exception)
-        {
-            return new NetworkAdapterChange
-            {
-                Started = false,
-                ExitCode = -1,
-                Detail = "pnputil could not be started: " + exception.Message,
-            };
-        }
-
-        var stdout = process.StandardOutput.ReadToEndAsync(timeout.Token);
-        var stderr = process.StandardError.ReadToEndAsync(timeout.Token);
-
-        try
-        {
-            await process.WaitForExitAsync(timeout.Token).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
-        {
-            TryKill(process);
-            return new NetworkAdapterChange
-            {
-                Started = true,
-                TimedOut = true,
-                ExitCode = -1,
-                Detail = "pnputil did not finish within "
-                    + CommandTimeout.TotalSeconds + " seconds",
-            };
-        }
-
-        var output = await ReadQuietlyAsync(stdout).ConfigureAwait(false);
-        var error = await ReadQuietlyAsync(stderr).ConfigureAwait(false);
+        var result = await PnputilRunner.SetDeviceEnabledAsync(
+            instanceId,
+            enabled,
+            CommandTimeout,
+            cancellationToken).ConfigureAwait(false);
 
         return new NetworkAdapterChange
         {
-            Started = true,
-            ExitCode = process.ExitCode,
-            Detail = DescribeOutput(process.ExitCode, output, error),
+            Started = result.Started,
+            TimedOut = result.TimedOut,
+            ExitCode = result.ExitCode,
+            Detail = result.Detail,
         };
     }
 
@@ -305,12 +231,6 @@ public sealed class NetworkAdapterController : INetworkAdapterController
             await Task.Delay(RecoveryPollInterval, cancellationToken).ConfigureAwait(false);
         }
     }
-
-    internal static IReadOnlyList<string> BuildArguments(string instanceId, bool enabled) =>
-    [
-        enabled ? "/enable-device" : "/disable-device",
-        instanceId,
-    ];
 
     internal static bool IsEligibleNetworkInterface(NetworkInterface nic) =>
         nic.NetworkInterfaceType is not (
@@ -484,23 +404,23 @@ public sealed class NetworkAdapterController : INetworkAdapterController
     }
 
     private bool TryReadDriverMetadata(
-        IntPtr set,
-        ref NetworkNativeMethods.SpDevinfoData info,
+        SetupApiNativeMethods.SafeDeviceInfoSetHandle set,
+        ref SetupApiNativeMethods.SpDevinfoData info,
         out NetworkAdapterFamily family,
         out Guid? netCfgInstanceId)
     {
         family = default;
         netCfgInstanceId = null;
 
-        var hKey = NetworkNativeMethods.SetupDiOpenDevRegKey(
+        var hKey = SetupApiNativeMethods.SetupDiOpenDevRegKey(
             set,
             ref info,
-            NetworkNativeMethods.DicsFlagGlobal,
+            SetupApiNativeMethods.DicsFlagGlobal,
             0,
-            NetworkNativeMethods.DiregDrv,
-            NetworkNativeMethods.KeyRead);
+            SetupApiNativeMethods.DiregDrv,
+            SetupApiNativeMethods.KeyRead);
 
-        if (hKey == IntPtr.Zero || hKey == NetworkNativeMethods.InvalidHandleValue)
+        if (hKey == IntPtr.Zero || hKey == SetupApiNativeMethods.InvalidHandleValue)
         {
             return false;
         }
@@ -509,7 +429,7 @@ public sealed class NetworkAdapterController : INetworkAdapterController
         using var driverKey = RegistryKey.FromHandle(safeHandle);
 
         if (!TryReadInt32(driverKey, "Characteristics", out var characteristics)
-            || (characteristics & NetworkNativeMethods.NcfPhysical) == 0)
+            || (characteristics & SetupApiNativeMethods.NcfPhysical) == 0)
         {
             return false;
         }
@@ -521,10 +441,10 @@ public sealed class NetworkAdapterController : INetworkAdapterController
 
         switch (ifType)
         {
-            case NetworkNativeMethods.IfTypeWifi:
+            case SetupApiNativeMethods.IfTypeWifi:
                 family = NetworkAdapterFamily.Wifi;
                 break;
-            case NetworkNativeMethods.IfTypeEthernet:
+            case SetupApiNativeMethods.IfTypeEthernet:
                 family = NetworkAdapterFamily.Ethernet;
                 break;
             default:
@@ -591,104 +511,5 @@ public sealed class NetworkAdapterController : INetworkAdapterController
                 && !address.Equals(IPAddress.IPv6None),
             _ => false,
         };
-    }
-
-    private static string? ReadInstanceId(
-        IntPtr set,
-        ref NetworkNativeMethods.SpDevinfoData info)
-    {
-        var buffer = new StringBuilder(MaximumInstanceIdLength);
-
-        if (!NetworkNativeMethods.SetupDiGetDeviceInstanceId(
-                set,
-                ref info,
-                buffer,
-                buffer.Capacity,
-                out _))
-        {
-            return null;
-        }
-
-        var value = buffer.ToString();
-        return string.IsNullOrWhiteSpace(value) ? null : value;
-    }
-
-    private static string? ReadStringProperty(
-        IntPtr set,
-        ref NetworkNativeMethods.SpDevinfoData info,
-        uint property)
-    {
-        var probed = NetworkNativeMethods.SetupDiGetDeviceRegistryProperty(
-            set,
-            ref info,
-            property,
-            out _,
-            null,
-            0,
-            out var requiredSize);
-
-        if ((!probed && Marshal.GetLastWin32Error() != NetworkNativeMethods.ErrorInsufficientBuffer)
-            || requiredSize == 0)
-        {
-            return null;
-        }
-
-        var buffer = new byte[requiredSize];
-        if (!NetworkNativeMethods.SetupDiGetDeviceRegistryProperty(
-                set,
-                ref info,
-                property,
-                out _,
-                buffer,
-                requiredSize,
-                out var written)
-            || written == 0)
-        {
-            return null;
-        }
-
-        var value = Encoding.Unicode.GetString(buffer, 0, (int)written).TrimEnd('\0');
-        return value.Length == 0 ? null : value;
-    }
-
-    private static async ValueTask<string> ReadQuietlyAsync(Task<string> read)
-    {
-        try
-        {
-            return await read.ConfigureAwait(false);
-        }
-        catch (Exception exception) when (
-            exception is OperationCanceledException or ObjectDisposedException)
-        {
-            return string.Empty;
-        }
-    }
-
-    private static string DescribeOutput(int exitCode, string stdout, string stderr)
-    {
-        var text = (stdout + "\n" + stderr).Trim();
-        if (text.Length == 0)
-        {
-            return "exit " + exitCode;
-        }
-
-        if (text.Length > MaximumDetailLength)
-        {
-            text = text[..MaximumDetailLength] + "...";
-        }
-
-        return "exit " + exitCode + ": " + text;
-    }
-
-    private static void TryKill(Process process)
-    {
-        try
-        {
-            process.Kill(entireProcessTree: true);
-        }
-        catch (Exception)
-        {
-            // The process may have exited between the timeout and the kill.
-        }
     }
 }

@@ -71,7 +71,12 @@ public sealed class BoundedSoakTests
             factoryLog.WriteStartup();
             using var factorySub = dispatcher.Subscribe(new ActionLogObserver(factoryLog.Logger));
 
-            using var host = new AppHost(configPath, hotkeys, dispatcher, sink);
+            using var host = new AppHost(
+                configPath,
+                hotkeys,
+                dispatcher,
+                sink,
+                logDirectory: workspace.PathFor("host-logs"));
 
             var activeHandlers = 0;
             var familyStates = new ConcurrentDictionary<string, bool>(StringComparer.Ordinal);

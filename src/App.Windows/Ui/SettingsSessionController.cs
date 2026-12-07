@@ -5,11 +5,26 @@ namespace DeviceControl.App.Windows.Ui;
 
 public sealed class SettingsSessionController : IDisposable
 {
+    private sealed class PageSlot
+    {
+        public PageSlot(SettingsPageRegistration registration, ISettingsPage? page)
+        {
+            Registration = registration;
+            Page = page;
+        }
+
+        public SettingsPageRegistration Registration { get; }
+
+        public ISettingsPage? Page { get; set; }
+    }
+
     private readonly ISettingsHostServices services;
-    private readonly IReadOnlyList<ISettingsPage> pages;
+    private readonly IReadOnlyList<PageSlot> slots;
+    private readonly IReadOnlyList<SettingsPageRegistration> pageRegistrations;
 
     private ISettingsPage? activePage;
     private ConfigDocument baselineConfig = new();
+    private bool hasLoadedBaseline;
     private IReadOnlyList<ConfigError> lastErrors = Array.Empty<ConfigError>();
     private IReadOnlyList<string> lastWarnings = Array.Empty<string>();
     private string? lastStatusMessage;
@@ -46,27 +61,97 @@ public sealed class SettingsSessionController : IDisposable
             validated.Add(page);
         }
 
-        this.services = services;
-        this.pages = Array.AsReadOnly(
-            validated
-                .OrderBy(page => page.SortOrder)
-                .ThenBy(page => page.Title, StringComparer.OrdinalIgnoreCase)
-                .ThenBy(page => page.PageId, StringComparer.OrdinalIgnoreCase)
-                .ToArray());
+        var ordered = validated
+            .OrderBy(page => page.SortOrder)
+            .ThenBy(page => page.Title, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(page => page.PageId, StringComparer.OrdinalIgnoreCase)
+            .Select(page => new PageSlot(
+                new SettingsPageRegistration(page.PageId, page.Title, page.SortOrder, () => page),
+                page))
+            .ToArray();
 
-        foreach (var page in this.pages)
+        this.services = services;
+        slots = Array.AsReadOnly(ordered);
+        pageRegistrations = Array.AsReadOnly(ordered.Select(slot => slot.Registration).ToArray());
+
+        foreach (var slot in slots)
         {
-            page.DirtyChanged += OnPageDirtyChanged;
+            slot.Page!.DirtyChanged += OnPageDirtyChanged;
         }
     }
 
-    public IReadOnlyList<ISettingsPage> Pages => pages;
+    public SettingsSessionController(ISettingsHostServices services, IReadOnlyList<SettingsPageRegistration> registrations)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(registrations);
+
+        var seenIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var validated = new List<SettingsPageRegistration>(registrations.Count);
+
+        foreach (var registration in registrations)
+        {
+            if (registration is null)
+            {
+                throw new ArgumentException("Pages collection cannot contain null entries.", nameof(registrations));
+            }
+
+            if (string.IsNullOrWhiteSpace(registration.PageId))
+            {
+                throw new ArgumentException("Every settings page must specify a non-empty PageId.", nameof(registrations));
+            }
+
+            if (!seenIds.Add(registration.PageId))
+            {
+                throw new ArgumentException(
+                    $"Duplicate settings page id '{registration.PageId}'.",
+                    nameof(registrations));
+            }
+
+            validated.Add(registration);
+        }
+
+        var ordered = validated
+            .OrderBy(reg => reg.SortOrder)
+            .ThenBy(reg => reg.Title, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(reg => reg.PageId, StringComparer.OrdinalIgnoreCase)
+            .Select(reg => new PageSlot(reg, page: null))
+            .ToArray();
+
+        this.services = services;
+        slots = Array.AsReadOnly(ordered);
+        pageRegistrations = Array.AsReadOnly(ordered.Select(slot => slot.Registration).ToArray());
+    }
+
+    public IReadOnlyList<SettingsPageRegistration> PageRegistrations => pageRegistrations;
+
+    public IReadOnlyList<ISettingsPage> MaterializedPages =>
+        Array.AsReadOnly(
+            slots
+                .Where(slot => slot.Page is not null)
+                .Select(slot => slot.Page!)
+                .ToArray());
+
+    public IReadOnlyList<ISettingsPage> Pages
+    {
+        get
+        {
+            ThrowIfDisposed();
+
+            var result = new ISettingsPage[slots.Count];
+            for (var i = 0; i < slots.Count; i++)
+            {
+                result[i] = GetOrCreatePage(slots[i]);
+            }
+
+            return Array.AsReadOnly(result);
+        }
+    }
 
     public ISettingsPage? ActivePage => activePage;
 
     public ConfigDocument BaselineConfig => baselineConfig;
 
-    public bool HasUnsavedChanges => pages.Any(page => page.IsDirty);
+    public bool HasUnsavedChanges => slots.Any(slot => slot.Page is { IsDirty: true });
 
     public IReadOnlyList<ConfigError> LastErrors => lastErrors;
 
@@ -79,6 +164,8 @@ public sealed class SettingsSessionController : IDisposable
     public event EventHandler? ActivePageChanged;
 
     public event EventHandler? StateChanged;
+
+    public event Action<ISettingsPage>? PageMaterialized;
 
     public void Load()
     {
@@ -102,11 +189,12 @@ public sealed class SettingsSessionController : IDisposable
             lastStatusMessage = FormatFailureSummary("Failed to load configuration.", load.Errors);
         }
 
+        hasLoadedBaseline = true;
         LoadPagesFromBaseline();
 
-        if (activePage is null && pages.Count > 0)
+        if (activePage is null && slots.Count > 0)
         {
-            SelectPage(pages[0].PageId);
+            SelectPage(slots[0].Registration.PageId);
         }
 
         if (wasDirty != HasUnsavedChanges)
@@ -126,25 +214,27 @@ public sealed class SettingsSessionController : IDisposable
             return false;
         }
 
-        ISettingsPage? target = null;
-        foreach (var page in pages)
+        PageSlot? targetSlot = null;
+        foreach (var slot in slots)
         {
-            if (string.Equals(page.PageId, pageId, StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(slot.Registration.PageId, pageId, StringComparison.OrdinalIgnoreCase))
             {
-                target = page;
+                targetSlot = slot;
                 break;
             }
         }
 
-        if (target is null)
+        if (targetSlot is null)
         {
             return false;
         }
 
-        if (ReferenceEquals(activePage, target))
+        if (activePage is not null && ReferenceEquals(activePage, targetSlot.Page))
         {
             return true;
         }
+
+        var target = GetOrCreatePage(targetSlot);
 
         activePage?.OnNavigatedFrom();
         activePage = target;
@@ -158,9 +248,14 @@ public sealed class SettingsSessionController : IDisposable
         ThrowIfDisposed();
 
         var pageErrors = new List<ConfigError>();
-        foreach (var page in pages)
+        foreach (var slot in slots)
         {
-            var errors = page.ValidatePage();
+            if (slot.Page is null)
+            {
+                continue;
+            }
+
+            var errors = slot.Page.ValidatePage();
             if (errors is { Count: > 0 })
             {
                 pageErrors.AddRange(errors);
@@ -177,9 +272,12 @@ public sealed class SettingsSessionController : IDisposable
         }
 
         var draft = baselineConfig;
-        foreach (var page in pages)
+        foreach (var slot in slots)
         {
-            draft = page.ApplyToConfig(draft);
+            if (slot.Page is not null)
+            {
+                draft = slot.Page.ApplyToConfig(draft);
+            }
         }
 
         var validation = services.ValidateConfig(draft);
@@ -205,6 +303,7 @@ public sealed class SettingsSessionController : IDisposable
 
         var wasDirty = HasUnsavedChanges;
         baselineConfig = outcome.ReloadResult?.Config ?? validation.Config!;
+        hasLoadedBaseline = true;
         LoadPagesFromBaseline();
         lastErrors = Array.Empty<ConfigError>();
         lastWarnings = outcome.Warnings;
@@ -246,10 +345,54 @@ public sealed class SettingsSessionController : IDisposable
             return;
         }
 
-        foreach (var page in pages)
+        foreach (var slot in slots)
         {
-            page.DirtyChanged -= OnPageDirtyChanged;
+            if (slot.Page is not null)
+            {
+                slot.Page.DirtyChanged -= OnPageDirtyChanged;
+            }
         }
+    }
+
+    private ISettingsPage GetOrCreatePage(PageSlot slot)
+    {
+        if (slot.Page is { } existing)
+        {
+            return existing;
+        }
+
+        var page = slot.Registration.Factory();
+        if (page is null)
+        {
+            throw new InvalidOperationException(
+                $"Page factory for '{slot.Registration.PageId}' returned null.");
+        }
+
+        if (!string.Equals(page.PageId, slot.Registration.PageId, StringComparison.OrdinalIgnoreCase))
+        {
+            page.Dispose();
+            throw new InvalidOperationException(
+                $"Page factory for '{slot.Registration.PageId}' returned page id '{page.PageId}'.");
+        }
+
+        slot.Page = page;
+        page.DirtyChanged += OnPageDirtyChanged;
+
+        if (hasLoadedBaseline)
+        {
+            suppressDirtyNotifications = true;
+            try
+            {
+                page.LoadFromConfig(baselineConfig);
+            }
+            finally
+            {
+                suppressDirtyNotifications = false;
+            }
+        }
+
+        PageMaterialized?.Invoke(page);
+        return page;
     }
 
     private void LoadPagesFromBaseline()
@@ -257,9 +400,9 @@ public sealed class SettingsSessionController : IDisposable
         suppressDirtyNotifications = true;
         try
         {
-            foreach (var page in pages)
+            foreach (var slot in slots)
             {
-                page.LoadFromConfig(baselineConfig);
+                slot.Page?.LoadFromConfig(baselineConfig);
             }
         }
         finally

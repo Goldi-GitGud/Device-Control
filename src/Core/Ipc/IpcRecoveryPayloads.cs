@@ -61,3 +61,23 @@ public sealed record IpcRestoreResultPayload
 
     public int Persisted { get; init; }
 }
+
+public sealed record IpcFamilyPersistence
+{
+    public bool StayOffOnCleanExit { get; init; }
+
+    public bool StayOffAfterCrashOrReboot { get; init; }
+}
+
+public sealed record IpcSyncPersistencePayload
+{
+    public IpcFamilyPersistence? Mic { get; init; }
+
+    public IpcFamilyPersistence? Camera { get; init; }
+
+    public IpcFamilyPersistence? Bluetooth { get; init; }
+
+    public IpcFamilyPersistence? Wifi { get; init; }
+
+    public IpcFamilyPersistence? Ethernet { get; init; }
+}

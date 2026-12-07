@@ -33,13 +33,21 @@ public sealed class TrayStatusTests
     }
 
     [Fact]
-    public void StatusNoteAndUnavailableMessageNameTheSameBuild()
+    public async Task UnavailableActionHandler_DescribesUnavailableActionCleanly()
     {
-        Assert.Equal(AppHost.UnavailableBuildLabel, UnavailableActionHandler.DefaultBuildLabel);
-        Assert.Contains(
-            "(" + AppHost.UnavailableBuildLabel + ")",
-            TrayStatus.DeviceActionsNote,
-            StringComparison.Ordinal);
+        var handler = new UnavailableActionHandler();
+        var result = await handler.ExecuteAsync(
+            new Core.Actions.ActionContext
+            {
+                ActionId = "camera.toggle",
+                DeviceKey = "camera",
+                Layer = Core.Actions.ActionLayer.L2Device,
+                Trigger = "ui",
+            },
+            CancellationToken.None);
+
+        Assert.Equal(Core.Actions.ActionStatus.Failed, result.Status);
+        Assert.Equal("Action 'camera.toggle' is not available.", result.Message);
     }
 
     [Fact]

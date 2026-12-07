@@ -1,6 +1,7 @@
 using DeviceControl.App.Windows.Actions.Bluetooth;
 using DeviceControl.App.Windows.Startup;
 using DeviceControl.Core.Actions;
+using DeviceControl.Windows.Bluetooth;
 using Xunit;
 
 namespace DeviceControl.Integration.Windows.Bluetooth;
@@ -255,18 +256,27 @@ public sealed class BluetoothActionHandlerTests
     }
 
     [Fact]
-    public void Provider_IsDiscoveredAndRegistersTheThreeRadioActions()
+    public void Provider_IsCreatedAndRegistersTheThreeRadioActions()
     {
-        var providers = HandlerProviderDiscovery.Discover(typeof(BluetoothActionHandlerProvider).Assembly);
-        var provider = Assert.Single(providers.OfType<BluetoothActionHandlerProvider>());
+        var providers = DefaultHandlerProviders.Create();
+        try
+        {
+            var provider = Assert.Single(providers.OfType<BluetoothActionHandlerProvider>());
 
-        var registry = new ActionHandlerRegistry();
-        provider.RegisterHandlers(registry, ConfigBootstrapper.CreateDefault());
+            var registry = new ActionHandlerRegistry();
+            provider.RegisterHandlers(registry, ConfigBootstrapper.CreateDefault());
 
-        Assert.True(registry.TryResolve(BluetoothActionHandler.OffActionId, out _));
-        Assert.True(registry.TryResolve(BluetoothActionHandler.OnActionId, out _));
-        Assert.True(registry.TryResolve(BluetoothActionHandler.ToggleActionId, out _));
-        provider.Dispose();
+            Assert.True(registry.TryResolve(BluetoothActionHandler.OffActionId, out _));
+            Assert.True(registry.TryResolve(BluetoothActionHandler.OnActionId, out _));
+            Assert.True(registry.TryResolve(BluetoothActionHandler.ToggleActionId, out _));
+        }
+        finally
+        {
+            foreach (var p in providers)
+            {
+                (p as IDisposable)?.Dispose();
+            }
+        }
     }
 
     private sealed class FakeRadioController : IBluetoothRadioController

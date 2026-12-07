@@ -1,7 +1,9 @@
 using System.Reflection;
 using System.Runtime.InteropServices;
 using DeviceControl.Integration.Windows.Ipc;
+using DeviceControl.Service.Windows.Actions;
 using DeviceControl.Service.Windows.Actions.Camera;
+using DeviceControl.Windows.Devices;
 using Xunit;
 
 namespace DeviceControl.Integration.Windows.Camera;
@@ -11,7 +13,7 @@ public sealed class CameraNativeBindingTests
     [Fact]
     public void Every_declared_entry_point_exists_in_its_library()
     {
-        var declared = typeof(CameraNativeMethods)
+        var declared = typeof(SetupApiNativeMethods)
             .GetMethods(BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic)
             .Select(method => new
             {
@@ -84,7 +86,7 @@ public sealed class CameraNativeBindingTests
     [Fact]
     public void Pnputil_executable_is_pinned_to_System32()
     {
-        var path = CameraDeviceController.PnputilExecutablePath;
+        var path = PnputilRunner.PnputilExecutablePath;
 
         Assert.True(Path.IsPathRooted(path));
         Assert.Equal(Environment.SystemDirectory, Path.GetDirectoryName(path), ignoreCase: true);

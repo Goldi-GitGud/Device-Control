@@ -14,8 +14,6 @@ public enum RestoreTarget
     Device = 0,
 
     Mechanism = 1,
-
-    FirewallRule = 2,
 }
 
 public sealed record RestoreOutcome
@@ -43,8 +41,6 @@ public sealed record RestoreReport
 
     public int RemainingMechanismCount { get; init; }
 
-    public int RemainingFirewallRuleCount { get; init; }
-
     public int PersistedCount { get; init; }
 
     public IReadOnlyList<string> PersistedFamilies { get; init; } = [];
@@ -62,8 +58,7 @@ public sealed record RestoreReport
 
     public int FailedCount => Outcomes.Count(outcome => outcome.Kind == RestoreAttemptKind.Failed);
 
-    public int RemainingCount =>
-        RemainingDeviceCount + RemainingMechanismCount + RemainingFirewallRuleCount;
+    public int RemainingCount => RemainingDeviceCount + RemainingMechanismCount;
 
     public int ActionableRemainingCount => Math.Max(0, RemainingCount - PersistedCount);
 

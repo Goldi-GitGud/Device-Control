@@ -24,6 +24,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Core\Core.csproj" />
+    <ProjectReference Include="..\Shared.Windows\Shared.Windows.csproj" />
   </ItemGroup>
 
 </Project>

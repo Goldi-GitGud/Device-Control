@@ -1120,6 +1120,58 @@ public sealed class ShortcutsPageTests
         });
     }
 
+    [Fact]
+    public void LaunchActionWithDocumentOrFolderTargetAndArguments_FailsValidationAndClearsWhenArgumentsCleared()
+    {
+        StaTestRunner.Run(() =>
+        {
+            var services = new FakeSettingsHostServices();
+            using var page = new ShortcutsPage(services, _ => null);
+
+            page.LoadFromConfig(new ConfigDocument());
+
+            var actionIdBox = FindControl<TextBox>(page, c => c.AccessibleName == "Custom action id")!;
+            var actionTypeCombo = FindControl<ComboBox>(page, c => c.AccessibleName == "Custom action type")!;
+            var actionPathBox = FindControl<TextBox>(page, c => c.AccessibleName == "Custom action path")!;
+            var actionArgsBox = FindControl<TextBox>(page, c => c.AccessibleName == "Custom action arguments")!;
+            var addActionButton = FindButton(page, "Add custom action");
+            var updateActionButton = FindButton(page, "Update custom action");
+            var customActionsList = FindControl<ListView>(page, c => c.AccessibleName == "Custom actions list")!;
+
+            actionIdBox.Text = "launch.notes";
+            actionTypeCombo.SelectedItem = ConfigActionType.Launch;
+            actionPathBox.Text = @"C:\Docs\notes.txt";
+            actionArgsBox.Text = "--line 5";
+            addActionButton.PerformClick();
+
+            var errors = page.ValidatePage();
+            Assert.Contains(errors, e =>
+                e.Path == "$.actions[0].arguments"
+                && e.Message.Contains(".exe and .ps1", StringComparison.Ordinal));
+
+            customActionsList.Items[0].Selected = true;
+            actionArgsBox.Text = string.Empty;
+            updateActionButton.PerformClick();
+
+            Assert.Empty(page.ValidatePage());
+
+            var folderDraft = new[]
+            {
+                new ShortcutsValidation.CustomActionDraft(
+                    new ConfigAction
+                    {
+                        Id = "launch.dir",
+                        Type = ConfigActionType.Launch,
+                        Executable = @"C:\Tools\Scripts",
+                        Arguments = new[] { "--bad" },
+                    },
+                    ArgumentsParseError: null),
+            };
+            var directErrors = ShortcutsValidation.ValidateAll(folderDraft, Array.Empty<ConfigAction>(), Array.Empty<ConfigTrigger>());
+            Assert.Contains(directErrors, e => e.Path == "$.actions[0].arguments");
+        });
+    }
+
     private static Task RunOnStaAsync(Func<Task> action)
     {
         var tcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);

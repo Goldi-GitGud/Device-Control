@@ -31,11 +31,11 @@ public sealed class ActionNotificationPresenterTests
         var presenter = new ActionNotificationPresenter(sink);
 
         presenter.OnCompleted(CreateCompleted(
-            CreateResult(ActionStatus.Failed, null, "Action 'mic.off' is not available in this build (M3).")));
+            CreateResult(ActionStatus.Failed, null, "Action 'mic.off' is not available.")));
 
         var message = Assert.Single(sink.Messages);
         Assert.Contains("mic.off", message.Title, StringComparison.Ordinal);
-        Assert.Contains("not available in this build (M3)", message.Message, StringComparison.Ordinal);
+        Assert.Contains("is not available.", message.Message, StringComparison.Ordinal);
     }
 
     [Fact]

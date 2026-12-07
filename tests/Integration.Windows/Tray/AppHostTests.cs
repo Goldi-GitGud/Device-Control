@@ -186,6 +186,34 @@ public sealed class AppHostTests
     }
 
     [Fact]
+    public void Start_WithInvalidConfigAndInjectedLogDirectory_WritesConfigRejectedEntryIntoInjectedDirectory()
+    {
+        var directory = NewTempDirectory();
+        var logDirectory = Path.Combine(directory, "custom-logs");
+        try
+        {
+            var path = Path.Combine(directory, "config.json");
+            File.WriteAllText(path, "{ this is not valid json }");
+
+            using var harness = CreateHost(path, logDirectory: logDirectory);
+            var result = harness.Host.Start();
+
+            Assert.False(result.Success);
+            harness.Host.Shutdown();
+
+            Assert.True(Directory.Exists(logDirectory));
+            var logFiles = Directory.GetFiles(logDirectory, "*.log", SearchOption.TopDirectoryOnly);
+            Assert.NotEmpty(logFiles);
+            var content = string.Join(Environment.NewLine, logFiles.Select(File.ReadAllText));
+            Assert.Contains("config.rejected", content, StringComparison.Ordinal);
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task HotkeyPress_DispatchesToTheRegisteredHandler()
     {
         var directory = NewTempDirectory();
@@ -232,7 +260,7 @@ public sealed class AppHostTests
             await WaitUntilAsync(() => harness.Sink.Messages.Count > 0, "the placeholder failure notification");
 
             Assert.Contains(
-                "not available in this build (M3)",
+                "is not available.",
                 harness.Sink.AllText,
                 StringComparison.Ordinal);
         }
@@ -361,7 +389,7 @@ public sealed class AppHostTests
 
             harness.Hotkeys.Raise(HotkeyParser.Parse("Ctrl+Alt+M"), "mic.off");
             await WaitUntilAsync(() => harness.Sink.Messages.Count > 0, "the unavailable-action notification");
-            Assert.Contains("not available in this build (M3)", harness.Sink.AllText, StringComparison.Ordinal);
+            Assert.Contains("is not available.", harness.Sink.AllText, StringComparison.Ordinal);
 
             var reload = harness.Host.Reload();
             Assert.True(reload.Success);
@@ -649,10 +677,13 @@ public sealed class AppHostTests
         SingleInstanceGuard? guard = null,
         AutostartRegistration? autostart = null,
         string? executablePath = null,
-        RecordingDiagnostics? diagnostics = null)
+        RecordingDiagnostics? diagnostics = null,
+        string? logDirectory = null)
     {
         var hotkeys = new FakeHotkeyProvider();
         var sink = new RecordingNotificationSink();
+        var effectiveLogDirectory = logDirectory
+            ?? Path.Combine(Path.GetDirectoryName(Path.GetFullPath(configPath))!, "logs");
         var host = new AppHost(
             configPath,
             hotkeys,
@@ -662,7 +693,8 @@ public sealed class AppHostTests
             executablePath: executablePath,
             handlerProviders: providers,
             instanceGuard: guard,
-            diagnostics: diagnostics is null ? null : diagnostics.Write);
+            diagnostics: diagnostics is null ? null : diagnostics.Write,
+            logDirectory: effectiveLogDirectory);
 
         return new HostHarness(host, hotkeys, sink);
     }

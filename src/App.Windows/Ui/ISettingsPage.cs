@@ -28,6 +28,41 @@ public interface ISettingsPage : IDisposable
     void OnNavigatedFrom();
 }
 
+public sealed class SettingsPageRegistration
+{
+    public SettingsPageRegistration(
+        string pageId,
+        string title,
+        int sortOrder,
+        Func<ISettingsPage> factory)
+    {
+        if (string.IsNullOrWhiteSpace(pageId))
+        {
+            throw new ArgumentException("Every settings page must specify a non-empty PageId.", nameof(pageId));
+        }
+
+        if (string.IsNullOrWhiteSpace(title))
+        {
+            throw new ArgumentException("Every settings page must specify a non-empty Title.", nameof(title));
+        }
+
+        ArgumentNullException.ThrowIfNull(factory);
+
+        PageId = pageId;
+        Title = title;
+        SortOrder = sortOrder;
+        Factory = factory;
+    }
+
+    public string PageId { get; }
+
+    public string Title { get; }
+
+    public int SortOrder { get; }
+
+    internal Func<ISettingsPage> Factory { get; }
+}
+
 public abstract class SettingsPageBase : UserControl, ISettingsPage
 {
     private readonly int uiThreadId = Environment.CurrentManagedThreadId;

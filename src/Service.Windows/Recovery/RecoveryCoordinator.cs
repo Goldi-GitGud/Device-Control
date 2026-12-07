@@ -328,6 +328,125 @@ public sealed class RecoveryCoordinator : IDeviceChangeRecorder, IDisposable
         }
     }
 
+    public async ValueTask<RecoveryChangeResult> SyncPersistenceAsync(
+        IpcSyncPersistencePayload payload,
+        string caller,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(payload);
+        ArgumentException.ThrowIfNullOrWhiteSpace(caller);
+
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            EnsureInitialized();
+
+            if (PendingCountSnapshot() == 0)
+            {
+                return RecoveryChangeResult.Changed(Snapshot());
+            }
+
+            string? refused = null;
+            string? failed = null;
+            StateDocument? latestDocument = null;
+
+            var update = await _store.UpdateAsync(
+                (document, token) =>
+                {
+                    _ = token;
+
+                    var devices = new List<StateDeviceEntry>(document.Devices.Count);
+                    foreach (var entry in document.Devices)
+                    {
+                        var mapped = ResolvePersistence(payload, entry.DeviceClass);
+                        devices.Add(mapped is null
+                            ? entry
+                            : entry with
+                            {
+                                PersistOnCleanExit = mapped.StayOffOnCleanExit,
+                                PersistOnReboot = mapped.StayOffAfterCrashOrReboot,
+                            });
+                    }
+
+                    var mechanisms = new List<StateMechanismEntry>(document.Mechanisms.Count);
+                    foreach (var entry in document.Mechanisms)
+                    {
+                        var mapped = ResolvePersistence(payload, entry.Mechanism);
+                        mechanisms.Add(mapped is null
+                            ? entry
+                            : entry with
+                            {
+                                PersistOnCleanExit = mapped.StayOffOnCleanExit,
+                                PersistOnReboot = mapped.StayOffAfterCrashOrReboot,
+                            });
+                    }
+
+                    latestDocument = document with
+                    {
+                        Devices = devices,
+                        Mechanisms = mechanisms,
+                    };
+                    return ValueTask.FromResult(latestDocument);
+                },
+                cancellationToken).ConfigureAwait(false);
+
+            if (update.Saved is null)
+            {
+                refused = update.Loaded.Message ?? "the state file must not be changed";
+            }
+            else if (!update.Saved.Succeeded)
+            {
+                failed = update.Saved.Message ?? "the state file could not be written";
+            }
+
+            if (refused is not null || failed is not null)
+            {
+                var reason = refused ?? failed!;
+                _logger.Error(
+                    "Recovery refused to sync persistence from " + caller + ": " + reason,
+                    "recovery.persistence_sync_failed");
+                return RecoveryChangeResult.Refused(reason, Snapshot());
+            }
+
+            lock (_viewGate)
+            {
+                _cleanExitRecorded = false;
+                ApplyDocumentSummaryLocked(latestDocument ?? StateDocument.Empty, cleanExitRecorded: false);
+                if (_refusal is not null)
+                {
+                    _refusal = null;
+                    _lastRefusalLog = null;
+                }
+
+                _lastContactUtc = _options.TimeProvider.GetUtcNow();
+                _contacted = true;
+            }
+
+            _logger.Info(
+                "Recovery synced stay-off persistence flags (caller " + caller + ").",
+                "recovery.persistence_synced");
+
+            return RecoveryChangeResult.Changed(Snapshot());
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    private static IpcFamilyPersistence? ResolvePersistence(
+        IpcSyncPersistencePayload payload,
+        string familyKey) =>
+        RestoreEngine.NormalizeFamilyKey(familyKey) switch
+        {
+            StateVocabulary.Mic => payload.Mic,
+            StateVocabulary.Camera => payload.Camera,
+            StateVocabulary.Bluetooth => payload.Bluetooth,
+            StateVocabulary.Wifi => payload.Wifi,
+            StateVocabulary.Ethernet => payload.Ethernet,
+            _ => null,
+        };
+
     public async ValueTask<RecoveryChangeResult> RecordDevicesAsync(
         IReadOnlyList<StateDeviceEntry> disabled,
         IReadOnlyList<string> reenabled,
@@ -1080,7 +1199,7 @@ public sealed class RecoveryCoordinator : IDeviceChangeRecorder, IDisposable
     }
 
     private static int CountEntries(StateDocument document) =>
-        document.Devices.Count + document.Mechanisms.Count + document.FirewallRules.Count;
+        document.Devices.Count + document.Mechanisms.Count;
 }
 
 public sealed record RecoverySnapshot

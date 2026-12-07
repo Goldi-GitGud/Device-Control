@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using DeviceControl.Core.Logging;
 
 namespace DeviceControl.Service.Windows.State;
@@ -7,7 +8,6 @@ namespace DeviceControl.Service.Windows.State;
 public sealed class StateStore
 {
     private const int MaximumInstanceIdLength = 512;
-    private const int MaximumRuleNameLength = 256;
 
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly ILogger _logger;
@@ -108,7 +108,11 @@ public sealed class StateStore
             return StateLoadResult.Unreadable("the file could not be read: " + exception.Message);
         }
 
-        var version = ReadSchemaVersion(bytes, out var versionProblem);
+        var version = ReadSchemaVersion(
+            bytes,
+            out var versionProblem,
+            out var hasEmptyFirewallRules,
+            out var hasUnsupportedFirewallRules);
         if (versionProblem is not null)
         {
             return Quarantine(versionProblem);
@@ -129,10 +133,25 @@ public sealed class StateStore
             return Quarantine("schema version " + version + " is older than this build understands");
         }
 
+        if (hasUnsupportedFirewallRules)
+        {
+            return Quarantine("non-empty firewallRules entries are no longer supported");
+        }
+
         StateDocument? document;
         try
         {
-            document = JsonSerializer.Deserialize<StateDocument>(bytes, StateJson.Options);
+            if (hasEmptyFirewallRules)
+            {
+                var rootNode = JsonNode.Parse(bytes)?.AsObject()
+                    ?? throw new JsonException("The state root must be a JSON object.");
+                rootNode.Remove("firewallRules");
+                document = rootNode.Deserialize<StateDocument>(StateJson.Options);
+            }
+            else
+            {
+                document = JsonSerializer.Deserialize<StateDocument>(bytes, StateJson.Options);
+            }
         }
         catch (JsonException exception)
         {
@@ -167,7 +186,7 @@ public sealed class StateStore
 
         _logger.Info(
             "State file loaded: " + clean.Devices.Count + " device(s), " + clean.Mechanisms.Count
-                + " mechanism(s), " + clean.FirewallRules.Count + " firewall rule(s).",
+                + " mechanism(s).",
             "state.loaded");
 
         return StateLoadResult.Loaded(clean, warnings);
@@ -248,7 +267,7 @@ public sealed class StateStore
 
         _logger.Info(
             "State file written: " + stamped.Devices.Count + " device(s), " + stamped.Mechanisms.Count
-                + " mechanism(s), " + stamped.FirewallRules.Count + " firewall rule(s).",
+                + " mechanism(s).",
             "state.written");
 
         return StateSaveResult.Ok();
@@ -318,11 +337,17 @@ public sealed class StateStore
             return StateSaveResult.Failure("the existing file could not be read: " + exception.Message);
         }
 
-        var version = ReadSchemaVersion(bytes, out var problem);
+        var version = ReadSchemaVersion(bytes, out var problem, out _, out var hasUnsupportedFirewallRules);
         if (problem is not null)
         {
             return StateSaveResult.Failure(
                 "the existing file cannot be interpreted (" + problem + "); load it first so it can be quarantined");
+        }
+
+        if (hasUnsupportedFirewallRules)
+        {
+            return StateSaveResult.Failure(
+                "the existing file contains unsupported legacy firewallRules entries; load it first so it can be quarantined");
         }
 
         if (version < StateSchema.MinimumSupportedVersion || version > StateSchema.Version)
@@ -335,9 +360,15 @@ public sealed class StateStore
         return null;
     }
 
-    private static int ReadSchemaVersion(byte[] bytes, out string? problem)
+    private static int ReadSchemaVersion(
+        byte[] bytes,
+        out string? problem,
+        out bool hasEmptyFirewallRules,
+        out bool hasUnsupportedFirewallRules)
     {
         problem = null;
+        hasEmptyFirewallRules = false;
+        hasUnsupportedFirewallRules = false;
 
         JsonDocument probe;
         try
@@ -370,6 +401,18 @@ public sealed class StateStore
             {
                 problem = "schemaVersion is missing or not an integer";
                 return 0;
+            }
+
+            if (probe.RootElement.TryGetProperty("firewallRules", out var fw))
+            {
+                if (fw.ValueKind != JsonValueKind.Array || fw.GetArrayLength() != 0)
+                {
+                    hasUnsupportedFirewallRules = true;
+                }
+                else
+                {
+                    hasEmptyFirewallRules = true;
+                }
             }
 
             return version;
@@ -422,28 +465,7 @@ public sealed class StateStore
             mechanisms.Add(entry);
         }
 
-        var rules = new List<StateFirewallRuleEntry>();
-        var ruleIndex = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-        foreach (var entry in document.FirewallRules)
-        {
-            if (!IsAcceptableRule(entry))
-            {
-                warnings.Add("dropped a firewall rule entry with an invalid name, port, direction or protocol");
-                continue;
-            }
-
-            if (ruleIndex.TryGetValue(entry.Name, out var existing))
-            {
-                warnings.Add("firewall rule '" + entry.Name + "' appeared twice; the last entry wins");
-                rules[existing] = entry;
-                continue;
-            }
-
-            ruleIndex[entry.Name] = rules.Count;
-            rules.Add(entry);
-        }
-
-        return (document with { Devices = devices, Mechanisms = mechanisms, FirewallRules = rules }, warnings);
+        return (document with { Devices = devices, Mechanisms = mechanisms }, warnings);
     }
 
     private static List<string> DescribeInvalidEntries(StateDocument document)
@@ -466,14 +488,6 @@ public sealed class StateStore
             }
         }
 
-        for (var index = 0; index < document.FirewallRules.Count; index++)
-        {
-            if (!IsAcceptableRule(document.FirewallRules[index]))
-            {
-                invalid.Add("firewallRules[" + index + "] has an invalid name, port, direction or protocol");
-            }
-        }
-
         return invalid;
     }
 
@@ -486,13 +500,6 @@ public sealed class StateStore
         entry is not null
         && StateVocabulary.IsWellFormedKey(entry.Mechanism)
         && StateVocabulary.IsWellFormedKey(entry.PriorState);
-
-    private static bool IsAcceptableRule(StateFirewallRuleEntry? entry) =>
-        entry is not null
-        && IsAcceptableText(entry.Name, MaximumRuleNameLength)
-        && entry.Port is >= 1 and <= 65535
-        && entry.Direction is StateVocabulary.In or StateVocabulary.Out
-        && entry.Protocol is StateVocabulary.Tcp or StateVocabulary.Udp;
 
     private static bool IsAcceptableText(string? value, int maximumLength) =>
         !string.IsNullOrWhiteSpace(value)

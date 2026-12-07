@@ -4,7 +4,7 @@
 #   powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1
 #
 # Optional flags:
-#   -Version <semver>     Version string written to Add/Remove Programs metadata (default 1.0.0)
+#   -Version <semver>     Version string written to Add/Remove Programs metadata (default 1.5.0)
 #   -EnableAutostart      Register HKCU\...\Run\DeviceControl (refuses to overwrite foreign entries)
 #   -NoStartMenu          Skip creating the All Users Start Menu shortcut
 #   -NoLaunch             Do not launch the tray app after install completes
@@ -13,7 +13,7 @@
 
 [CmdletBinding()]
 param(
-    [string]$Version = '1.0.0',
+    [string]$Version = '1.5.0',
     [switch]$EnableAutostart,
     [switch]$NoStartMenu,
     [switch]$NoLaunch

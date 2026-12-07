@@ -281,7 +281,7 @@ public sealed class IpcCodecTests
     [Theory]
     [InlineData("heartbeat")]
     [InlineData("restore")]
-    [InlineData("reset")]
+    [InlineData("syncPersistence")]
     public void Decode_AcceptsAReservedOperation(string operation)
     {
         var result = IpcCodec.Decode(IpcTestFrames.Frame(IpcTestFrames.Request(operation: operation)));

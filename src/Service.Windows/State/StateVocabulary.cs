@@ -22,14 +22,6 @@ public static class StateVocabulary
 
     public const string Unmuted = "unmuted";
 
-    public const string In = "in";
-
-    public const string Out = "out";
-
-    public const string Tcp = "tcp";
-
-    public const string Udp = "udp";
-
     public const int MaximumKeyLength = 64;
 
     public static bool IsWellFormedKey(string? value)

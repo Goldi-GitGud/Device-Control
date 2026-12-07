@@ -41,6 +41,15 @@ internal static class ShortcutsValidation
                 else if (action.Arguments is { } args)
                 {
                     ConfigValidationRules.ValidateArgumentList(args, $"{actionPath}.arguments", errors);
+                    if (args.Count > 0
+                        && !string.IsNullOrWhiteSpace(action.Executable)
+                        && Path.IsPathFullyQualified(action.Executable)
+                        && !ConfigValidationRules.LaunchTargetSupportsArguments(action.Executable))
+                    {
+                        errors.Add(new ConfigError(
+                            $"{actionPath}.arguments",
+                            "arguments are only supported for .exe and .ps1 targets"));
+                    }
                 }
 
                 break;

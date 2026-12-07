@@ -3,19 +3,18 @@ using System.ComponentModel;
 using System.Net.NetworkInformation;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
-using System.Text;
-using DeviceControl.App.Windows.Actions.Bluetooth;
 using DeviceControl.Core.Audio;
 using DeviceControl.Core.Devices;
 using DeviceControl.Core.Models;
 using DeviceControl.Core.Status;
+using DeviceControl.Windows.Bluetooth;
+using DeviceControl.Windows.Devices;
 
 namespace DeviceControl.App.Windows.Ui.Devices;
 
 [SupportedOSPlatform("windows")]
 public sealed class WindowsHardwareInventoryProbe : IHardwareInventoryProbe
 {
-    private const int MaximumInstanceIdLength = 512;
     private const string UsbVideoService = "usbvideo";
 
     private readonly Func<CancellationToken, HardwareFamilyInventory> microphoneProbe;
@@ -454,9 +453,9 @@ public sealed class WindowsHardwareInventoryProbe : IHardwareInventoryProbe
         var nodes = new List<(string InstanceId, string? DisplayName, CameraNodeStatus Status, uint ProblemNumber)>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-        EnumerateCameraClass(HardwareNativeMethods.GuidDevClassCamera, CameraScanMode.AllCameraClass, seen, nodes, cancellationToken);
-        EnumerateCameraClass(HardwareNativeMethods.GuidDevClassImage, CameraScanMode.UsbVideoOrVirtual, seen, nodes, cancellationToken);
-        EnumerateCameraClass(HardwareNativeMethods.GuidDevClassMedia, CameraScanMode.VirtualOnly, seen, nodes, cancellationToken);
+        EnumerateCameraClass(SetupApiNativeMethods.GuidDevClassCamera, CameraScanMode.AllCameraClass, seen, nodes, cancellationToken);
+        EnumerateCameraClass(SetupApiNativeMethods.GuidDevClassImage, CameraScanMode.UsbVideoOrVirtual, seen, nodes, cancellationToken);
+        EnumerateCameraClass(SetupApiNativeMethods.GuidDevClassMedia, CameraScanMode.VirtualOnly, seen, nodes, cancellationToken);
 
         return BuildCameraInventory(nodes);
     }
@@ -497,11 +496,11 @@ public sealed class WindowsHardwareInventoryProbe : IHardwareInventoryProbe
         List<(string InstanceId, string? DisplayName, CameraNodeStatus Status, uint ProblemNumber)> nodes,
         CancellationToken cancellationToken)
     {
-        using var set = HardwareNativeMethods.SetupDiGetClassDevs(
+        using var set = SetupApiNativeMethods.SetupDiGetClassDevs(
             ref classGuid,
             IntPtr.Zero,
             IntPtr.Zero,
-            HardwareNativeMethods.DigcfPresent);
+            SetupApiNativeMethods.DigcfPresent);
 
         if (set.IsInvalid)
         {
@@ -514,15 +513,15 @@ public sealed class WindowsHardwareInventoryProbe : IHardwareInventoryProbe
         {
             cancellationToken.ThrowIfCancellationRequested();
 
-            var info = new HardwareNativeMethods.SpDevinfoData
+            var info = new SetupApiNativeMethods.SpDevinfoData
             {
-                Size = (uint)Marshal.SizeOf<HardwareNativeMethods.SpDevinfoData>(),
+                Size = (uint)Marshal.SizeOf<SetupApiNativeMethods.SpDevinfoData>(),
             };
 
-            if (!HardwareNativeMethods.SetupDiEnumDeviceInfo(set, index, ref info))
+            if (!SetupApiNativeMethods.SetupDiEnumDeviceInfo(set, index, ref info))
             {
                 var error = Marshal.GetLastWin32Error();
-                if (error == HardwareNativeMethods.ErrorNoMoreItems)
+                if (error == SetupApiNativeMethods.ErrorNoMoreItems)
                 {
                     break;
                 }
@@ -532,15 +531,15 @@ public sealed class WindowsHardwareInventoryProbe : IHardwareInventoryProbe
                     $"SetupDiEnumDeviceInfo failed for class {classGuid} at index {index}.");
             }
 
-            var instanceId = ReadInstanceId(set, ref info);
+            var instanceId = SetupApiNativeMethods.ReadInstanceId(set, ref info);
             if (instanceId is null || !seen.Add(instanceId))
             {
                 continue;
             }
 
-            var serviceName = ReadStringProperty(set, ref info, HardwareNativeMethods.SpdrpService);
-            var friendlyName = ReadStringProperty(set, ref info, HardwareNativeMethods.SpdrpFriendlyName);
-            var description = ReadStringProperty(set, ref info, HardwareNativeMethods.SpdrpDeviceDesc);
+            var serviceName = SetupApiNativeMethods.ReadStringProperty(set, ref info, SetupApiNativeMethods.SpdrpService);
+            var friendlyName = SetupApiNativeMethods.ReadStringProperty(set, ref info, SetupApiNativeMethods.SpdrpFriendlyName);
+            var description = SetupApiNativeMethods.ReadStringProperty(set, ref info, SetupApiNativeMethods.SpdrpDeviceDesc);
             var displayName = friendlyName ?? description;
 
             bool isVirtual;
@@ -605,87 +604,30 @@ public sealed class WindowsHardwareInventoryProbe : IHardwareInventoryProbe
             return (CameraNodeStatus.Unknown, 0);
         }
 
-        var result = HardwareNativeMethods.CmGetDevNodeStatus(
+        var result = SetupApiNativeMethods.CmGetDevNodeStatus(
             out var nodeStatus,
             out var problemNumber,
             devInst,
             0);
 
-        if (result != HardwareNativeMethods.CrSuccess)
+        if (result != SetupApiNativeMethods.CrSuccess)
         {
             return (CameraNodeStatus.Unknown, 0);
         }
 
-        if ((nodeStatus & HardwareNativeMethods.DnHasProblem) != 0)
+        if ((nodeStatus & SetupApiNativeMethods.DnHasProblem) != 0)
         {
             return problemNumber switch
             {
-                HardwareNativeMethods.CmProbHardwareDisabled => (CameraNodeStatus.HardwareDisabled, problemNumber),
-                HardwareNativeMethods.CmProbDisabled => (CameraNodeStatus.Disabled, problemNumber),
+                SetupApiNativeMethods.CmProbHardwareDisabled => (CameraNodeStatus.HardwareDisabled, problemNumber),
+                SetupApiNativeMethods.CmProbDisabled => (CameraNodeStatus.Disabled, problemNumber),
                 _ => (CameraNodeStatus.Problem, problemNumber),
             };
         }
 
-        return (nodeStatus & HardwareNativeMethods.DnStarted) != 0
+        return (nodeStatus & SetupApiNativeMethods.DnStarted) != 0
             ? (CameraNodeStatus.Enabled, 0u)
             : (CameraNodeStatus.Unknown, 0u);
-    }
-
-    private static string? ReadInstanceId(
-        HardwareNativeMethods.SafeDeviceInfoSetHandle set,
-        ref HardwareNativeMethods.SpDevinfoData info)
-    {
-        var buffer = new StringBuilder(MaximumInstanceIdLength);
-        if (!HardwareNativeMethods.SetupDiGetDeviceInstanceId(
-                set,
-                ref info,
-                buffer,
-                buffer.Capacity,
-                out _))
-        {
-            return null;
-        }
-
-        var value = buffer.ToString();
-        return string.IsNullOrWhiteSpace(value) ? null : value;
-    }
-
-    private static string? ReadStringProperty(
-        HardwareNativeMethods.SafeDeviceInfoSetHandle set,
-        ref HardwareNativeMethods.SpDevinfoData info,
-        uint property)
-    {
-        var probed = HardwareNativeMethods.SetupDiGetDeviceRegistryProperty(
-            set,
-            ref info,
-            property,
-            out _,
-            null,
-            0,
-            out var requiredSize);
-
-        if ((!probed && Marshal.GetLastWin32Error() != HardwareNativeMethods.ErrorInsufficientBuffer)
-            || requiredSize == 0)
-        {
-            return null;
-        }
-
-        var buffer = new byte[requiredSize];
-        if (!HardwareNativeMethods.SetupDiGetDeviceRegistryProperty(
-                set,
-                ref info,
-                property,
-                out _,
-                buffer,
-                requiredSize,
-                out var written)
-            || written == 0)
-        {
-            return null;
-        }
-
-        var value = Encoding.Unicode.GetString(buffer, 0, (int)written).TrimEnd('\0');
-        return string.IsNullOrWhiteSpace(value) ? null : value;
     }
 
     private static string DescribeBluetoothPower(BluetoothRadioPower power) =>

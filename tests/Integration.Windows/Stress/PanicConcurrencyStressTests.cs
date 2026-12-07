@@ -34,7 +34,12 @@ public sealed class PanicConcurrencyStressTests
         {
             RepeatGuardWindow = TimeSpan.Zero,
         });
-        using var host = new AppHost(configPath, hotkeys, dispatcher, sink);
+        using var host = new AppHost(
+            configPath,
+            hotkeys,
+            dispatcher,
+            sink,
+            logDirectory: dir.PathFor("logs"));
 
         var micToggleStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var cameraToggleStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -189,7 +194,12 @@ public sealed class PanicConcurrencyStressTests
                 RepeatGuardWindow = window,
             },
             clock);
-        using var host = new AppHost(configPath, hotkeys, dispatcher, sink);
+        using var host = new AppHost(
+            configPath,
+            hotkeys,
+            dispatcher,
+            sink,
+            logDirectory: dir.PathFor("logs"));
 
         var memberCalls = 0;
         host.RegisterHandlers(registry =>

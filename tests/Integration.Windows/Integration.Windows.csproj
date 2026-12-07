@@ -12,6 +12,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\Core\Core.csproj" />
+    <ProjectReference Include="..\..\src\Shared.Windows\Shared.Windows.csproj" />
     <ProjectReference Include="..\..\src\App.Windows\App.Windows.csproj" />
     <ProjectReference Include="..\..\src\Service.Windows\Service.Windows.csproj" />
   </ItemGroup>

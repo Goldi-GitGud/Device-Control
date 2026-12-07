@@ -1,7 +1,7 @@
 # build-release.ps1 - build, test, publish, stage, and checksum a self-contained win-x64 release package.
 #
 # Run from 64-bit PowerShell (no elevation required):
-#   powershell -NoProfile -ExecutionPolicy Bypass -File installer\build-release.ps1 -Version 1.0.0
+#   powershell -NoProfile -ExecutionPolicy Bypass -File installer\build-release.ps1 -Version 1.5.0
 #
 # Output layout under <OutputDir> (defaults to <RepoRoot>\dist):
 #   DeviceControl-v<Version>-win-x64\
@@ -10,7 +10,7 @@
 
 [CmdletBinding()]
 param(
-    [string]$Version = '1.0.0',
+    [string]$Version = '1.5.0',
     [string]$OutputDir,
     [switch]$SkipTests
 )
@@ -158,6 +158,9 @@ try {
         '-r', 'win-x64',
         '--self-contained', 'true',
         ('-p:Version=' + $numericPrefix),
+        '-p:PublishReadyToRun=true',
+        '-p:DebugType=none',
+        '-p:DebugSymbols=false',
         '-p:NuGetAudit=false',
         '--nologo',
         '-o', $appStageDir
@@ -169,6 +172,9 @@ try {
         '-r', 'win-x64',
         '--self-contained', 'true',
         ('-p:Version=' + $numericPrefix),
+        '-p:PublishReadyToRun=true',
+        '-p:DebugType=none',
+        '-p:DebugSymbols=false',
         '-p:NuGetAudit=false',
         '--nologo',
         '-o', $serviceStageDir

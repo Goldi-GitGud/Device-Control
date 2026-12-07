@@ -1,9 +1,9 @@
 using System.Net.NetworkInformation;
-using DeviceControl.App.Windows.Actions.Bluetooth;
 using DeviceControl.App.Windows.Ui.Devices;
 using DeviceControl.Core.Audio;
 using DeviceControl.Core.Models;
 using DeviceControl.Core.Status;
+using DeviceControl.Windows.Bluetooth;
 using Xunit;
 
 namespace DeviceControl.Integration.Windows.Ui.Devices;

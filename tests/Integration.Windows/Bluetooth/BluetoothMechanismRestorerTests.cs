@@ -1,6 +1,6 @@
-using DeviceControl.Service.Windows.Actions.Bluetooth;
 using DeviceControl.Service.Windows.Recovery;
 using DeviceControl.Service.Windows.State;
+using DeviceControl.Windows.Bluetooth;
 using Xunit;
 
 namespace DeviceControl.Integration.Windows.Bluetooth;

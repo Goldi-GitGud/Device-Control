@@ -77,14 +77,14 @@ public sealed class IpcClientTests
         await using var client = new IpcClient(OptionsFor(server.PipeName), new RecordingLogger());
 
         var refusal = await client.RequestAsync(
-            IpcOperations.Reset,
+            IpcOperations.Record,
             payload: null,
             CancellationToken.None);
 
         Assert.True(refusal.IsAnswered);
         Assert.False(refusal.IsSuccess);
         Assert.Null(refusal.Failure);
-        Assert.Equal(IpcErrorCode.Unavailable, refusal.ServiceError!.Code);
+        Assert.Equal(IpcErrorCode.Malformed, refusal.ServiceError!.Code);
 
         // A refusal is not a broken link: the next call must not reconnect.
         Assert.True((await client.StatusAsync(CancellationToken.None)).IsSuccess);

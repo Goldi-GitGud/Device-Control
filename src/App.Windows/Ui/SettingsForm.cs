@@ -1,3 +1,4 @@
+using DeviceControl.App.Windows.Startup;
 using DeviceControl.App.Windows.Tray;
 using DeviceControl.App.Windows.Ui.Devices;
 using DeviceControl.App.Windows.Ui.FirstRun;
@@ -14,7 +15,7 @@ public sealed class SettingsForm : Form
     private const string BaseTitle = "Device Control — Settings";
 
     private readonly SettingsSessionController controller;
-    private readonly AppearancePage? appearancePage;
+    private AppearancePage? appearancePage;
     private readonly Func<string, string, bool> confirmDiscard;
     private readonly bool ownsPages;
 
@@ -39,13 +40,46 @@ public sealed class SettingsForm : Form
         IReadOnlyList<ISettingsPage> pages,
         Func<string, string, bool>? confirmDiscard = null,
         bool ownsPages = true)
+        : this(
+            services,
+            new SettingsSessionController(
+                services ?? throw new ArgumentNullException(nameof(services)),
+                pages ?? throw new ArgumentNullException(nameof(pages))),
+            confirmDiscard,
+            ownsPages,
+            initialTheme: null)
+    {
+    }
+
+    public SettingsForm(
+        ISettingsHostServices services,
+        IReadOnlyList<SettingsPageRegistration> pageRegistrations,
+        Func<string, string, bool>? confirmDiscard = null,
+        bool ownsPages = true,
+        UiTheme? initialTheme = null)
+        : this(
+            services,
+            new SettingsSessionController(
+                services ?? throw new ArgumentNullException(nameof(services)),
+                pageRegistrations ?? throw new ArgumentNullException(nameof(pageRegistrations))),
+            confirmDiscard,
+            ownsPages,
+            initialTheme)
+    {
+    }
+
+    private SettingsForm(
+        ISettingsHostServices services,
+        SettingsSessionController controller,
+        Func<string, string, bool>? confirmDiscard,
+        bool ownsPages,
+        UiTheme? initialTheme)
     {
         ArgumentNullException.ThrowIfNull(services);
-        ArgumentNullException.ThrowIfNull(pages);
 
-        controller = new SettingsSessionController(services, pages);
-        appearancePage = controller.Pages.OfType<AppearancePage>().FirstOrDefault();
-        activeTheme = appearancePage?.CurrentTheme ?? UiTheme.SystemDefault;
+        this.controller = controller;
+        appearancePage = controller.MaterializedPages.OfType<AppearancePage>().FirstOrDefault();
+        activeTheme = initialTheme ?? appearancePage?.CurrentTheme ?? UiTheme.SystemDefault;
         this.confirmDiscard = confirmDiscard ?? DefaultConfirmDiscard;
         this.ownsPages = ownsPages;
 
@@ -230,6 +264,7 @@ public sealed class SettingsForm : Form
         controller.DirtyChanged += OnControllerStateUpdated;
         controller.StateChanged += OnControllerStateUpdated;
         controller.ActivePageChanged += OnControllerActivePageChanged;
+        controller.PageMaterialized += OnControllerPageMaterialized;
         if (appearancePage is not null)
         {
             appearancePage.ThemePreviewChanged += OnThemePreviewChanged;
@@ -324,22 +359,33 @@ public sealed class SettingsForm : Form
         }
     }
 
+    public static IReadOnlyList<SettingsPageRegistration> CreateDefaultPageRegistrations(
+        ISettingsHostServices services,
+        string? themePath = null)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+
+        return new SettingsPageRegistration[]
+        {
+            new("status", "Status", 10, () => new StatusDashboardPage(services)),
+            new("shortcuts", "Shortcuts", 20, () => new ShortcutsPage(services)),
+            new("panic", "Lockdown", 30, () => new PanicPage(services)),
+            new("hardware", "Hardware", 40, () => new HardwarePage(services)),
+            new("logs", "Logs", 50, () => new LogsPage(services)),
+            new("service", "Service & Setup", 60, () => new ServiceSetupPage(services)),
+            new("appearance", "Appearance", 70, () => new AppearancePage(services, themePath)),
+        };
+    }
+
     public static IReadOnlyList<ISettingsPage> CreateDefaultPages(
         ISettingsHostServices services,
         string? themePath = null)
     {
         ArgumentNullException.ThrowIfNull(services);
 
-        return new ISettingsPage[]
-        {
-            new StatusDashboardPage(services),
-            new ShortcutsPage(services),
-            new PanicPage(services),
-            new HardwarePage(services),
-            new LogsPage(services),
-            new ServiceSetupPage(services),
-            new AppearancePage(services, themePath),
-        };
+        return CreateDefaultPageRegistrations(services, themePath)
+            .Select(registration => registration.Factory())
+            .ToArray();
     }
 
     public static SettingsForm CreateDefault(
@@ -349,11 +395,17 @@ public sealed class SettingsForm : Form
     {
         ArgumentNullException.ThrowIfNull(services);
 
+        var effectiveThemePath = string.IsNullOrWhiteSpace(themePath)
+            ? AppPaths.DefaultThemePath
+            : themePath;
+        var initialTheme = UiThemeStore.LoadOrDefault(effectiveThemePath).Theme;
+
         var form = new SettingsForm(
             services,
-            CreateDefaultPages(services, themePath),
+            CreateDefaultPageRegistrations(services, effectiveThemePath),
             confirmDiscard,
-            ownsPages: true);
+            ownsPages: true,
+            initialTheme: initialTheme);
         form.SuspendLayout();
         form.MinimumSize = new Size(860, 580);
         form.ClientSize = new Size(1160, 760);
@@ -424,13 +476,14 @@ public sealed class SettingsForm : Form
             controller.DirtyChanged -= OnControllerStateUpdated;
             controller.StateChanged -= OnControllerStateUpdated;
             controller.ActivePageChanged -= OnControllerActivePageChanged;
+            controller.PageMaterialized -= OnControllerPageMaterialized;
 
             pageHostPanel.Controls.Clear();
             controller.Dispose();
 
             if (ownsPages)
             {
-                foreach (var page in controller.Pages)
+                foreach (var page in controller.MaterializedPages)
                 {
                     page.Dispose();
                 }
@@ -450,9 +503,9 @@ public sealed class SettingsForm : Form
         try
         {
             navigationList.Items.Clear();
-            foreach (var page in controller.Pages)
+            foreach (var registration in controller.PageRegistrations)
             {
-                navigationList.Items.Add(new NavigationItem(page.PageId, page.Title));
+                navigationList.Items.Add(new NavigationItem(registration.PageId, registration.Title));
             }
         }
         finally
@@ -487,6 +540,20 @@ public sealed class SettingsForm : Form
     }
 
     private void OnControllerActivePageChanged(object? sender, EventArgs e) => SyncActivePageView();
+
+    private void OnControllerPageMaterialized(ISettingsPage page)
+    {
+        if (page is AppearancePage ap && !ReferenceEquals(appearancePage, ap))
+        {
+            appearancePage = ap;
+            appearancePage.ThemePreviewChanged += OnThemePreviewChanged;
+        }
+
+        if (themeApplied && !IsDisposed && !Disposing)
+        {
+            UiThemeApplier.Apply(page.View, activeTheme);
+        }
+    }
 
     private void OnThemePreviewChanged(UiTheme theme) => ApplyTheme(theme);
 
@@ -561,7 +628,7 @@ public sealed class SettingsForm : Form
             return;
         }
 
-        foreach (var page in controller.Pages)
+        foreach (var page in controller.MaterializedPages)
         {
             if (!ReferenceEquals(page.View.Parent, pageHostPanel))
             {

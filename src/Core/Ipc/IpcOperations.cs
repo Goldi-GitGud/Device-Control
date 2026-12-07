@@ -8,20 +8,20 @@ public static class IpcOperations
 
     public const string Restore = "restore";
 
-    public const string Reset = "reset";
-
     public const string Record = "record";
 
     public const string Action = "action";
+
+    public const string SyncPersistence = "syncPersistence";
 
     private static readonly IReadOnlyList<string> Allowlist = Array.AsReadOnly<string>(
     [
         Status,
         Heartbeat,
         Restore,
-        Reset,
         Record,
         Action,
+        SyncPersistence,
     ]);
 
     public static IReadOnlyList<string> Allowed => Allowlist;
@@ -44,10 +44,5 @@ public static class IpcOperations
         return false;
     }
 
-    public static bool IsImplemented(string? operation) =>
-        string.Equals(operation, Status, StringComparison.Ordinal)
-        || string.Equals(operation, Heartbeat, StringComparison.Ordinal)
-        || string.Equals(operation, Restore, StringComparison.Ordinal)
-        || string.Equals(operation, Record, StringComparison.Ordinal)
-        || string.Equals(operation, Action, StringComparison.Ordinal);
+    public static bool IsImplemented(string? operation) => IsAllowed(operation);
 }

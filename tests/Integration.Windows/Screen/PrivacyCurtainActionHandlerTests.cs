@@ -73,10 +73,20 @@ public sealed class PrivacyCurtainActionHandlerTests
     }
 
     [Fact]
-    public void Discovery_FindsPrivacyCurtainProviderAndRegistersThreeActions()
+    public void DefaultProviders_IncludePrivacyCurtainProviderAndRegisterThreeActions()
     {
-        var providers = HandlerProviderDiscovery.Discover(typeof(AppHost).Assembly);
-        Assert.Contains(providers, provider => provider is PrivacyCurtainActionHandlerProvider);
+        var providers = DefaultHandlerProviders.Create();
+        try
+        {
+            Assert.Contains(providers, provider => provider is PrivacyCurtainActionHandlerProvider);
+        }
+        finally
+        {
+            foreach (var item in providers)
+            {
+                (item as IDisposable)?.Dispose();
+            }
+        }
 
         var fake = new FakePrivacyCurtainSurface();
         using var provider = new PrivacyCurtainActionHandlerProvider(fake);
@@ -119,7 +129,8 @@ public sealed class PrivacyCurtainActionHandlerTests
             new FakeHotkeyProvider(),
             new ActionDispatcher(),
             new RecordingNotificationSink(),
-            handlerProviders: new IActionHandlerProvider[] { provider });
+            handlerProviders: new IActionHandlerProvider[] { provider },
+            logDirectory: Path.Combine(tempDir, "logs"));
 
         try
         {

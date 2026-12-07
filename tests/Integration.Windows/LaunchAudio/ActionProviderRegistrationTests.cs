@@ -10,12 +10,21 @@ namespace DeviceControl.Integration.Windows.LaunchAudio;
 public sealed class ActionProviderRegistrationTests
 {
     [Fact]
-    public void Discovery_FindsBothLaunchAndAudioProviders()
+    public void DefaultProviders_IncludeBothLaunchAndAudioProviders()
     {
-        var providers = HandlerProviderDiscovery.Discover(typeof(AppHost).Assembly);
-
-        Assert.Contains(providers, provider => provider is LaunchActionHandlerProvider);
-        Assert.Contains(providers, provider => provider is AudioActionHandlerProvider);
+        var providers = DefaultHandlerProviders.Create();
+        try
+        {
+            Assert.Contains(providers, provider => provider is LaunchActionHandlerProvider);
+            Assert.Contains(providers, provider => provider is AudioActionHandlerProvider);
+        }
+        finally
+        {
+            foreach (var provider in providers)
+            {
+                (provider as IDisposable)?.Dispose();
+            }
+        }
     }
 
     [Fact]
@@ -45,18 +54,28 @@ public sealed class ActionProviderRegistrationTests
     }
 
     [Fact]
-    public void DiscoveredProviders_RegisterBothConfiguredActions()
+    public void DefaultProviders_RegisterBothConfiguredActions()
     {
         var registry = new ActionHandlerRegistry();
         var config = BuildConfig();
-
-        foreach (var provider in HandlerProviderDiscovery.Discover(typeof(AppHost).Assembly))
+        var providers = DefaultHandlerProviders.Create();
+        try
         {
-            provider.RegisterHandlers(registry, config);
-        }
+            foreach (var provider in providers)
+            {
+                provider.RegisterHandlers(registry, config);
+            }
 
-        Assert.Equal("launch", Resolve(registry, "launch.tool").Mechanism);
-        Assert.Equal("sound", Resolve(registry, "audio.ding").Mechanism);
+            Assert.Equal("launch", Resolve(registry, "launch.tool").Mechanism);
+            Assert.Equal("sound", Resolve(registry, "audio.ding").Mechanism);
+        }
+        finally
+        {
+            foreach (var provider in providers)
+            {
+                (provider as IDisposable)?.Dispose();
+            }
+        }
     }
 
     [Fact]

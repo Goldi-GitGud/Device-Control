@@ -45,6 +45,8 @@ public sealed class AppRecoveryReporter : IAsyncDisposable
     private bool? serviceAvailable;
     private bool degradedNotified;
     private bool serviceHadPending;
+    private long syncRequestedVersion;
+    private long syncCompletedVersion;
     private volatile bool heartbeatConfirmed;
 
     private int loggedPendingCount = -1;
@@ -153,50 +155,12 @@ public sealed class AppRecoveryReporter : IAsyncDisposable
             return;
         }
 
-        var enqueued = false;
         lock (gate)
         {
-            var targets = new HashSet<string>(StringComparer.Ordinal);
-            foreach (var mechanism in locallyChanged)
-            {
-                if (string.Equals(mechanism, MicMechanism, StringComparison.Ordinal)
-                    || string.Equals(mechanism, BluetoothMechanism, StringComparison.Ordinal))
-                {
-                    targets.Add(mechanism);
-                }
-            }
-
-            foreach (var family in persistedFamilies)
-            {
-                var normalized = string.Equals(family, "microphone", StringComparison.OrdinalIgnoreCase)
-                    ? MicMechanism
-                    : family.ToLowerInvariant();
-                if (string.Equals(normalized, MicMechanism, StringComparison.Ordinal)
-                    || string.Equals(normalized, BluetoothMechanism, StringComparison.Ordinal))
-                {
-                    targets.Add(normalized);
-                }
-            }
-
-            foreach (var mechanism in targets)
-            {
-                if (pending.TryGetValue(mechanism, out var existing) && !existing.RestoreRequired)
-                {
-                    continue;
-                }
-
-                var updated = string.Equals(mechanism, MicMechanism, StringComparison.Ordinal)
-                    ? Record(MicActionHandler.OffActionId)
-                    : RecordBluetooth(BluetoothActionHandler.OffActionId);
-                pending[mechanism] = updated with { Version = ++nextVersion };
-                enqueued = true;
-            }
+            syncRequestedVersion++;
         }
 
-        if (enqueued)
-        {
-            wake.Release();
-        }
+        wake.Release();
     }
 
     public async ValueTask<RecoveryRestoreOutcome> RestoreAllAsync(
@@ -613,7 +577,7 @@ public sealed class AppRecoveryReporter : IAsyncDisposable
 
                 if (item is null)
                 {
-                    return true;
+                    break;
                 }
 
                 var familyPersistence = item.RestoreRequired
@@ -668,6 +632,55 @@ public sealed class AppRecoveryReporter : IAsyncDisposable
                         && current.Version == item.Version)
                     {
                         pending.Remove(item.Mechanism);
+                    }
+                }
+            }
+
+            while (true)
+            {
+                long targetSyncVersion;
+                lock (gate)
+                {
+                    if (syncRequestedVersion <= syncCompletedVersion)
+                    {
+                        return true;
+                    }
+
+                    targetSyncVersion = syncRequestedVersion;
+                }
+
+                var syncPayload = JsonSerializer.SerializeToElement(
+                    BuildSyncPersistencePayload(),
+                    IpcJson.Options);
+                var syncResult = await client
+                    .RequestAsync(IpcOperations.SyncPersistence, syncPayload, cancellationToken)
+                    .ConfigureAwait(false);
+
+                if (!syncResult.IsSuccess)
+                {
+                    ReportUnavailable(RecoveryWire.DescribeFailure(syncResult));
+                    return false;
+                }
+
+                MarkAvailable();
+
+                if (IpcPayload.TryRead(
+                        syncResult.Response!.Payload,
+                        out IpcRecoveryStatePayload? syncedState,
+                        out _))
+                {
+                    UpdatePersistedFamilies(syncedState!.PersistedFamilies);
+                    lock (gate)
+                    {
+                        serviceHadPending = syncedState.RestorePending;
+                    }
+                }
+
+                lock (gate)
+                {
+                    if (targetSyncVersion > syncCompletedVersion)
+                    {
+                        syncCompletedVersion = targetSyncVersion;
                     }
                 }
             }
@@ -1037,6 +1050,35 @@ public sealed class AppRecoveryReporter : IAsyncDisposable
             // A notification failure must not stop the recovery loops.
         }
     }
+
+    private IpcSyncPersistencePayload BuildSyncPersistencePayload()
+    {
+        ConfigPersistence snapshot;
+        try
+        {
+            snapshot = persistenceProvider() ?? new ConfigPersistence();
+        }
+        catch (Exception)
+        {
+            snapshot = ConfigPersistence.Default;
+        }
+
+        return new IpcSyncPersistencePayload
+        {
+            Mic = ToIpcFamily(snapshot.Mic),
+            Camera = ToIpcFamily(snapshot.Camera),
+            Bluetooth = ToIpcFamily(snapshot.Bluetooth),
+            Wifi = ToIpcFamily(snapshot.Wifi),
+            Ethernet = ToIpcFamily(snapshot.Ethernet),
+        };
+    }
+
+    private static IpcFamilyPersistence ToIpcFamily(ConfigFamilyPersistence? persistence) =>
+        new()
+        {
+            StayOffOnCleanExit = persistence?.StayOffOnCleanExit ?? false,
+            StayOffAfterCrashOrReboot = persistence?.StayOffAfterCrashOrReboot ?? false,
+        };
 
     private ConfigFamilyPersistence ResolvePersistenceForMechanism(string mechanism)
     {

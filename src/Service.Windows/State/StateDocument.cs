@@ -14,11 +14,8 @@ public sealed record StateDocument
 
     public IReadOnlyList<StateMechanismEntry> Mechanisms { get; init; } = [];
 
-    public IReadOnlyList<StateFirewallRuleEntry> FirewallRules { get; init; } = [];
-
     [JsonIgnore]
-    public bool IsEmpty =>
-        Devices.Count == 0 && Mechanisms.Count == 0 && FirewallRules.Count == 0;
+    public bool IsEmpty => Devices.Count == 0 && Mechanisms.Count == 0;
 
     public static StateDocument Empty { get; } = new()
     {
@@ -55,17 +52,4 @@ public sealed record StateMechanismEntry
     public bool PersistOnCleanExit { get; init; }
 
     public bool PersistOnReboot { get; init; }
-}
-
-public sealed record StateFirewallRuleEntry
-{
-    public required string Name { get; init; }
-
-    public required int Port { get; init; }
-
-    public required string Direction { get; init; }
-
-    public required string Protocol { get; init; }
-
-    public string? ActionId { get; init; }
 }

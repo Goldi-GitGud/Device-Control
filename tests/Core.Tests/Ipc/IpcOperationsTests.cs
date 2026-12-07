@@ -9,7 +9,7 @@ public sealed class IpcOperationsTests
     public void Allowed_ContainsExactlyTheFrozenOperations()
     {
         Assert.Equal(
-            new[] { "status", "heartbeat", "restore", "reset", "record", "action" },
+            new[] { "status", "heartbeat", "restore", "record", "action", "syncPersistence" },
             IpcOperations.Allowed);
     }
 
@@ -17,9 +17,10 @@ public sealed class IpcOperationsTests
     [InlineData("status", true)]
     [InlineData("heartbeat", true)]
     [InlineData("restore", true)]
-    [InlineData("reset", true)]
+    [InlineData("syncPersistence", true)]
     [InlineData("record", true)]
     [InlineData("action", true)]
+    [InlineData("reset", false)]
     [InlineData("Status", false)]
     [InlineData("STATUS", false)]
     [InlineData(" status", false)]
@@ -38,19 +39,13 @@ public sealed class IpcOperationsTests
     [InlineData("status", true)]
     [InlineData("heartbeat", true)]
     [InlineData("restore", true)]
-    [InlineData("reset", false)]
+    [InlineData("syncPersistence", true)]
     [InlineData("record", true)]
     [InlineData("action", true)]
+    [InlineData("reset", false)]
     [InlineData("unknown", false)]
     public void IsImplemented_MatchesTheBuild(string operation, bool expected)
     {
         Assert.Equal(expected, IpcOperations.IsImplemented(operation));
-    }
-
-    [Fact]
-    public void Reset_IsStillReservedAndNotImplemented()
-    {
-        Assert.True(IpcOperations.IsAllowed(IpcOperations.Reset));
-        Assert.False(IpcOperations.IsImplemented(IpcOperations.Reset));
     }
 }

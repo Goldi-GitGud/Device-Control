@@ -1,5 +1,5 @@
-using DeviceControl.Service.Windows.Actions.Bluetooth;
 using DeviceControl.Service.Windows.State;
+using DeviceControl.Windows.Bluetooth;
 
 namespace DeviceControl.Service.Windows.Recovery;
 

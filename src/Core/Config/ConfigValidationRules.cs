@@ -98,6 +98,30 @@ public static class ConfigValidationRules
         path.StartsWith(@"\\.\", StringComparison.Ordinal) ||
         path.StartsWith(@"\\?\GLOBALROOT", StringComparison.OrdinalIgnoreCase);
 
+    public static bool LaunchTargetSupportsArguments(string? target)
+    {
+        if (string.IsNullOrWhiteSpace(target))
+        {
+            return false;
+        }
+
+        var trimmed = target.Trim();
+        if (Path.EndsInDirectorySeparator(trimmed))
+        {
+            return false;
+        }
+
+        var fileName = Path.GetFileName(trimmed).TrimEnd('.', ' ');
+        if (fileName.Length == 0)
+        {
+            return false;
+        }
+
+        var extension = Path.GetExtension(fileName);
+        return string.Equals(extension, ".exe", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(extension, ".ps1", StringComparison.OrdinalIgnoreCase);
+    }
+
     public static void ValidateArgumentList(
         IReadOnlyList<string> arguments,
         string path,

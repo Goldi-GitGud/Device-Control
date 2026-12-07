@@ -292,29 +292,6 @@ public sealed class RestoreEngineTests
     }
 
     [Fact]
-    public async Task FirewallRule_IsSkippedAndKeptUntilThePortActionExists()
-    {
-        using var directory = new StateTestDirectory();
-        var (engine, store, _) = Create(directory, RestorerRegistry.CreateDefault());
-
-        await store.SaveAsync(StateTestDirectory.Document(new StateFirewallRuleEntry
-        {
-            Name = "DeviceControl.block.443.tcp",
-            Port = 443,
-            Direction = StateVocabulary.Out,
-            Protocol = StateVocabulary.Tcp,
-        }));
-
-        var report = await engine.RestoreAllAsync();
-
-        var outcome = Assert.Single(report.Outcomes);
-        Assert.Equal(RestoreTarget.FirewallRule, outcome.Target);
-        Assert.Equal(RestoreAttemptKind.Skipped, outcome.Kind);
-        Assert.Equal("firewall-restore-not-implemented", outcome.Detail);
-        Assert.Equal(1, report.RemainingFirewallRuleCount);
-    }
-
-    [Fact]
     public async Task RestoredDevicesAndMechanismsShareOnePass()
     {
         using var directory = new StateTestDirectory();

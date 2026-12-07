@@ -17,7 +17,7 @@ public readonly record struct TrayStatusSnapshot(
 public static class TrayStatus
 {
     public const string DeviceActionsNote =
-        "Device actions (M3): mic, camera, Bluetooth, WiFi, Ethernet, Lockdown, Privacy Curtain.";
+        "Device actions: mic, camera, virtual camera, Bluetooth, WiFi, Ethernet, Lockdown, Privacy Curtain, OBS.";
 
     public const string PortableActionsNote =
         "Portable mode (no service): mic, Bluetooth, Privacy Curtain, OBS, local profiles. Camera/WiFi/Ethernet require the Windows service.";

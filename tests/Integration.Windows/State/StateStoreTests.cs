@@ -53,8 +53,7 @@ public sealed class StateStoreTests
 
         var document = StateTestDirectory.Document(
             Camera(),
-            new StateMechanismEntry { Mechanism = StateVocabulary.Mic, PriorState = StateVocabulary.Unmuted, ActionId = "mic.off" },
-            new StateFirewallRuleEntry { Name = "DeviceControl.block.443.tcp", Port = 443, Direction = StateVocabulary.Out, Protocol = StateVocabulary.Tcp });
+            new StateMechanismEntry { Mechanism = StateVocabulary.Mic, PriorState = StateVocabulary.Unmuted, ActionId = "mic.off" });
 
         Assert.True((await store.SaveAsync(document)).Succeeded);
         var loaded = await store.LoadAsync();
@@ -73,10 +72,6 @@ public sealed class StateStoreTests
         var mechanism = Assert.Single(loaded.Document.Mechanisms);
         Assert.Equal(StateVocabulary.Mic, mechanism.Mechanism);
         Assert.Equal(StateVocabulary.Unmuted, mechanism.PriorState);
-
-        var rule = Assert.Single(loaded.Document.FirewallRules);
-        Assert.Equal(443, rule.Port);
-        Assert.Equal(StateVocabulary.Tcp, rule.Protocol);
     }
 
     [Fact]
@@ -461,6 +456,21 @@ public sealed class StateStoreTests
     {
         using var directory = new StateTestDirectory();
         directory.WriteState(Json(version: 0));
+        var store = new StateStore(directory.StatePath, new RecordingLogger());
+
+        var result = await store.LoadAsync();
+
+        Assert.Equal(StateLoadStatus.Corrupt, result.Status);
+        Assert.NotNull(result.QuarantinePath);
+    }
+
+    [Fact]
+    public async Task NonEmptyLegacyFirewallRules_IsQuarantined()
+    {
+        using var directory = new StateTestDirectory();
+        directory.WriteState(Json(
+            rules: "[{\"name\":\"DeviceControl.block.443.tcp\",\"port\":443,\"direction\":\"out\",\"protocol\":\"tcp\"}]",
+            version: 1));
         var store = new StateStore(directory.StatePath, new RecordingLogger());
 
         var result = await store.LoadAsync();

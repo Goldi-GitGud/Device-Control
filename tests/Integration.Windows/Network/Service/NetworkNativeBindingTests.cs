@@ -2,7 +2,9 @@ using System.Net;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using DeviceControl.Core.Logging;
+using DeviceControl.Service.Windows.Actions;
 using DeviceControl.Service.Windows.Actions.Network;
+using DeviceControl.Windows.Devices;
 using Xunit;
 
 namespace DeviceControl.Integration.Windows.Network.Service;
@@ -12,7 +14,7 @@ public sealed class NetworkNativeBindingTests
     [Fact]
     public void All_DllImport_exports_resolve_in_native_system_libraries()
     {
-        var imports = typeof(NetworkNativeMethods)
+        var imports = typeof(SetupApiNativeMethods)
             .GetMethods(BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public)
             .Select(method => new
             {
@@ -58,10 +60,10 @@ public sealed class NetworkNativeBindingTests
     {
         var expected = Path.Combine(Environment.SystemDirectory, "pnputil.exe");
 
-        Assert.Equal(expected, NetworkAdapterController.PnputilExecutablePath, ignoreCase: true);
+        Assert.Equal(expected, PnputilRunner.PnputilExecutablePath, ignoreCase: true);
         Assert.True(
-            File.Exists(NetworkAdapterController.PnputilExecutablePath),
-            $"Expected pnputil.exe at {NetworkAdapterController.PnputilExecutablePath}.");
+            File.Exists(PnputilRunner.PnputilExecutablePath),
+            $"Expected pnputil.exe at {PnputilRunner.PnputilExecutablePath}.");
     }
 
     [Fact]
@@ -69,8 +71,8 @@ public sealed class NetworkNativeBindingTests
     {
         const string instanceId = @"PCI\VEN_8086&DEV_51F0&SUBSYS_00908086\3&11583659&0&A3";
 
-        Assert.Equal(["/disable-device", instanceId], NetworkAdapterController.BuildArguments(instanceId, false));
-        Assert.Equal(["/enable-device", instanceId], NetworkAdapterController.BuildArguments(instanceId, true));
+        Assert.Equal(["/disable-device", instanceId], PnputilRunner.BuildArguments(instanceId, false));
+        Assert.Equal(["/enable-device", instanceId], PnputilRunner.BuildArguments(instanceId, true));
     }
 
     [Fact]

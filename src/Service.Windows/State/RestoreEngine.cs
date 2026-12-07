@@ -34,7 +34,6 @@ public sealed class RestoreEngine
         var outcomes = new List<RestoreOutcome>();
         var remainingDevices = new List<StateDeviceEntry>();
         var remainingMechanisms = new List<StateMechanismEntry>();
-        var remainingRules = new List<StateFirewallRuleEntry>();
 
         var update = await _store.UpdateAsync(
             async (document, token) =>
@@ -61,25 +60,10 @@ public sealed class RestoreEngine
                     }
                 }
 
-                foreach (var rule in document.FirewallRules)
-                {
-                    var outcome = new RestoreOutcome
-                    {
-                        Target = RestoreTarget.FirewallRule,
-                        Key = rule.Name,
-                        Kind = RestoreAttemptKind.Skipped,
-                        Detail = "firewall-restore-not-implemented",
-                    };
-                    outcomes.Add(outcome);
-                    LogOutcome(outcome);
-                    remainingRules.Add(rule);
-                }
-
                 return document with
                 {
                     Devices = remainingDevices,
                     Mechanisms = remainingMechanisms,
-                    FirewallRules = remainingRules,
                 };
             },
             cancellationToken).ConfigureAwait(false);
@@ -103,7 +87,6 @@ public sealed class RestoreEngine
 
         var finalDevices = persisted ? remainingDevices : update.Loaded.Document.Devices;
         var finalMechanisms = persisted ? remainingMechanisms : update.Loaded.Document.Mechanisms;
-        var finalRules = persisted ? remainingRules : update.Loaded.Document.FirewallRules;
 
         var (persistedCount, persistedFamilies) = SummarizePersisted(
             finalDevices,
@@ -115,7 +98,6 @@ public sealed class RestoreEngine
             Outcomes = outcomes,
             RemainingDeviceCount = finalDevices.Count,
             RemainingMechanismCount = finalMechanisms.Count,
-            RemainingFirewallRuleCount = finalRules.Count,
             PersistedCount = persistedCount,
             PersistedFamilies = persistedFamilies,
             StateWritten = persisted,
@@ -400,8 +382,7 @@ public sealed class RestoreEngine
         outcome.Target switch
         {
             RestoreTarget.Device => "Device " + outcome.Key + " '" + outcome.InstanceId + "'",
-            RestoreTarget.Mechanism => "Mechanism " + outcome.Key,
-            _ => "Firewall rule '" + outcome.Key + "'",
+            _ => "Mechanism " + outcome.Key,
         };
 
     private static string Detail(RestoreOutcome outcome) =>

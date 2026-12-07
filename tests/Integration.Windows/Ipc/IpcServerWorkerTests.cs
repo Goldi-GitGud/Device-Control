@@ -141,21 +141,20 @@ public sealed class IpcServerWorkerTests
         Assert.Equal(correlationId, refusal.CorrelationId);
     }
 
-    [Theory]
-    [InlineData(IpcOperations.Reset)]
-    public async Task ReservedOperation_AnswersUnavailable(string operation)
+    [Fact]
+    public async Task LegacyResetOperation_IsRefusedWithUnknownOperation()
     {
         await using var server = await RunningIpcServer.StartAsync();
         await using var client = await server.ConnectAsync();
 
         var correlationId = NewCorrelationId();
-        await SendAsync(client, IpcMessages.Request(correlationId, operation));
+        await client.WriteAsync(RawFrames.Frame(
+            "{\"protocolVersion\":" + IpcProtocol.Version + ",\"correlationId\":\"" + correlationId
+            + "\",\"messageType\":\"request\",\"operation\":\"reset\"}"));
 
         var refusal = await ReadFailureAsync(client);
-        Assert.Equal(IpcErrorCode.Unavailable, refusal.Error!.Code);
+        Assert.Equal(IpcErrorCode.UnknownOperation, refusal.Error!.Code);
         Assert.Equal(correlationId, refusal.CorrelationId);
-        Assert.Equal(operation, refusal.Operation);
-        Assert.Contains(server.Logger.Entries, entry => entry.Event == "ipc.request.unavailable");
     }
 
     [Fact]

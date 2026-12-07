@@ -2,7 +2,9 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using DeviceControl.Core.Logging;
+using DeviceControl.Service.Windows.Ipc;
 using DeviceControl.Service.Windows.Logging;
+using DeviceControl.Service.Windows.Recovery;
 
 namespace DeviceControl.Service.Windows.Hosting;
 
@@ -277,13 +279,8 @@ public sealed class ServiceHost
     {
         var log = _log!;
         _workers.Clear();
-        _workers.AddRange(ServiceWorkerCatalog.Discover(log.Logger));
-
-        if (_workers.Count == 0)
-        {
-            log.WriteLifecycle("No service workers were discovered; the host is idle.", "service.workers.none");
-            return;
-        }
+        _workers.Add(new RecoveryWorker());
+        _workers.Add(new IpcServerWorker());
 
         var context = new ServiceWorkerContext
         {

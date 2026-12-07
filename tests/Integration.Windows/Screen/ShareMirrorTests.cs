@@ -156,7 +156,8 @@ public sealed class ShareMirrorTests
             new FakeHotkeyProvider(),
             new ActionDispatcher(),
             new RecordingNotificationSink(),
-            handlerProviders: new IActionHandlerProvider[] { provider });
+            handlerProviders: new IActionHandlerProvider[] { provider },
+            logDirectory: dir.PathFor("logs"));
 
         var changed = new List<bool>();
         host.ShareMirrorChanged += changed.Add;

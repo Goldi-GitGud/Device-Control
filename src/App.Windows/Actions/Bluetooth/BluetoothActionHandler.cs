@@ -1,5 +1,6 @@
 using DeviceControl.Core.Actions;
 using DeviceControl.Core.Config;
+using DeviceControl.Windows.Bluetooth;
 
 namespace DeviceControl.App.Windows.Actions.Bluetooth;
 

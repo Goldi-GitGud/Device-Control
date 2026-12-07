@@ -885,6 +885,78 @@ public sealed class ConfigLoaderTests
         Assert.Contains(badFlagResult.Errors, e => e.Path == "$.settings.persistence.camera.stayOffAfterCrashOrReboot");
     }
 
+    [Fact]
+    public void Parse_LaunchDocumentOrFolderTargetWithArguments_IsRejected()
+    {
+        const string pdfWithArgs = """
+            {
+              "schemaVersion": 1,
+              "actions": [
+                {
+                  "id": "launch.manual",
+                  "type": "launch",
+                  "executable": "C:\\Docs\\manual.pdf",
+                  "arguments": ["--page=2"]
+                }
+              ]
+            }
+            """;
+
+        var pdfResult = ConfigLoader.Parse(pdfWithArgs);
+        Assert.False(pdfResult.IsSuccess);
+        var pdfError = Assert.Single(pdfResult.Errors);
+        Assert.Equal("$.actions[0].arguments", pdfError.Path);
+        Assert.Contains(".exe and .ps1", pdfError.Message, StringComparison.Ordinal);
+
+        const string folderWithArgs = """
+            {
+              "schemaVersion": 1,
+              "actions": [
+                {
+                  "id": "launch.folder",
+                  "type": "launch",
+                  "executable": "C:\\Tools\\Scripts",
+                  "arguments": ["--flag"]
+                }
+              ]
+            }
+            """;
+
+        var folderResult = ConfigLoader.Parse(folderWithArgs);
+        Assert.False(folderResult.IsSuccess);
+        var folderError = Assert.Single(folderResult.Errors);
+        Assert.Equal("$.actions[0].arguments", folderError.Path);
+
+        const string pdfWithoutArgs = """
+            {
+              "schemaVersion": 1,
+              "actions": [
+                {
+                  "id": "launch.manual",
+                  "type": "launch",
+                  "executable": "C:\\Docs\\manual.pdf",
+                  "arguments": []
+                },
+                {
+                  "id": "launch.script",
+                  "type": "launch",
+                  "executable": "C:\\Tools\\run.ps1",
+                  "arguments": ["-NoProfile"]
+                },
+                {
+                  "id": "launch.app",
+                  "type": "launch",
+                  "executable": "C:\\Windows\\System32\\notepad.exe",
+                  "arguments": ["--flag"]
+                }
+              ]
+            }
+            """;
+
+        var validResult = ConfigLoader.Parse(pdfWithoutArgs);
+        Assert.True(validResult.IsSuccess, Describe(validResult));
+    }
+
     private static string Describe(ConfigLoadResult result) =>
         string.Join(Environment.NewLine, result.Errors.Select(error => error.ToString()));
 

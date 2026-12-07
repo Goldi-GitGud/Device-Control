@@ -45,7 +45,8 @@ public sealed class SettingsWiringTests
             hotkeys,
             dispatcher,
             notifications,
-            enableRecovery: false);
+            enableRecovery: false,
+            logDirectory: temp.PathFor("logs"));
 
         var micHandler = new RecordingActionHandler(
             ActionHandlerResult.Ok(verifiedState: "muted", message: "Mic muted from UI"));
@@ -75,7 +76,7 @@ public sealed class SettingsWiringTests
 
         var missing = await host.RunActionAsync("camera.toggle", AppHost.UiTrigger);
         Assert.Equal(ActionStatus.Failed, missing.Status);
-        Assert.Contains(AppHost.UnavailableBuildLabel, missing.Message, StringComparison.Ordinal);
+        Assert.Contains("is not available", missing.Message, StringComparison.Ordinal);
 
         host.Shutdown();
         await Assert.ThrowsAsync<ObjectDisposedException>(() => host.RunActionAsync("mic.toggle", AppHost.UiTrigger));
@@ -98,7 +99,8 @@ public sealed class SettingsWiringTests
                 hotkeys,
                 dispatcher,
                 notifications,
-                enableRecovery: false);
+                enableRecovery: false,
+                logDirectory: temp.PathFor("logs"));
 
             Assert.True(host.Start().Success);
 
@@ -214,8 +216,8 @@ public sealed class SettingsWiringTests
                 Assert.NotSame(first, reopened);
                 Assert.Equal(2, factoryCalls);
 
-                var servicePage = Assert.IsType<ServiceSetupPage>(
-                    reopened!.Controller.Pages.Single(p => p.PageId == "service"));
+                Assert.True(reopened!.SelectPage("service"));
+                var servicePage = Assert.IsType<ServiceSetupPage>(reopened.Controller.ActivePage);
                 servicePage.AutostartChecked = true;
                 Assert.True(reopened.Controller.HasUnsavedChanges);
 
@@ -267,8 +269,8 @@ public sealed class SettingsWiringTests
                 Assert.NotNull(form);
                 Assert.True(form!.IsHandleCreated);
 
-                var servicePage = Assert.IsType<ServiceSetupPage>(
-                    form.Controller.Pages.Single(p => p.PageId == "service"));
+                Assert.True(form.SelectPage("service"));
+                var servicePage = Assert.IsType<ServiceSetupPage>(form.Controller.ActivePage);
                 servicePage.AutostartChecked = true;
                 Assert.True(form.Controller.HasUnsavedChanges);
 
@@ -317,7 +319,8 @@ public sealed class SettingsWiringTests
                 hotkeys,
                 dispatcher,
                 notifications,
-                enableRecovery: false);
+                enableRecovery: false,
+                logDirectory: temp.PathFor("logs"));
 
             Assert.True(host.Start().Success);
 
@@ -456,7 +459,8 @@ public sealed class SettingsWiringTests
                 hotkeys,
                 dispatcher,
                 notifications,
-                enableRecovery: false);
+                enableRecovery: false,
+                logDirectory: temp.PathFor("logs"));
 
             Assert.True(host.Start().Success);
 

@@ -39,7 +39,7 @@ public sealed class AppHostM3WiringTests
             {
                 RepeatGuardWindow = TimeSpan.Zero,
             });
-            using var host = new AppHost(path, hotkeys, dispatcher, sink);
+            using var host = new AppHost(path, hotkeys, dispatcher, sink, logDirectory: Path.Combine(directory, "logs"));
 
             var memberIds = new[] { "mic.off", "camera.off", "bluetooth.off", "wifi.off", "ethernet.off" };
             var entered = 0;
@@ -132,7 +132,7 @@ public sealed class AppHostM3WiringTests
                 PanicTimeout = TimeSpan.FromSeconds(2),
                 RepeatGuardWindow = TimeSpan.Zero,
             });
-            using var host = new AppHost(path, hotkeys, dispatcher, sink);
+            using var host = new AppHost(path, hotkeys, dispatcher, sink, logDirectory: Path.Combine(directory, "logs"));
 
             host.RegisterHandlers(registry =>
             {
@@ -200,7 +200,7 @@ public sealed class AppHostM3WiringTests
                 PanicTimeout = TimeSpan.FromSeconds(2),
                 RepeatGuardWindow = TimeSpan.Zero,
             });
-            using var host = new AppHost(path, hotkeys, dispatcher, sink);
+            using var host = new AppHost(path, hotkeys, dispatcher, sink, logDirectory: Path.Combine(directory, "logs"));
 
             host.RegisterHandlers(registry =>
             {
@@ -285,7 +285,8 @@ public sealed class AppHostM3WiringTests
                         RestoreRequestTimeout = TimeSpan.FromMilliseconds(200),
                         RequirePrivilegedServer = false,
                     },
-                });
+                },
+                logDirectory: Path.Combine(directory, "logs"));
 
             var started = host.Start();
             Assert.True(started.Success);
@@ -336,7 +337,7 @@ public sealed class AppHostM3WiringTests
             {
                 RepeatGuardWindow = TimeSpan.Zero,
             });
-            var host = new AppHost(path, hotkeys, dispatcher, sink);
+            var host = new AppHost(path, hotkeys, dispatcher, sink, logDirectory: Path.Combine(directory, "logs"));
             Assert.True(host.Start().Success);
 
             var changeCount = 0;
@@ -383,7 +384,7 @@ public sealed class AppHostM3WiringTests
                 L2Timeout = TimeSpan.FromMilliseconds(50),
                 RepeatGuardWindow = TimeSpan.Zero,
             });
-            using var host = new AppHost(path, hotkeys, dispatcher, sink, enableRecovery: false);
+            using var host = new AppHost(path, hotkeys, dispatcher, sink, enableRecovery: false, logDirectory: Path.Combine(directory, "logs"));
 
             Assert.True(host.Start().Success);
             Assert.True(host.Handlers.TryResolve(ConfigActionCatalog.PanicRestore, out var defaultHandler));
@@ -433,7 +434,7 @@ public sealed class AppHostM3WiringTests
                 L2Timeout = TimeSpan.FromMilliseconds(150),
                 RepeatGuardWindow = TimeSpan.Zero,
             });
-            using var host = new AppHost(path, hotkeys, dispatcher, sink);
+            using var host = new AppHost(path, hotkeys, dispatcher, sink, logDirectory: Path.Combine(directory, "logs"));
 
             host.RegisterHandlers(registry =>
             {
@@ -527,7 +528,7 @@ public sealed class AppHostM3WiringTests
             {
                 RepeatGuardWindow = TimeSpan.Zero,
             });
-            using var host = new AppHost(path, hotkeys, dispatcher, sink);
+            using var host = new AppHost(path, hotkeys, dispatcher, sink, logDirectory: Path.Combine(directory, "logs"));
             host.RegisterHandlers(registry =>
             {
                 registry.Register(MicActionHandler.OffActionId, micHandler);
@@ -620,7 +621,8 @@ public sealed class AppHostM3WiringTests
                         MaxReconnectDelay = TimeSpan.FromMilliseconds(50),
                         RequirePrivilegedServer = false,
                     },
-                });
+                },
+                logDirectory: Path.Combine(directory, "logs"));
             host.RegisterHandlers(registry =>
             {
                 registry.Register(MicActionHandler.OffActionId, micHandler);
@@ -706,7 +708,8 @@ public sealed class AppHostM3WiringTests
                         RequestTimeout = TimeSpan.FromSeconds(5),
                         RequirePrivilegedServer = false,
                     },
-                });
+                },
+                logDirectory: Path.Combine(directory, "logs"));
 
             host.RegisterHandlers(registry =>
             {

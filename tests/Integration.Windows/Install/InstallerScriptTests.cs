@@ -165,7 +165,8 @@ public sealed class InstallerScriptTests
         var repoRoot = FindRepoRoot();
 
         var buildReleaseContent = File.ReadAllText(Path.Combine(repoRoot, @"installer\build-release.ps1"));
-        Assert.Contains("[string]$Version = '1.0.0'", buildReleaseContent, StringComparison.Ordinal);
+        Assert.Contains("[string]$Version = '1.5.0'", buildReleaseContent, StringComparison.Ordinal);
+        Assert.Contains("PublishReadyToRun=true", buildReleaseContent, StringComparison.Ordinal);
         Assert.Contains("[string]$OutputDir", buildReleaseContent, StringComparison.Ordinal);
         Assert.Contains("[switch]$SkipTests", buildReleaseContent, StringComparison.Ordinal);
         Assert.Contains("DeviceControl.sln", buildReleaseContent, StringComparison.Ordinal);

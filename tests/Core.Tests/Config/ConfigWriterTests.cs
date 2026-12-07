@@ -333,6 +333,26 @@ public sealed class ConfigWriterTests
         Assert.NotEqual((byte)'\r', bytes[^2]);
     }
 
+    [Fact]
+    public void Save_CleansUpStaleOrphanTemporaryFilesOlderThanFiveMinutes_PreservesRecentTempFiles()
+    {
+        using var temp = new TempDirectory();
+        var path = Path.Combine(temp.Root, "config.json");
+        var staleTempPath = Path.Combine(temp.Root, ".config.json.stale1234.tmp");
+        var recentTempPath = Path.Combine(temp.Root, ".config.json.recent5678.tmp");
+
+        File.WriteAllText(staleTempPath, "{stale}");
+        File.WriteAllText(recentTempPath, "{recent}");
+        File.SetLastWriteTimeUtc(staleTempPath, DateTime.UtcNow.AddMinutes(-10));
+        File.SetLastWriteTimeUtc(recentTempPath, DateTime.UtcNow.AddSeconds(-30));
+
+        var save = ConfigWriter.Save(path, CreateConfig(ConfigLogLevel.Info));
+        Assert.True(save.IsSuccess, Describe(save));
+
+        Assert.False(File.Exists(staleTempPath));
+        Assert.True(File.Exists(recentTempPath));
+    }
+
     private static ConfigDocument CreateConfig(ConfigLogLevel level) =>
         new()
         {

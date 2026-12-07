@@ -247,7 +247,8 @@ internal sealed class AcceptanceHost : IDisposable
 
     private AcceptanceHost(
         string configPath,
-        Action<ActionHandlerRegistry>? registerHandlers)
+        Action<ActionHandlerRegistry>? registerHandlers,
+        string? logDirectory)
     {
         Notifications = new RecordingNotificationSink();
         Hotkeys = new RawInputHotkeyProvider(SyntheticPhysicalKeyboard.Instance.IsDown, TimeSpan.FromSeconds(5));
@@ -256,7 +257,9 @@ internal sealed class AcceptanceHost : IDisposable
         {
             RepeatGuardWindow = TimeSpan.Zero,
         });
-        Host = new AppHost(configPath, Hotkeys, Dispatcher, Notifications);
+        var effectiveLogDirectory = logDirectory
+            ?? Path.Combine(Path.GetDirectoryName(Path.GetFullPath(configPath))!, "logs");
+        Host = new AppHost(configPath, Hotkeys, Dispatcher, Notifications, logDirectory: effectiveLogDirectory);
         if (registerHandlers is not null)
         {
             Host.RegisterHandlers(registerHandlers);
@@ -298,8 +301,9 @@ internal sealed class AcceptanceHost : IDisposable
 
     internal static AcceptanceHost Create(
         string configPath,
-        Action<ActionHandlerRegistry>? registerHandlers = null) =>
-        new(configPath, registerHandlers);
+        Action<ActionHandlerRegistry>? registerHandlers = null,
+        string? logDirectory = null) =>
+        new(configPath, registerHandlers, logDirectory);
 
     internal bool PressCtrlAlt(int keyVirtualKey, int keyMakeCode) =>
         SyntheticKeys.PressCtrlAlt(Hotkeys, keyVirtualKey, keyMakeCode);

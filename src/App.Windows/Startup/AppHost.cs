@@ -29,8 +29,6 @@ public sealed class AppHost : IDisposable
 
     public const string UiTrigger = "ui";
 
-    public const string UnavailableBuildLabel = "M3";
-
     public static readonly TimeSpan ReloadWaitTimeout = TimeSpan.FromSeconds(5);
 
     public static readonly TimeSpan RecoveryShutdownTimeout = TimeSpan.FromSeconds(35);
@@ -59,7 +57,8 @@ public sealed class AppHost : IDisposable
     private readonly bool enableRecovery;
     private readonly bool portableMode;
     private readonly AppRecoveryOptions? recoveryOptions;
-    private readonly UnavailableActionHandler unavailable = new(UnavailableBuildLabel);
+    private readonly string? logDirectory;
+    private readonly UnavailableActionHandler unavailable = new();
     private int portableMicNeedsRestore;
     private int portableBluetoothNeedsRestore;
     private readonly List<Action<ActionHandlerRegistry>> explicitRegistrations = new();
@@ -73,11 +72,7 @@ public sealed class AppHost : IDisposable
     private AppLog? log;
     private IDisposable? logSubscription;
     private AppRecoveryReporter? recovery;
-    private IpcClient? cameraClient;
-    private IpcClient? virtualCameraClient;
     private IPrivilegedActionChannel? virtualCameraChannel;
-    private IpcClient? wifiClient;
-    private IpcClient? ethernetClient;
     private ConfigDocument? config;
     private IReadOnlyList<ConfigError> lastErrors = Array.Empty<ConfigError>();
     private int lastWarningCount;
@@ -104,7 +99,8 @@ public sealed class AppHost : IDisposable
         Action<string>? diagnostics = null,
         bool enableRecovery = false,
         bool portableMode = false,
-        AppRecoveryOptions? recoveryOptions = null)
+        AppRecoveryOptions? recoveryOptions = null,
+        string? logDirectory = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(configPath);
         ArgumentNullException.ThrowIfNull(hotkeys);
@@ -123,6 +119,7 @@ public sealed class AppHost : IDisposable
         this.enableRecovery = enableRecovery;
         this.portableMode = portableMode;
         this.recoveryOptions = recoveryOptions;
+        this.logDirectory = logDirectory;
         presenter = new ActionNotificationPresenter(notifications);
         panicHandler = new PanicActionHandler(
             () => Config?.Settings.Panic ?? new ConfigPanic(),
@@ -708,7 +705,22 @@ public sealed class AppHost : IDisposable
             }
 
             StopHotkeysQuietly();
+
+            if (log is null)
+            {
+                try
+                {
+                    log = LoggingFactory.Create(new ConfigLogging(), logDirectory);
+                    logSubscription ??= dispatcher.Subscribe(new ActionLogObserver(log.Logger));
+                }
+                catch (Exception)
+                {
+                    // Startup rejection logging must not block error notification.
+                }
+            }
         }
+
+        TryLog(LogLevel.Error, "Configuration rejected: " + DescribeErrors(errors), "config.rejected");
 
         // On reload the previous configuration, its bindings and its registry stay active on
         // purpose; nothing reports that the refused document was applied. A caller that shows
@@ -877,20 +889,12 @@ public sealed class AppHost : IDisposable
         }
 
         IpcClient? client = null;
-        IpcClient? camClient = null;
-        IpcClient? vcamClient = null;
-        IpcClient? wifiActionClient = null;
-        IpcClient? ethernetActionClient = null;
         AppRecoveryReporter? reporter = null;
         try
         {
             var options = recoveryOptions ?? AppRecoveryOptions.Default;
             var actionClientOptions = options.ClientOptions.WithPersistConnection(false);
             client = new IpcClient(options.ClientOptions, log.Logger);
-            camClient = new IpcClient(actionClientOptions, log.Logger);
-            vcamClient = new IpcClient(actionClientOptions, log.Logger);
-            wifiActionClient = new IpcClient(actionClientOptions, log.Logger);
-            ethernetActionClient = new IpcClient(actionClientOptions, log.Logger);
             reporter = new AppRecoveryReporter(
                 log.Logger,
                 options,
@@ -904,14 +908,13 @@ public sealed class AppHost : IDisposable
                 client: client,
                 persistenceProvider: () => Config?.Settings.EffectivePersistence() ?? ConfigPersistence.Default);
 
-            // Camera and network hardware cuts run in session 0. Dedicated per-family on-demand
-            // non-persistent IpcClient instances let camera, WiFi, and Ethernet run
-            // concurrently during panic.all without serializing behind each other or blocking
-            // heartbeats, and close immediately after each request so they never hold idle
-            // server slots or hit IdleTimeout.
-            var camera = new CameraActionHandler(new IpcActionChannel(camClient, log.Logger, ResolveIpcExecutionOptions));
-            var wifi = new NetworkActionHandler(new IpcActionChannel(wifiActionClient, log.Logger, ResolveIpcExecutionOptions));
-            var ethernet = new NetworkActionHandler(new IpcActionChannel(ethernetActionClient, log.Logger, ResolveIpcExecutionOptions));
+            // Camera, network, and virtual camera actions run in session 0 through one shared
+            // on-demand channel that opens a short-lived non-persistent client per request so
+            // panic.all families run concurrently without holding idle pipe connections.
+            var actionChannel = new IpcActionChannel(actionClientOptions, log.Logger, ResolveIpcExecutionOptions);
+            var camera = new CameraActionHandler(actionChannel);
+            var wifi = new NetworkActionHandler(actionChannel);
+            var ethernet = new NetworkActionHandler(actionChannel);
             RegisterHandlers(registry =>
             {
                 registry.Register(CameraActionHandler.OffActionId, camera);
@@ -927,16 +930,11 @@ public sealed class AppHost : IDisposable
                 registry.Register(NetworkActionHandler.EthernetToggleActionId, ethernet);
             });
 
-            var vcamChannel = new IpcActionChannel(vcamClient, log.Logger, ResolveIpcExecutionOptions);
-            Volatile.Write(ref virtualCameraChannel, vcamChannel);
+            Volatile.Write(ref virtualCameraChannel, actionChannel);
 
             reporter.PersistedFamiliesChanged += OnReporterPersistedFamiliesChanged;
             reporter.ServiceReconciled += OnRecoveryServiceReconciled;
             dispatcher.Completed += reporter.OnCompleted;
-            Volatile.Write(ref cameraClient, camClient);
-            Volatile.Write(ref virtualCameraClient, vcamClient);
-            Volatile.Write(ref wifiClient, wifiActionClient);
-            Volatile.Write(ref ethernetClient, ethernetActionClient);
             Volatile.Write(ref recovery, reporter);
             reporter.Start();
 
@@ -976,15 +974,7 @@ public sealed class AppHost : IDisposable
                     DisposeClientQuietly(client);
                 }
 
-                Volatile.Write(ref cameraClient, null);
-                Volatile.Write(ref virtualCameraClient, null);
                 Volatile.Write(ref virtualCameraChannel, null);
-                Volatile.Write(ref wifiClient, null);
-                Volatile.Write(ref ethernetClient, null);
-                DisposeClientQuietly(camClient);
-                DisposeClientQuietly(vcamClient);
-                DisposeClientQuietly(wifiActionClient);
-                DisposeClientQuietly(ethernetActionClient);
             }
 
             WriteDiagnostic("recovery did not start: " + exception.GetType().Name + ": " + exception.Message);
@@ -995,66 +985,50 @@ public sealed class AppHost : IDisposable
     private void StopRecovery()
     {
         var reporter = Interlocked.Exchange(ref recovery, null);
-        var camClient = Interlocked.Exchange(ref cameraClient, null);
-        var vcamClient = Interlocked.Exchange(ref virtualCameraClient, null);
         Volatile.Write(ref virtualCameraChannel, null);
-        var wifiActionClient = Interlocked.Exchange(ref wifiClient, null);
-        var ethernetActionClient = Interlocked.Exchange(ref ethernetClient, null);
-        if (reporter is null
-            && camClient is null
-            && vcamClient is null
-            && wifiActionClient is null
-            && ethernetActionClient is null)
+        if (reporter is null)
         {
             return;
         }
 
-        if (reporter is not null)
+        try
         {
-            try
-            {
-                reporter.PersistedFamiliesChanged -= OnReporterPersistedFamiliesChanged;
-                reporter.ServiceReconciled -= OnRecoveryServiceReconciled;
-                dispatcher.Completed -= reporter.OnCompleted;
-            }
-            catch (Exception)
-            {
-                // Unsubscribing must not block shutdown.
-            }
-
-            DisarmMicGuard();
-
-            try
-            {
-                using var budget = new CancellationTokenSource(RecoveryShutdownTimeout);
-                reporter.RestoreAndStopAsync(budget.Token).AsTask().GetAwaiter().GetResult();
-            }
-            catch (Exception exception)
-            {
-                WriteDiagnostic(
-                    "recovery clean exit failed: " + exception.GetType().Name + ": " + exception.Message);
-
-                // An unexpected failure must not leave a mechanism changed: the reporter may not
-                // have reached its own last-resort undo.
-                if (reporter.HasLocalChange(AppRecoveryReporter.MicMechanism))
-                {
-                    UndoMicrophoneLocally();
-                }
-
-                if (reporter.HasLocalChange(AppRecoveryReporter.BluetoothMechanism))
-                {
-                    UndoBluetoothLocally();
-                }
-            }
-
-            // A pipe that cannot close must not block exit.
-            DisposeClientQuietly(reporter);
+            reporter.PersistedFamiliesChanged -= OnReporterPersistedFamiliesChanged;
+            reporter.ServiceReconciled -= OnRecoveryServiceReconciled;
+            dispatcher.Completed -= reporter.OnCompleted;
+        }
+        catch (Exception)
+        {
+            // Unsubscribing must not block shutdown.
         }
 
-        DisposeClientQuietly(camClient);
-        DisposeClientQuietly(vcamClient);
-        DisposeClientQuietly(wifiActionClient);
-        DisposeClientQuietly(ethernetActionClient);
+        DisarmMicGuard();
+
+        try
+        {
+            using var budget = new CancellationTokenSource(RecoveryShutdownTimeout);
+            reporter.RestoreAndStopAsync(budget.Token).AsTask().GetAwaiter().GetResult();
+        }
+        catch (Exception exception)
+        {
+            WriteDiagnostic(
+                "recovery clean exit failed: " + exception.GetType().Name + ": " + exception.Message);
+
+            // An unexpected failure must not leave a mechanism changed: the reporter may not
+            // have reached its own last-resort undo.
+            if (reporter.HasLocalChange(AppRecoveryReporter.MicMechanism))
+            {
+                UndoMicrophoneLocally();
+            }
+
+            if (reporter.HasLocalChange(AppRecoveryReporter.BluetoothMechanism))
+            {
+                UndoBluetoothLocally();
+            }
+        }
+
+        // A pipe that cannot close must not block exit.
+        DisposeClientQuietly(reporter);
 
         TraceShutdown("recovery-stopped");
     }
@@ -1319,7 +1293,7 @@ public sealed class AppHost : IDisposable
     {
         if (log is null)
         {
-            log = LoggingFactory.Create(document.Settings.Logging);
+            log = LoggingFactory.Create(document.Settings.Logging, logDirectory);
             logSubscription = dispatcher.Subscribe(new ActionLogObserver(log.Logger));
             log.WriteStartup();
             return;

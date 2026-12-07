@@ -23,7 +23,7 @@ public sealed class FailureVisibilityAcceptanceTests
         // No handler is registered for launch.ghost on purpose: the host must use its
         // UnavailableActionHandler fallback rather than doing nothing or faking success.
         using var harness = AcceptanceHost.Create(configPath);
-        var logPath = Path.Combine(AppPaths.LogDirectory, LoggingFactory.PerProcessFileName());
+        var logPath = Path.Combine(workspace.PathFor("logs"), LoggingFactory.PerProcessFileName());
 
         var started = harness.Host.Start();
         Assert.True(
@@ -44,7 +44,7 @@ public sealed class FailureVisibilityAcceptanceTests
         Assert.Equal(ActionLayer.UserSession, completed.Layer);
         Assert.NotNull(result.Message);
         Assert.Contains(
-            "not available in this build (M3)",
+            "is not available.",
             result.Message!,
             StringComparison.Ordinal);
 
@@ -52,10 +52,10 @@ public sealed class FailureVisibilityAcceptanceTests
         Assert.Contains(
             harness.Notifications.Messages,
             message => message.Message.Contains(
-                "not available in this build (M3)",
+                "is not available.",
                 StringComparison.Ordinal));
 
-        // The product log (AppHost writes to AppPaths.LogDirectory) must carry an error line.
+        // The product log (AppHost writes to the configured logDirectory) must carry an error line.
         var logLine = await ActionLogFile.WaitForActionAsync(logPath, logOffset, "launch.ghost");
         Assert.Equal("error", logLine.Level);
         Assert.Equal(nameof(ActionStatus.Failed), logLine.Result);
@@ -63,7 +63,7 @@ public sealed class FailureVisibilityAcceptanceTests
         Assert.Equal(nameof(ActionLayer.UserSession), logLine.Layer);
         Assert.NotNull(logLine.Message);
         Assert.Contains(
-            "not available in this build (M3)",
+            "is not available.",
             logLine.Message!,
             StringComparison.Ordinal);
         Assert.Equal(ActionLogObserver.EventName, logLine.Event);

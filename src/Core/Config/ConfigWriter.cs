@@ -8,6 +8,9 @@ public static class ConfigWriter
 {
     private const string BackupExtension = ".bak";
     private const string DocumentPath = "$";
+    private static readonly TimeSpan OrphanTempMaxAge = TimeSpan.FromMinutes(5);
+    private const int ReplaceRetryCount = 3;
+    private const int ReplaceRetryDelayMs = 25;
 
     public static ConfigSaveResult Save(string path, ConfigDocument config)
     {
@@ -66,13 +69,14 @@ public static class ConfigWriter
         try
         {
             Directory.CreateDirectory(directory);
+            CleanupOrphanTemporaryFiles(directory, fileName, temporaryPath);
             WriteFlushed(temporaryPath, json + "\n");
 
             if (File.Exists(fullPath))
             {
                 try
                 {
-                    ReplaceWithBackup(temporaryPath, fullPath, backupPath);
+                    RetryTransientIo(() => ReplaceWithBackup(temporaryPath, fullPath, backupPath));
                 }
                 catch (UnauthorizedAccessException)
                 {
@@ -87,7 +91,7 @@ public static class ConfigWriter
             }
             else
             {
-                File.Move(temporaryPath, fullPath);
+                RetryTransientIo(() => File.Move(temporaryPath, fullPath));
             }
 
             return ConfigSaveResult.Ok();
@@ -167,6 +171,55 @@ public static class ConfigWriter
 
         stream.Write(bytes, 0, bytes.Length);
         stream.Flush(flushToDisk: true);
+    }
+
+    private static void RetryTransientIo(Action action)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                action();
+                return;
+            }
+            catch (IOException) when (attempt < ReplaceRetryCount)
+            {
+                Thread.Sleep(ReplaceRetryDelayMs);
+            }
+        }
+    }
+
+    private static void CleanupOrphanTemporaryFiles(
+        string directory,
+        string fileName,
+        string currentTempPath)
+    {
+        var cutoffUtc = DateTime.UtcNow - OrphanTempMaxAge;
+        var pattern = "." + fileName + ".*.tmp";
+        try
+        {
+            foreach (var candidate in Directory.EnumerateFiles(directory, pattern))
+            {
+                if (string.Equals(candidate, currentTempPath, StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                try
+                {
+                    if (File.GetLastWriteTimeUtc(candidate) < cutoffUtc)
+                    {
+                        File.Delete(candidate);
+                    }
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                }
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+        {
+        }
     }
 
     private static void TryDelete(string path)

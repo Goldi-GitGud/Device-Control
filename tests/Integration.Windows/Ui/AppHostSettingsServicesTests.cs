@@ -50,7 +50,8 @@ public sealed class AppHostSettingsServicesTests
             hotkeys,
             dispatcher,
             notifications,
-            enableRecovery: false);
+            enableRecovery: false,
+            logDirectory: temp.PathFor("logs"));
 
         var micHandler = new RecordingActionHandler(ActionHandlerResult.Ok(verifiedState: "muted"));
         host.RegisterHandlers(registry => registry.Register("mic.toggle", micHandler));
@@ -143,7 +144,7 @@ public sealed class AppHostSettingsServicesTests
         var hotkeys = new FakeHotkeyProvider();
         var notifications = new RecordingNotificationSink();
         using var dispatcher = new ActionDispatcher();
-        using var host = new AppHost(configPath, hotkeys, dispatcher, notifications, enableRecovery: false);
+        using var host = new AppHost(configPath, hotkeys, dispatcher, notifications, enableRecovery: false, logDirectory: temp.PathFor("logs"));
         host.Start();
 
         var services = new AppHostSettingsServices(
@@ -184,7 +185,7 @@ public sealed class AppHostSettingsServicesTests
         var hotkeys = new FakeHotkeyProvider();
         var notifications = new RecordingNotificationSink();
         using var dispatcher = new ActionDispatcher();
-        using var host = new AppHost(configPath, hotkeys, dispatcher, notifications, enableRecovery: false);
+        using var host = new AppHost(configPath, hotkeys, dispatcher, notifications, enableRecovery: false, logDirectory: temp.PathFor("logs"));
         host.Start();
 
         File.SetAttributes(configPath, FileAttributes.ReadOnly);
