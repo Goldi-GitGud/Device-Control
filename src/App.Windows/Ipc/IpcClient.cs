@@ -261,10 +261,13 @@ public sealed class IpcClient : IAsyncDisposable
             var decoded = read.Decoded!;
             if (!decoded.IsSuccess)
             {
+                var errorMessage = decoded.Error!.Code == IpcErrorCode.ProtocolMismatch
+                    ? $"DeviceControlService is running an incompatible IPC protocol version ({decoded.Error.Message}). Upgrade the installed service by running tools\\install\\install-service.ps1 (elevated, without -RepairInstalled) or reinstalling."
+                    : "The service sent a frame that breaks the contract: " + decoded.Error.Message;
                 return TransactOutcome.Done(
                     Lost(
                         IpcClientFailureKind.Protocol,
-                        "The service sent a frame that breaks the contract: " + decoded.Error!.Message));
+                        errorMessage));
             }
 
             var response = decoded.Envelope!;

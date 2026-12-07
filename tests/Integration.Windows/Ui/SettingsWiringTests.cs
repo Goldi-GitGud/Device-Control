@@ -175,7 +175,8 @@ public sealed class SettingsWiringTests
                         {
                             discardPromptCalls++;
                             return false;
-                        });
+                        },
+                        themePath: temp.PathFor("theme.json"));
                 });
 
             try
@@ -198,6 +199,7 @@ public sealed class SettingsWiringTests
 
                 first.WindowState = FormWindowState.Minimized;
                 var second = tray.ShowSettings();
+                Application.DoEvents();
                 Assert.Same(first, second);
                 Assert.Equal(1, factoryCalls);
                 Assert.Equal(FormWindowState.Normal, first.WindowState);
@@ -256,7 +258,8 @@ public sealed class SettingsWiringTests
                     {
                         discardPromptCalls++;
                         return false;
-                    }));
+                    },
+                    themePath: temp.PathFor("theme.json")));
 
             try
             {

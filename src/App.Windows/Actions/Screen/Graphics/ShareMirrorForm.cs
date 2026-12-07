@@ -141,7 +141,11 @@ internal sealed unsafe class ShareMirrorForm : Form
                 try
                 {
                     var token = Volatile.Read(ref curtainSessionToken);
-                    var player = new VideoCurtainPlayer(graphicsDevice, validation.NormalizedPath!, diagnostics);
+                    var player = new VideoCurtainPlayer(
+                        graphicsDevice,
+                        validation.NormalizedPath!,
+                        activeVisualOptions.PlayVideoAudio,
+                        diagnostics);
                     player.FrameAvailable += () => DispatchVideoFrame(token);
                     player.PlaybackFailed += msg => DispatchVideoFailure(token, msg);
                     curtainVideoPlayer = player;

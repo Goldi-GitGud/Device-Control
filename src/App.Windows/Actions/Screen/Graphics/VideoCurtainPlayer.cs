@@ -26,6 +26,7 @@ internal sealed unsafe class VideoCurtainPlayer : IDisposable
     internal VideoCurtainPlayer(
         D3D11GraphicsDevice graphicsDevice,
         string filePath,
+        bool playAudio = false,
         Action<string>? diagnostics = null)
     {
         this.graphicsDevice = graphicsDevice ?? throw new ArgumentNullException(nameof(graphicsDevice));
@@ -44,7 +45,7 @@ internal sealed unsafe class VideoCurtainPlayer : IDisposable
             {
                 IsVideoFrameServerEnabled = true,
                 IsLoopingEnabled = true,
-                IsMuted = true,
+                IsMuted = !playAudio,
                 AutoPlay = false,
             };
 

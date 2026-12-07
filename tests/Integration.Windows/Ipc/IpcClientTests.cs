@@ -409,4 +409,48 @@ public sealed class IpcClientTests
 
         Assert.Equal(2, server.Logger.Entries.Count(entry => entry.Event == "ipc.client.connected"));
     }
+
+    [Fact]
+    public async Task ProtocolVersionMismatchReply_ReturnsActionableUpgradeMessage()
+    {
+        var pipeName = UniquePipeName();
+        using var serverPipe = new NamedPipeServerStream(
+            pipeName,
+            PipeDirection.InOut,
+            1,
+            PipeTransmissionMode.Byte,
+            PipeOptions.Asynchronous);
+
+        var serverTask = Task.Run(async () =>
+        {
+            await serverPipe.WaitForConnectionAsync().ConfigureAwait(false);
+            var read = await IpcStreamFraming.ReadAsync(serverPipe, CancellationToken.None).ConfigureAwait(false);
+            Assert.NotNull(read.Decoded?.Envelope);
+            var refusalJson = JsonSerializer.Serialize(
+                new IpcEnvelope
+                {
+                    ProtocolVersion = 3,
+                    CorrelationId = read.Decoded!.Envelope!.CorrelationId,
+                    MessageType = IpcMessageType.Response,
+                    Error = new IpcError
+                    {
+                        Code = IpcErrorCode.ProtocolMismatch,
+                        Message = "Protocol version 4 is not supported; this build speaks version 3.",
+                    },
+                },
+                IpcJson.Options);
+            await serverPipe.WriteAsync(RawFrames.Frame(refusalJson)).ConfigureAwait(false);
+            await serverPipe.FlushAsync().ConfigureAwait(false);
+        });
+
+        await using var client = new IpcClient(OptionsFor(pipeName), new RecordingLogger());
+        var result = await client.StatusAsync(CancellationToken.None);
+        await serverTask;
+
+        Assert.False(result.IsAnswered);
+        Assert.Equal(IpcClientFailureKind.Protocol, result.Failure);
+        Assert.Contains("incompatible IPC protocol version", result.FailureMessage, StringComparison.Ordinal);
+        Assert.Contains(@"tools\install\install-service.ps1", result.FailureMessage, StringComparison.Ordinal);
+        Assert.Contains("without -RepairInstalled", result.FailureMessage, StringComparison.Ordinal);
+    }
 }

@@ -516,6 +516,50 @@ public sealed class AppearancePageTests
         });
     }
 
+    [Fact]
+    public void CurtainVideoSoundCheckBox_TogglesUpdatesSummaryPreservesAcrossPresetAndSaves()
+    {
+        StaTestRunner.Run(() =>
+        {
+            using var dir = new TempUiDirectory("appearance-video-sound");
+            var themePath = dir.PathFor("theme.json");
+            var videoPath = dir.PathFor("loop.mp4");
+            File.WriteAllBytes(
+                videoPath,
+                [0x00, 0x00, 0x00, 0x18, (byte)'f', (byte)'t', (byte)'y', (byte)'p', (byte)'m', (byte)'p', (byte)'4', (byte)'2']);
+
+            var services = new FakeSettingsHostServices();
+            using var page = new AppearancePage(
+                services,
+                themePath,
+                pickCurtainImage: _ => videoPath);
+
+            var chooseCurtainButton = FindControl<Button>(page, "chooseCurtainImageButton");
+            var videoSoundCheck = FindControl<CheckBox>(page, "curtainVideoSoundCheckBox");
+            var summaryLabel = FindControl<Label>(page, "curtainImageSummaryLabel");
+            var presetCombo = FindControl<ComboBox>(page, "presetComboBox");
+
+            Assert.False(videoSoundCheck.Checked);
+            Assert.False(page.CurrentTheme.CurtainVideoPlayAudio);
+
+            chooseCurtainButton.PerformClick();
+            Assert.Contains("Muted", summaryLabel.Text, StringComparison.Ordinal);
+
+            videoSoundCheck.Checked = true;
+            Assert.True(page.CurrentTheme.CurtainVideoPlayAudio);
+            Assert.Contains("Sound on", summaryLabel.Text, StringComparison.Ordinal);
+            Assert.True(page.IsDirty);
+
+            presetCombo.SelectedItem = UiThemePreset.Dark;
+            Assert.True(page.CurrentTheme.CurtainVideoPlayAudio);
+            Assert.True(videoSoundCheck.Checked);
+
+            Assert.True(page.SaveTheme(out var saveError), saveError);
+            var reloaded = UiThemeStore.LoadOrDefault(themePath);
+            Assert.True(reloaded.Theme.CurtainVideoPlayAudio);
+        });
+    }
+
     private sealed class ShareMirrorTestHostServices : ISettingsHostServices
     {
         private readonly FakeSettingsHostServices inner = new();

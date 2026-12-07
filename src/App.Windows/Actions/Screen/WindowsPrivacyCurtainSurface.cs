@@ -388,7 +388,11 @@ public sealed class WindowsPrivacyCurtainSurface : IPrivacyCurtainSurface
         {
             var validation = PrivacyCurtainImageLoader.TryValidateVideo(visualOptions.ImagePath, diagnostics);
             if (validation.IsValid
-                && TryShowVideoOverlaysOnUiThread(screens, validation.NormalizedPath!, visualOptions.ScaleMode))
+                && TryShowVideoOverlaysOnUiThread(
+                    screens,
+                    validation.NormalizedPath!,
+                    visualOptions.ScaleMode,
+                    visualOptions.PlayVideoAudio))
             {
                 ShowHudIfCaptureExcluded(screens, lastImageWarning, isVideoWarning: false);
                 SetActiveState(true);
@@ -423,7 +427,8 @@ public sealed class WindowsPrivacyCurtainSurface : IPrivacyCurtainSurface
     private bool TryShowVideoOverlaysOnUiThread(
         System.Windows.Forms.Screen[] screens,
         string videoPath,
-        CurtainImageScaleMode scaleMode)
+        CurtainImageScaleMode scaleMode,
+        bool playVideoAudio)
     {
         var sessionToken = unchecked(++videoSessionToken);
         activeVideoScaleMode = scaleMode;
@@ -465,7 +470,7 @@ public sealed class WindowsPrivacyCurtainSurface : IPrivacyCurtainSurface
                 }
             }
 
-            player = new VideoCurtainPlayer(device, videoPath, diagnostics);
+            player = new VideoCurtainPlayer(device, videoPath, playVideoAudio, diagnostics);
             player.FrameAvailable += () => DispatchVideoFrameToUi(sessionToken);
             player.PlaybackFailed += message => DispatchVideoFailureToUi(sessionToken, message);
 

@@ -147,11 +147,75 @@ public sealed class CameraActionChannelTests
         Assert.Empty(executor.Calls);
     }
 
+    [Theory]
+    [InlineData("camera.off", "camera", @"USB\VID_046D\CAM_1", true, false)]
+    [InlineData("vcam.off", "vcam", @"SWD\DRIVER\OBS_VCAM", false, true)]
+    [InlineData("wifi.off", "wifi", "{GUID-WIFI-1}", false, false)]
+    [InlineData("ethernet.off", "ethernet", @"PCI\VEN_8086\ETH_1", true, true)]
+    public async Task IpcV4_CameraVcamWifiAndEthernetActions_RoundTripWithTargetDeviceAndPersistence(
+        string actionId,
+        string deviceKey,
+        string targetDevice,
+        bool persistOnCleanExit,
+        bool persistOnReboot)
+    {
+        var executor = new StubExecutor { OwnsAllSupportedActions = true };
+        executor.Handler = (cmd, _) => ValueTask.FromResult(new ActionCommandOutcome
+        {
+            Mechanism = "device-disable",
+            Result = new ActionHandlerResult
+            {
+                Status = ActionStatus.Ok,
+                VerifiedState = "disabled",
+                Message = $"{cmd.ActionId} verified disabled.",
+                Items =
+                [
+                    new ActionItemResult
+                    {
+                        ItemId = cmd.TargetDevice ?? "auto",
+                        Status = ActionStatus.Ok,
+                        PriorState = "enabled",
+                        VerifiedState = "disabled",
+                        Message = "disabled",
+                    },
+                ],
+            },
+        });
+
+        await using var server = await RunningIpcServer.StartAsync(actions: () => executor);
+        await using var client = NewClient(server);
+        var channel = new IpcActionChannel(client, new RecordingLogger());
+
+        var result = await channel.ExecuteAsync(
+            actionId,
+            "hotkey",
+            new IpcActionExecutionOptions
+            {
+                TargetDevice = targetDevice,
+                PersistOnCleanExit = persistOnCleanExit,
+                PersistOnReboot = persistOnReboot,
+            },
+            CancellationToken.None);
+
+        Assert.Equal(ActionStatus.Ok, result.Status);
+        Assert.Equal("disabled", result.VerifiedState);
+
+        var command = Assert.Single(executor.Calls);
+        Assert.Equal(actionId, command.ActionId);
+        Assert.Equal("hotkey", command.Trigger);
+        Assert.Equal(targetDevice, command.TargetDevice);
+        Assert.Equal(persistOnCleanExit, command.PersistOnCleanExit);
+        Assert.Equal(persistOnReboot, command.PersistOnReboot);
+        _ = deviceKey;
+    }
+
     private sealed class StubExecutor : IActionCommandExecutor
     {
         public List<ActionCommand> Calls { get; } = [];
 
         public bool OwnsFamily { get; set; } = true;
+
+        public bool OwnsAllSupportedActions { get; set; }
 
         public Func<ActionCommand, CancellationToken, ValueTask<ActionCommandOutcome>>? Handler
         {
@@ -160,7 +224,7 @@ public sealed class CameraActionChannelTests
         }
 
         public bool CanExecute(string actionId) =>
-            OwnsFamily && actionId.StartsWith("camera.", StringComparison.Ordinal);
+            OwnsAllSupportedActions || (OwnsFamily && actionId.StartsWith("camera.", StringComparison.Ordinal));
 
         public ValueTask<ActionCommandOutcome> ExecuteAsync(
             ActionCommand command,

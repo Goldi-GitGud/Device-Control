@@ -73,6 +73,8 @@ public sealed record UiTheme
 
     public string? ShareMirrorMonitorDeviceName { get; init; }
 
+    public bool CurtainVideoPlayAudio { get; init; } = false;
+
     [JsonIgnore]
     public bool IsDark =>
         Preset == UiThemePreset.Dark ||

@@ -41,6 +41,7 @@ public sealed class AppearancePage : SettingsPageBase
     private readonly Button clearCurtainImageButton;
     private readonly ComboBox curtainScaleComboBox;
     private readonly ComboBox curtainMonitorScopeComboBox;
+    private readonly CheckBox curtainVideoSoundCheckBox;
     private readonly Label curtainImageSummaryLabel;
     private readonly Dictionary<string, ColorRowControls> colorRows = new(StringComparer.Ordinal);
 
@@ -352,6 +353,21 @@ public sealed class AppearancePage : SettingsPageBase
         });
         curtainMonitorScopeComboBox.SelectedIndexChanged += OnCurtainMonitorScopeSelectedIndexChanged;
 
+        curtainVideoSoundCheckBox = new CheckBox
+        {
+            Name = "curtainVideoSoundCheckBox",
+            Text = "Video sound",
+            AccessibleName = "Play Privacy Curtain video sound",
+            AutoSize = true,
+            Anchor = AnchorStyles.Left,
+            Margin = new Padding(8, 4, 0, 2),
+            TabIndex = 7,
+        };
+        curtainVideoSoundCheckBox.CheckedChanged += OnCurtainVideoSoundCheckedChanged;
+        toolTip.SetToolTip(
+            curtainVideoSoundCheckBox,
+            "Play audio from looping .mp4/.webm Privacy Curtain videos (muted when unchecked).");
+
         curtainImageSummaryLabel = new Label
         {
             Name = "curtainImageSummaryLabel",
@@ -367,6 +383,7 @@ public sealed class AppearancePage : SettingsPageBase
         curtainButtonsFlow.Controls.Add(clearCurtainImageButton);
         curtainButtonsFlow.Controls.Add(curtainScaleComboBox);
         curtainButtonsFlow.Controls.Add(curtainMonitorScopeComboBox);
+        curtainButtonsFlow.Controls.Add(curtainVideoSoundCheckBox);
 
         curtainControlsTable.Controls.Add(curtainButtonsFlow, 0, 0);
         curtainControlsTable.Controls.Add(curtainImageSummaryLabel, 0, 1);
@@ -864,6 +881,7 @@ public sealed class AppearancePage : SettingsPageBase
             clearCurtainImageButton.Click -= OnClearCurtainImageClicked;
             curtainScaleComboBox.SelectedIndexChanged -= OnCurtainScaleSelectedIndexChanged;
             curtainMonitorScopeComboBox.SelectedIndexChanged -= OnCurtainMonitorScopeSelectedIndexChanged;
+            curtainVideoSoundCheckBox.CheckedChanged -= OnCurtainVideoSoundCheckedChanged;
             shareMirrorButton.Click -= OnShareMirrorClicked;
             shareMirrorMonitorComboBox.SelectedIndexChanged -= OnShareMirrorMonitorSelectedIndexChanged;
             resetToSystemButton.Click -= OnResetToSystemClicked;
@@ -899,6 +917,7 @@ public sealed class AppearancePage : SettingsPageBase
                 CurtainImageScaleMode = CurrentTheme.CurtainImageScaleMode,
                 CurtainMonitorScope = CurrentTheme.CurtainMonitorScope,
                 ShareMirrorMonitorDeviceName = CurrentTheme.ShareMirrorMonitorDeviceName,
+                CurtainVideoPlayAudio = CurrentTheme.CurtainVideoPlayAudio,
             };
 
         ApplyLiveUserEdit(updated, raisePreviewIfValid: true);
@@ -986,6 +1005,21 @@ public sealed class AppearancePage : SettingsPageBase
         var updated = CurrentTheme with
         {
             CurtainMonitorScope = monitorScope,
+        };
+
+        ApplyLiveUserEdit(updated, raisePreviewIfValid: true);
+    }
+
+    private void OnCurtainVideoSoundCheckedChanged(object? sender, EventArgs e)
+    {
+        if (IsLoading || isSyncingUi)
+        {
+            return;
+        }
+
+        var updated = CurrentTheme with
+        {
+            CurtainVideoPlayAudio = curtainVideoSoundCheckBox.Checked,
         };
 
         ApplyLiveUserEdit(updated, raisePreviewIfValid: true);
@@ -1235,8 +1269,12 @@ public sealed class AppearancePage : SettingsPageBase
             fontSummaryLabel.Text = FormatFontSummary(theme.FontFamily, theme.FontSize);
             curtainScaleComboBox.SelectedItem = theme.CurtainImageScaleMode;
             curtainMonitorScopeComboBox.SelectedItem = theme.CurtainMonitorScope;
+            curtainVideoSoundCheckBox.Checked = theme.CurtainVideoPlayAudio;
             clearCurtainImageButton.Enabled = !string.IsNullOrWhiteSpace(theme.CurtainImagePath);
-            curtainImageSummaryLabel.Text = FormatCurtainSummary(theme.CurtainImagePath, theme.CurtainImageScaleMode);
+            curtainImageSummaryLabel.Text = FormatCurtainSummary(
+                theme.CurtainImagePath,
+                theme.CurtainImageScaleMode,
+                theme.CurtainVideoPlayAudio);
             PopulateShareMirrorMonitors(theme.ShareMirrorMonitorDeviceName);
             SyncShareMirrorButtonText();
 
@@ -1432,7 +1470,10 @@ public sealed class AppearancePage : SettingsPageBase
             : familyText;
     }
 
-    private static string FormatCurtainSummary(string? path, CurtainImageScaleMode scaleMode)
+    private static string FormatCurtainSummary(
+        string? path,
+        CurtainImageScaleMode scaleMode,
+        bool playVideoAudio)
     {
         if (string.IsNullOrWhiteSpace(path))
         {
@@ -1458,7 +1499,8 @@ public sealed class AppearancePage : SettingsPageBase
 
         if (PrivacyCurtainImageLoader.IsSupportedVideoExtension(trimmed))
         {
-            return $"{fileName} (Video, {scaleMode})";
+            var audioLabel = playVideoAudio ? "Sound on" : "Muted";
+            return $"{fileName} (Video, {scaleMode}, {audioLabel})";
         }
 
         return string.Equals(Path.GetExtension(trimmed), ".gif", StringComparison.OrdinalIgnoreCase)

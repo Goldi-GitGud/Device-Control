@@ -6,10 +6,11 @@ namespace DeviceControl.App.Windows.Actions.Screen;
 public sealed record PrivacyCurtainVisualOptions(
     string? ImagePath,
     CurtainImageScaleMode ScaleMode,
-    CurtainMonitorScope MonitorScope = CurtainMonitorScope.AllMonitors)
+    CurtainMonitorScope MonitorScope = CurtainMonitorScope.AllMonitors,
+    bool PlayVideoAudio = false)
 {
     public static PrivacyCurtainVisualOptions DefaultBlack { get; } =
-        new(null, CurtainImageScaleMode.Fit, CurtainMonitorScope.AllMonitors);
+        new(null, CurtainImageScaleMode.Fit, CurtainMonitorScope.AllMonitors, false);
 
     public static PrivacyCurtainVisualOptions LoadFromThemePath(string themePath)
     {
@@ -19,7 +20,8 @@ public sealed record PrivacyCurtainVisualOptions(
             return new PrivacyCurtainVisualOptions(
                 result.Theme.CurtainImagePath,
                 result.Theme.CurtainImageScaleMode,
-                result.Theme.CurtainMonitorScope);
+                result.Theme.CurtainMonitorScope,
+                result.Theme.CurtainVideoPlayAudio);
         }
         catch (Exception)
         {

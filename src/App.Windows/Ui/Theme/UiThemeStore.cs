@@ -134,6 +134,7 @@ public static class UiThemeStore
             CurtainImageScaleMode = dto.CurtainImageScaleMode ?? baseTheme.CurtainImageScaleMode,
             CurtainMonitorScope = dto.CurtainMonitorScope ?? baseTheme.CurtainMonitorScope,
             ShareMirrorMonitorDeviceName = dto.ShareMirrorMonitorDeviceName,
+            CurtainVideoPlayAudio = dto.CurtainVideoPlayAudio ?? baseTheme.CurtainVideoPlayAudio,
         };
 
         var errors = UiThemeColors.Validate(merged);
@@ -269,5 +270,6 @@ public static class UiThemeStore
         public CurtainImageScaleMode? CurtainImageScaleMode { get; set; }
         public CurtainMonitorScope? CurtainMonitorScope { get; set; }
         public string? ShareMirrorMonitorDeviceName { get; set; }
+        public bool? CurtainVideoPlayAudio { get; set; }
     }
 }

@@ -179,6 +179,34 @@ public sealed class PrivacyCurtainVideoTests
         Assert.Null(surface.LastImageWarning);
     }
 
+    [Fact]
+    public void CurtainVideoPlayAudio_DefaultsMutedAndRoundTripsThroughThemeAndVisualOptions()
+    {
+        using var dir = new TempCurtainDirectory();
+        var themePath = dir.PathFor("theme.json");
+        var videoPath = dir.PathFor("backdrop.mp4");
+        File.WriteAllBytes(
+            videoPath,
+            [0x00, 0x00, 0x00, 0x18, (byte)'f', (byte)'t', (byte)'y', (byte)'p', (byte)'m', (byte)'p', (byte)'4', (byte)'2']);
+
+        Assert.False(UiTheme.SystemDefault.CurtainVideoPlayAudio);
+        Assert.False(PrivacyCurtainVisualOptions.DefaultBlack.PlayVideoAudio);
+
+        var enabledTheme = UiTheme.Dark with
+        {
+            CurtainImagePath = videoPath,
+            CurtainVideoPlayAudio = true,
+        };
+        UiThemeStore.Save(themePath, enabledTheme);
+
+        var reloaded = UiThemeStore.LoadOrDefault(themePath);
+        Assert.True(reloaded.LoadedFromFile, reloaded.Warning);
+        Assert.True(reloaded.Theme.CurtainVideoPlayAudio);
+
+        var options = PrivacyCurtainVisualOptions.LoadFromThemePath(themePath);
+        Assert.True(options.PlayVideoAudio);
+    }
+
     private sealed class TempCurtainDirectory : IDisposable
     {
         public TempCurtainDirectory()
