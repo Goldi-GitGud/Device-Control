@@ -91,15 +91,26 @@ public static class TrayStatus
             && snapshot.DegradedHandlerCount == 0)
         {
             var prefix = snapshot.IsPortableMode ? "Portable | " : string.Empty;
-            if (snapshot.PersistedFamilies is { Count: > 0 })
+            var hasPersisted = snapshot.PersistedFamilies is { Count: > 0 };
+            var summary = snapshot.DeviceStatusSummary?.Trim();
+            var hasActiveSummary = !string.IsNullOrWhiteSpace(summary)
+                && !string.Equals(summary, "Devices: none off", StringComparison.Ordinal)
+                && !string.Equals(summary, "Devices: all on", StringComparison.Ordinal);
+
+            if (hasPersisted && hasActiveSummary)
             {
-                var persistedText = $"{prefix}Persisted OFF: {FormatPersistedFamilies(snapshot.PersistedFamilies)}";
+                var combined = $"{prefix}{summary} | Stay off: {FormatShortPersistedFamilies(snapshot.PersistedFamilies!)}";
+                return Truncate(combined, TooltipMaxLength);
+            }
+
+            if (hasPersisted)
+            {
+                var persistedText = $"{prefix}Persisted OFF: {FormatPersistedFamilies(snapshot.PersistedFamilies!)}";
                 return Truncate(persistedText, TooltipMaxLength);
             }
 
-            if (!string.IsNullOrWhiteSpace(snapshot.DeviceStatusSummary))
+            if (!string.IsNullOrWhiteSpace(summary))
             {
-                var summary = snapshot.DeviceStatusSummary.Trim();
                 var tooltip = snapshot.TriggerCount > 0
                     ? $"{prefix}Hotkeys ({snapshot.TriggerCount}) | {summary}"
                     : $"{prefix}{summary}";
@@ -118,6 +129,17 @@ public static class TrayStatus
             "bluetooth" => "Bluetooth",
             "wifi" => "WiFi",
             "ethernet" => "Ethernet",
+            _ => f,
+        }));
+
+    private static string FormatShortPersistedFamilies(IReadOnlyList<string> families) =>
+        string.Join(", ", families.Select(static f => f switch
+        {
+            "mic" or "microphone" => "Mic",
+            "camera" => "Cam",
+            "bluetooth" => "BT",
+            "wifi" => "WiFi",
+            "ethernet" => "Eth",
             _ => f,
         }));
 

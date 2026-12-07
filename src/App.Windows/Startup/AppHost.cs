@@ -655,6 +655,11 @@ public sealed class AppHost : IDisposable
             lastDegradedCount = rebuild.DegradedCount;
         }
 
+        if (isReload)
+        {
+            Volatile.Read(ref recovery)?.SyncPersistenceFromConfig();
+        }
+
         WriteDiagnostic(
             $"configuration applied; triggers={document.Triggers.Count}; hotkeysRunning={hotkeyStart.Running}; "
             + $"warnings={warnings.Count}; degradedHandlers={rebuild.DegradedCount}");

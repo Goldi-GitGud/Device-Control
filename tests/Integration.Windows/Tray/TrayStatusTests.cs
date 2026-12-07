@@ -186,4 +186,41 @@ public sealed class TrayStatusTests
             privacyCurtainActive: false,
             hasPersistedOff: true));
     }
+
+    [Fact]
+    public void Tooltip_CombinesActiveDeviceSummaryWithPersistedFamiliesWithinLimit()
+    {
+        var activeAndPersisted = TrayStatus.Tooltip(new TrayStatusSnapshot(
+            ConfigValid: true,
+            TriggerCount: 4,
+            HotkeysRunning: true,
+            ConfigErrorCount: 0,
+            DeviceStatusSummary: "Off: Mic, Cam",
+            PersistedFamilies: new[] { "mic" }));
+
+        Assert.Equal("Off: Mic, Cam | Stay off: Mic", activeAndPersisted);
+        Assert.True(activeAndPersisted.Length <= TrayStatus.TooltipMaxLength, activeAndPersisted);
+
+        var noneOffWithPersisted = TrayStatus.Tooltip(new TrayStatusSnapshot(
+            ConfigValid: true,
+            TriggerCount: 4,
+            HotkeysRunning: true,
+            ConfigErrorCount: 0,
+            DeviceStatusSummary: "Devices: none off",
+            PersistedFamilies: new[] { "mic" }));
+
+        Assert.Equal("Persisted OFF: Microphone", noneOffWithPersisted);
+
+        var portableCombined = TrayStatus.Tooltip(new TrayStatusSnapshot(
+            ConfigValid: true,
+            TriggerCount: 2,
+            HotkeysRunning: true,
+            ConfigErrorCount: 0,
+            DeviceStatusSummary: "Off: Mic, Cam",
+            IsPortableMode: true,
+            PersistedFamilies: new[] { "mic" }));
+
+        Assert.Equal("Portable | Off: Mic, Cam | Stay off: Mic", portableCombined);
+        Assert.True(portableCombined.Length <= TrayStatus.TooltipMaxLength, portableCombined);
+    }
 }

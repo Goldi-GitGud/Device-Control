@@ -143,6 +143,59 @@ public sealed class AppRecoveryReporter : IAsyncDisposable
         }
     }
 
+    public void SyncPersistenceFromConfig()
+    {
+        if (Volatile.Read(ref disposed) != 0 || Volatile.Read(ref started) == 0)
+        {
+            return;
+        }
+
+        var enqueued = false;
+        lock (gate)
+        {
+            var targets = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var mechanism in locallyChanged)
+            {
+                if (string.Equals(mechanism, MicMechanism, StringComparison.Ordinal)
+                    || string.Equals(mechanism, BluetoothMechanism, StringComparison.Ordinal))
+                {
+                    targets.Add(mechanism);
+                }
+            }
+
+            foreach (var family in persistedFamilies)
+            {
+                var normalized = string.Equals(family, "microphone", StringComparison.OrdinalIgnoreCase)
+                    ? MicMechanism
+                    : family.ToLowerInvariant();
+                if (string.Equals(normalized, MicMechanism, StringComparison.Ordinal)
+                    || string.Equals(normalized, BluetoothMechanism, StringComparison.Ordinal))
+                {
+                    targets.Add(normalized);
+                }
+            }
+
+            foreach (var mechanism in targets)
+            {
+                if (pending.TryGetValue(mechanism, out var existing) && !existing.RestoreRequired)
+                {
+                    continue;
+                }
+
+                var updated = string.Equals(mechanism, MicMechanism, StringComparison.Ordinal)
+                    ? Record(MicActionHandler.OffActionId)
+                    : RecordBluetooth(BluetoothActionHandler.OffActionId);
+                pending[mechanism] = updated with { Version = ++nextVersion };
+                enqueued = true;
+            }
+        }
+
+        if (enqueued)
+        {
+            wake.Release();
+        }
+    }
+
     public async ValueTask<RecoveryRestoreOutcome> RestoreAllAsync(
         CancellationToken cancellationToken)
     {

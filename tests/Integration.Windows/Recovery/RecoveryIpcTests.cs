@@ -1,6 +1,9 @@
 using System.Text.Json;
 using DeviceControl.App.Windows.Ipc;
+using DeviceControl.App.Windows.Recovery;
+using DeviceControl.Core.Actions;
 using DeviceControl.Core.Ipc;
+using DeviceControl.Core.Models;
 using DeviceControl.Integration.Windows.Ipc;
 using DeviceControl.Integration.Windows.State;
 using DeviceControl.Service.Windows.Recovery;
@@ -213,5 +216,92 @@ public sealed class RecoveryIpcTests
         Assert.Equal(0, manualResult.Persisted);
         Assert.Equal(0, manualResult.Remaining);
         Assert.Single(harness.Mic.Calls);
+    }
+
+    [Fact]
+    public async Task SyncPersistenceFromConfig_UpdatesStateAndClearsPersistedFamiliesWhenStayOffUnchecked()
+    {
+        using var harness = new RecoveryHarness();
+        await harness.Coordinator.InitializeAsync();
+        await using var server = await RunningIpcServer.StartAsync(
+            recovery: () => harness.Coordinator);
+
+        var persistCleanExit = true;
+        var reporterOptions = new AppRecoveryOptions
+        {
+            HeartbeatInterval = TimeSpan.FromMilliseconds(50),
+            RecordRetryInterval = TimeSpan.FromMilliseconds(20),
+            MaxRecordRetryInterval = TimeSpan.FromMilliseconds(100),
+            ClientOptions = new IpcClientOptions
+            {
+                PipeName = server.PipeName,
+                ConnectTimeout = TimeSpan.FromSeconds(2),
+                RequestTimeout = TimeSpan.FromSeconds(5),
+                InitialReconnectDelay = TimeSpan.FromMilliseconds(10),
+                MaxReconnectDelay = TimeSpan.FromMilliseconds(50),
+                RequirePrivilegedServer = false,
+            },
+        };
+
+        await using var reporter = new AppRecoveryReporter(
+            new RecordingLogger(),
+            reporterOptions,
+            persistenceProvider: () => new ConfigPersistence
+            {
+                Mic = new ConfigFamilyPersistence { StayOffOnCleanExit = persistCleanExit },
+            });
+
+        reporter.Start();
+        reporter.OnCompleted(new ActionCompleted
+        {
+            Timestamp = DateTimeOffset.UtcNow,
+            ActionId = "mic.off",
+            DeviceKey = "mic",
+            Trigger = "hotkey",
+            Layer = ActionLayer.UserSession,
+            Duration = TimeSpan.Zero,
+            Result = new ActionResult
+            {
+                ActionId = "mic.off",
+                DeviceKey = "mic",
+                Layer = ActionLayer.UserSession,
+                Status = ActionStatus.Ok,
+                Mechanism = "endpoint-mute",
+                Duration = TimeSpan.Zero,
+                Items =
+                [
+                    new ActionItemResult
+                    {
+                        ItemId = "ep",
+                        Status = ActionStatus.Ok,
+                        PriorState = "unmuted",
+                        VerifiedState = "muted",
+                    },
+                ],
+            },
+        });
+
+        var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(10);
+        while (!reporter.PersistedFamilies.Contains("mic", StringComparer.OrdinalIgnoreCase))
+        {
+            Assert.True(DateTime.UtcNow < deadline, "Timed out waiting for persisted mic family.");
+            await Task.Delay(20);
+        }
+
+        persistCleanExit = false;
+        reporter.SyncPersistenceFromConfig();
+
+        deadline = DateTime.UtcNow + TimeSpan.FromSeconds(10);
+        while (reporter.PersistedFamilies.Count > 0)
+        {
+            Assert.True(DateTime.UtcNow < deadline, "Timed out waiting for persisted families to clear.");
+            await Task.Delay(20);
+        }
+
+        var loaded = await harness.Store.LoadAsync(CancellationToken.None);
+        Assert.NotNull(loaded.Document);
+        var entry = Assert.Single(loaded.Document!.Mechanisms);
+        Assert.Equal("mic", entry.Mechanism);
+        Assert.False(entry.PersistOnCleanExit);
     }
 }
