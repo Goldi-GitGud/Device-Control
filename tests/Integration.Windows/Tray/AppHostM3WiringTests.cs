@@ -2,6 +2,8 @@ using System.Collections.Concurrent;
 using DeviceControl.App.Windows.Actions.Camera;
 using DeviceControl.App.Windows.Actions.Mic;
 using DeviceControl.App.Windows.Actions.Network;
+using DeviceControl.App.Windows.Ipc;
+using DeviceControl.App.Windows.Recovery;
 using DeviceControl.App.Windows.Startup;
 using DeviceControl.Core.Actions;
 using DeviceControl.Core.Audio;
@@ -10,7 +12,10 @@ using DeviceControl.Core.Hotkeys;
 using DeviceControl.Core.Models;
 using DeviceControl.Core.Panic;
 using DeviceControl.Core.Status;
+using DeviceControl.Integration.Windows.Ipc;
 using DeviceControl.Integration.Windows.Mic;
+using DeviceControl.Integration.Windows.Recovery;
+using DeviceControl.Service.Windows.State;
 using Xunit;
 
 namespace DeviceControl.Integration.Windows.Tray;
@@ -268,7 +273,19 @@ public sealed class AppHostM3WiringTests
                 dispatcher,
                 sink,
                 diagnostics: diagnostics.Write,
-                enableRecovery: true);
+                enableRecovery: true,
+                recoveryOptions: new AppRecoveryOptions
+                {
+                    HeartbeatInterval = TimeSpan.FromSeconds(30),
+                    ClientOptions = new IpcClientOptions
+                    {
+                        PipeName = "DeviceControl.test." + Guid.NewGuid().ToString("N"),
+                        ConnectTimeout = TimeSpan.FromMilliseconds(100),
+                        RequestTimeout = TimeSpan.FromMilliseconds(200),
+                        RestoreRequestTimeout = TimeSpan.FromMilliseconds(200),
+                        RequirePrivilegedServer = false,
+                    },
+                });
 
             var started = host.Start();
             Assert.True(started.Success);
@@ -536,6 +553,207 @@ public sealed class AppHostM3WiringTests
             micHandler.RunGuardNow();
 
             Assert.False(endpoint.IsMuted);
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task ServiceSideRestoreWhileAlive_DisarmsMicGuardUnmutesRaceReMuteAndClearsStatusTracker()
+    {
+        var directory = NewTempDirectory();
+        try
+        {
+            var path = Path.Combine(directory, "config.json");
+            File.WriteAllText(path, PanicConfigJson(
+                includes: ["mic"],
+                triggers: [("Ctrl+Alt+M", MicActionHandler.OffActionId)]));
+
+            var source = new FakeCaptureEndpointSource();
+            var endpoint = new FakeCaptureEndpoint("ep-a");
+            source.Endpoints.Add(endpoint);
+            using var micHandler = new MicActionHandler(
+                source,
+                guardInterval: TimeSpan.Zero,
+                mute: new CaptureEndpointMute(TimeSpan.Zero, TimeSpan.FromMilliseconds(1), TimeSpan.Zero, _ => { }));
+
+            using var harness = new RecoveryHarness();
+            await harness.Coordinator.InitializeAsync();
+
+            harness.AnswerMic(_ =>
+            {
+                endpoint.ForceState(false);
+                // Reproduce the 0-10s race where the 2-second mic guard fires right after
+                // service-side unmute before the next heartbeat reconciles the app.
+                micHandler.RunGuardNow();
+                return RestoreAttempt.Restored("unmuted 1 endpoint");
+            });
+
+            await using var server = await RunningIpcServer.StartAsync(
+                recovery: () => harness.Coordinator);
+
+            var hotkeys = new FakeHotkeyProvider();
+            var sink = new RecordingNotificationSink();
+            using var dispatcher = new ActionDispatcher(new ActionDispatcherOptions
+            {
+                RepeatGuardWindow = TimeSpan.Zero,
+            });
+            using var host = new AppHost(
+                path,
+                hotkeys,
+                dispatcher,
+                sink,
+                enableRecovery: true,
+                recoveryOptions: new AppRecoveryOptions
+                {
+                    HeartbeatInterval = TimeSpan.FromMilliseconds(50),
+                    RecordRetryInterval = TimeSpan.FromMilliseconds(20),
+                    MaxRecordRetryInterval = TimeSpan.FromMilliseconds(100),
+                    ClientOptions = new IpcClientOptions
+                    {
+                        PipeName = server.PipeName,
+                        ConnectTimeout = TimeSpan.FromSeconds(2),
+                        RequestTimeout = TimeSpan.FromSeconds(5),
+                        InitialReconnectDelay = TimeSpan.FromMilliseconds(10),
+                        MaxReconnectDelay = TimeSpan.FromMilliseconds(50),
+                        RequirePrivilegedServer = false,
+                    },
+                });
+            host.RegisterHandlers(registry =>
+            {
+                registry.Register(MicActionHandler.OffActionId, micHandler);
+                registry.Register(MicActionHandler.OnActionId, micHandler);
+                registry.Register(MicActionHandler.ToggleActionId, micHandler);
+            });
+
+            Assert.True(host.Start().Success);
+
+            hotkeys.Raise(HotkeyParser.Parse("Ctrl+Alt+M"), MicActionHandler.OffActionId);
+
+            await WaitUntilAsync(
+                () => endpoint.IsMuted && harness.Coordinator.Snapshot().PendingCount == 1,
+                "mic.off to record on the service");
+
+            var report = await harness.Coordinator.RestoreAllAsync("watchdog-timeout", CancellationToken.None);
+            Assert.True(report.IsComplete);
+            Assert.True(endpoint.IsMuted);
+
+            await WaitUntilAsync(
+                () => !endpoint.IsMuted
+                    && host.StatusTracker.GetFamily(ConfigDeviceKind.Microphone).State == VerifiedActionState.On,
+                "heartbeat reconciliation to disarm guard, unmute race re-mute, and update StatusTracker");
+
+            micHandler.RunGuardNow();
+            Assert.False(endpoint.IsMuted);
+
+            host.Shutdown();
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task Shutdown_DrainsInFlightDispatcherActionBeforeCleanExitRestore()
+    {
+        var directory = NewTempDirectory();
+        try
+        {
+            var path = Path.Combine(directory, "config.json");
+            File.WriteAllText(path, PanicConfigJson(
+                includes: ["mic"],
+                triggers: [("Ctrl+Alt+M", MicActionHandler.OffActionId)]));
+
+            var actionStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var releaseAction = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var endpointMuted = false;
+
+            using var harness = new RecoveryHarness();
+            await harness.Coordinator.InitializeAsync();
+            harness.AnswerMic(_ =>
+            {
+                endpointMuted = false;
+                return RestoreAttempt.Restored("unmuted 1 endpoint");
+            });
+
+            await using var server = await RunningIpcServer.StartAsync(
+                recovery: () => harness.Coordinator);
+
+            var hotkeys = new FakeHotkeyProvider();
+            var sink = new RecordingNotificationSink();
+            using var dispatcher = new ActionDispatcher(new ActionDispatcherOptions
+            {
+                RepeatGuardWindow = TimeSpan.Zero,
+            });
+            using var host = new AppHost(
+                path,
+                hotkeys,
+                dispatcher,
+                sink,
+                enableRecovery: true,
+                recoveryOptions: new AppRecoveryOptions
+                {
+                    HeartbeatInterval = TimeSpan.FromMilliseconds(50),
+                    RecordRetryInterval = TimeSpan.FromMilliseconds(20),
+                    MaxRecordRetryInterval = TimeSpan.FromMilliseconds(100),
+                    ClientOptions = new IpcClientOptions
+                    {
+                        PipeName = server.PipeName,
+                        ConnectTimeout = TimeSpan.FromSeconds(2),
+                        RequestTimeout = TimeSpan.FromSeconds(5),
+                        RequirePrivilegedServer = false,
+                    },
+                });
+
+            host.RegisterHandlers(registry =>
+            {
+                var offHandler = new DelegateActionHandler("endpoint-mute", async (_, _) =>
+                {
+                    actionStarted.TrySetResult();
+                    await releaseAction.Task.ConfigureAwait(false);
+                    endpointMuted = true;
+                    return ActionHandlerResult.FromItems(
+                        "muted 1/1 endpoint(s)",
+                        [
+                            new ActionItemResult
+                            {
+                                ItemId = "ep-a",
+                                Status = ActionStatus.Ok,
+                                PriorState = "unmuted",
+                                VerifiedState = "muted",
+                                Message = "muted",
+                            },
+                        ],
+                        "MIC off (endpoint-mute)");
+                });
+                var onHandler = new DelegateActionHandler("endpoint-mute", (_, _) =>
+                {
+                    endpointMuted = false;
+                    return ValueTask.FromResult(ActionHandlerResult.Ok("unmuted", "MIC on (endpoint-mute)"));
+                });
+
+                registry.Register(MicActionHandler.OffActionId, offHandler);
+                registry.Register(MicActionHandler.ToggleActionId, offHandler);
+                registry.Register(MicActionHandler.OnActionId, onHandler);
+            });
+
+            Assert.True(host.Start().Success);
+
+            hotkeys.Raise(HotkeyParser.Parse("Ctrl+Alt+M"), MicActionHandler.OffActionId);
+            await actionStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+            var shutdownTask = Task.Run(host.Shutdown);
+            await Task.Delay(50);
+            Assert.False(shutdownTask.IsCompleted);
+
+            releaseAction.TrySetResult();
+            await shutdownTask.WaitAsync(TimeSpan.FromSeconds(10));
+
+            Assert.False(endpointMuted);
+            Assert.Equal(0, harness.Coordinator.Snapshot().PendingCount);
         }
         finally
         {

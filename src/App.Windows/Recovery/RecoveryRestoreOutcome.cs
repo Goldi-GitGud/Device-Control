@@ -47,9 +47,10 @@ public sealed record RecoveryRestoreOutcome
             return Message ?? "The Device Control service did not answer.";
         }
 
-        if (CompletedFully)
+        if (CompletedFully && Skipped == 0)
         {
-            return $"Restored {Restored} change(s); nothing is left to restore.";
+            var suffix = string.IsNullOrWhiteSpace(Message) ? string.Empty : " " + Message;
+            return $"Restored {Restored} change(s); nothing is left to restore.{suffix}";
         }
 
         var parts = new List<string> { $"Restored {Restored}" };

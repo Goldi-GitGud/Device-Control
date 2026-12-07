@@ -37,11 +37,27 @@ public sealed class IpcClient : IAsyncDisposable
     public ValueTask<IpcClientResult> StatusAsync(CancellationToken cancellationToken) =>
         RequestAsync(IpcOperations.Status, payload: null, cancellationToken);
 
-    public async ValueTask<IpcClientResult> RequestAsync(
+    public ValueTask<IpcClientResult> RequestAsync(
         string operation,
         JsonElement? payload,
         CancellationToken cancellationToken,
-        TimeSpan? requestTimeout = null)
+        TimeSpan? requestTimeout = null) =>
+        RequestCoreAsync(operation, payload, cancellationToken, requestTimeout, bypassBackoff: false);
+
+    internal ValueTask<IpcClientResult> RequestAsync(
+        string operation,
+        JsonElement? payload,
+        CancellationToken cancellationToken,
+        TimeSpan? requestTimeout,
+        bool bypassBackoff) =>
+        RequestCoreAsync(operation, payload, cancellationToken, requestTimeout, bypassBackoff);
+
+    private async ValueTask<IpcClientResult> RequestCoreAsync(
+        string operation,
+        JsonElement? payload,
+        CancellationToken cancellationToken,
+        TimeSpan? requestTimeout,
+        bool bypassBackoff)
     {
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
 
@@ -61,7 +77,8 @@ public sealed class IpcClient : IAsyncDisposable
                 reused = false;
             }
 
-            var connectFailure = await EnsureConnectedAsync(cancellationToken).ConfigureAwait(false);
+            var connectFailure = await EnsureConnectedAsync(cancellationToken, bypassBackoff)
+                .ConfigureAwait(false);
             if (connectFailure is not null)
             {
                 return connectFailure;
@@ -92,7 +109,8 @@ public sealed class IpcClient : IAsyncDisposable
                 _logger.Debug("IPC connection was closed while idle; reconnecting.", "ipc.client.stale_reconnect");
                 Disconnect();
 
-                var reconnectFailure = await EnsureConnectedAsync(cancellationToken).ConfigureAwait(false);
+                var reconnectFailure = await EnsureConnectedAsync(cancellationToken, bypassBackoff)
+                    .ConfigureAwait(false);
                 if (reconnectFailure is not null)
                 {
                     return reconnectFailure;
@@ -144,7 +162,9 @@ public sealed class IpcClient : IAsyncDisposable
         return ValueTask.CompletedTask;
     }
 
-    private async ValueTask<IpcClientResult?> EnsureConnectedAsync(CancellationToken caller)
+    private async ValueTask<IpcClientResult?> EnsureConnectedAsync(
+        CancellationToken caller,
+        bool bypassBackoff = false)
     {
         if (_pipe is not null)
         {
@@ -152,7 +172,7 @@ public sealed class IpcClient : IAsyncDisposable
         }
 
         var now = _time.GetUtcNow();
-        if (now < _nextAttemptUtc)
+        if (!bypassBackoff && now < _nextAttemptUtc)
         {
             _logger.Debug(
                 "IPC reconnect is backing off for another "

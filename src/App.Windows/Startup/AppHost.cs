@@ -35,6 +35,8 @@ public sealed class AppHost : IDisposable
 
     public static readonly TimeSpan RecoveryShutdownTimeout = TimeSpan.FromSeconds(35);
 
+    public static readonly TimeSpan DispatcherShutdownDrainTimeout = TimeSpan.FromSeconds(2);
+
     public static readonly TimeSpan PanicRestoreTimeout = TimeSpan.FromSeconds(35);
 
     public static readonly TimeSpan NetworkActionTimeout = TimeSpan.FromSeconds(26);
@@ -56,6 +58,7 @@ public sealed class AppHost : IDisposable
     private readonly Action<string> diagnostics;
     private readonly bool enableRecovery;
     private readonly bool portableMode;
+    private readonly AppRecoveryOptions? recoveryOptions;
     private readonly UnavailableActionHandler unavailable = new(UnavailableBuildLabel);
     private int portableMicNeedsRestore;
     private int portableBluetoothNeedsRestore;
@@ -100,7 +103,8 @@ public sealed class AppHost : IDisposable
         SingleInstanceGuard? instanceGuard = null,
         Action<string>? diagnostics = null,
         bool enableRecovery = false,
-        bool portableMode = false)
+        bool portableMode = false,
+        AppRecoveryOptions? recoveryOptions = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(configPath);
         ArgumentNullException.ThrowIfNull(hotkeys);
@@ -118,6 +122,7 @@ public sealed class AppHost : IDisposable
         this.diagnostics = diagnostics ?? TrayDiagnostics.Write;
         this.enableRecovery = enableRecovery;
         this.portableMode = portableMode;
+        this.recoveryOptions = recoveryOptions;
         presenter = new ActionNotificationPresenter(notifications);
         panicHandler = new PanicActionHandler(
             () => Config?.Settings.Panic ?? new ConfigPanic(),
@@ -451,6 +456,18 @@ public sealed class AppHost : IDisposable
         }
 
         TraceShutdown("hotkeys-stopped");
+
+        // Drain any in-flight dispatcher actions before StopRecovery unsubscribes
+        // AppRecoveryReporter.OnCompleted and restores active cuts, so a racing
+        // toggle/off completion cannot undo the clean-exit restore.
+        try
+        {
+            dispatcher.StopAndDrain(DispatcherShutdownDrainTimeout);
+        }
+        catch (Exception)
+        {
+            // A stuck handler must not block recovery restore or shutdown.
+        }
 
         StopRecovery();
         RestoreAndDisposeVirtualCamera();
@@ -867,7 +884,7 @@ public sealed class AppHost : IDisposable
         AppRecoveryReporter? reporter = null;
         try
         {
-            var options = AppRecoveryOptions.Default;
+            var options = recoveryOptions ?? AppRecoveryOptions.Default;
             var actionClientOptions = options.ClientOptions.WithPersistConnection(false);
             client = new IpcClient(options.ClientOptions, log.Logger);
             camClient = new IpcClient(actionClientOptions, log.Logger);
@@ -914,6 +931,7 @@ public sealed class AppHost : IDisposable
             Volatile.Write(ref virtualCameraChannel, vcamChannel);
 
             reporter.PersistedFamiliesChanged += OnReporterPersistedFamiliesChanged;
+            reporter.ServiceReconciled += OnRecoveryServiceReconciled;
             dispatcher.Completed += reporter.OnCompleted;
             Volatile.Write(ref cameraClient, camClient);
             Volatile.Write(ref virtualCameraClient, vcamClient);
@@ -942,6 +960,8 @@ public sealed class AppHost : IDisposable
                 {
                     try
                     {
+                        reporter.PersistedFamiliesChanged -= OnReporterPersistedFamiliesChanged;
+                        reporter.ServiceReconciled -= OnRecoveryServiceReconciled;
                         dispatcher.Completed -= reporter.OnCompleted;
                     }
                     catch (Exception)
@@ -994,6 +1014,7 @@ public sealed class AppHost : IDisposable
             try
             {
                 reporter.PersistedFamiliesChanged -= OnReporterPersistedFamiliesChanged;
+                reporter.ServiceReconciled -= OnRecoveryServiceReconciled;
                 dispatcher.Completed -= reporter.OnCompleted;
             }
             catch (Exception)
@@ -1602,6 +1623,25 @@ public sealed class AppHost : IDisposable
 
     private void OnReporterPersistedFamiliesChanged(IReadOnlyList<string> _) =>
         PersistedStateChanged?.Invoke();
+
+    private void OnRecoveryServiceReconciled(IReadOnlyList<string> clearedMechanisms)
+    {
+        if (Volatile.Read(ref disposed) != 0)
+        {
+            return;
+        }
+
+        // Stop the mic guard before undoing locally so a re-mute that fired in the window
+        // between a service-side restore and the next heartbeat cannot immediately re-arm.
+        DisarmMicGuard();
+
+        if (clearedMechanisms.Contains(AppRecoveryReporter.MicMechanism, StringComparer.Ordinal))
+        {
+            UndoMicrophoneLocally();
+        }
+
+        statusTracker.RecordRestoreCompleted(completedFully: true, message: "Restored by the service.");
+    }
 
     private void OnScreenHandlerActiveChanged(bool active) => PrivacyCurtainChanged?.Invoke(active);
 

@@ -31,7 +31,8 @@ internal static class RecoveryWire
                     IpcOperations.Restore,
                     payload: payload,
                     cancellationToken: cancellationToken,
-                    requestTimeout: client.Options.RestoreRequestTimeout)
+                    requestTimeout: client.Options.RestoreRequestTimeout,
+                    bypassBackoff: true)
                 .ConfigureAwait(false);
 
             if (!result.IsSuccess)

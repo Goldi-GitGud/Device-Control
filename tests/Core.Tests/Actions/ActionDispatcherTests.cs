@@ -998,6 +998,42 @@ public sealed class ActionDispatcherTests
         Assert.Equal(new[] { "camera.off", "camera.on" }, events.Select(completed => completed.ActionId));
     }
 
+    [Fact]
+    public async Task StopAndDrain_WaitsForInFlightHandlerAndRejectsSubsequentEnqueues()
+    {
+        var time = new ManualTimeProvider();
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var handler = new FakeActionHandler("device-disable", async (_, _) =>
+        {
+            started.TrySetResult();
+            await release.Task.ConfigureAwait(false);
+            return ActionHandlerResult.Ok("off");
+        });
+
+        using var dispatcher = new ActionDispatcher(new ActionDispatcherOptions(), time);
+        var events = new ConcurrentQueue<ActionCompleted>();
+        dispatcher.Completed += events.Enqueue;
+
+        var inFlight = dispatcher.EnqueueAsync(Request(handler));
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        var drainTask = Task.Run(() => dispatcher.StopAndDrain(TimeSpan.FromSeconds(5)));
+        await Task.Delay(50);
+        Assert.False(drainTask.IsCompleted);
+
+        release.TrySetResult();
+
+        Assert.True(await drainTask.WaitAsync(TimeSpan.FromSeconds(5)));
+        Assert.Single(events);
+
+        var result = await inFlight.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(ActionStatus.Ok, result.Status);
+
+        await Assert.ThrowsAsync<ObjectDisposedException>(() => dispatcher.EnqueueAsync(Request(handler)));
+    }
+
     private static ActionRequest Request(
         IActionHandler handler,
         string actionId = "mic.off",

@@ -44,6 +44,7 @@ public sealed class AppRecoveryReporter : IAsyncDisposable
 
     private bool? serviceAvailable;
     private bool degradedNotified;
+    private bool serviceHadPending;
     private volatile bool heartbeatConfirmed;
 
     private int loggedPendingCount = -1;
@@ -80,6 +81,8 @@ public sealed class AppRecoveryReporter : IAsyncDisposable
     }
 
     public event Action<IReadOnlyList<string>>? PersistedFamiliesChanged;
+
+    public event Action<IReadOnlyList<string>>? ServiceReconciled;
 
     public void Start()
     {
@@ -200,11 +203,14 @@ public sealed class AppRecoveryReporter : IAsyncDisposable
         CancellationToken cancellationToken)
     {
         await FlushAsync(cancellationToken).ConfigureAwait(false);
-        var outcome = await RequestRestoreAsync(IpcRestoreMode.ManualForceAll, cancellationToken)
+        var unflushed = SnapshotUnflushedRestoreRequiredMechanisms();
+        var outcome = await RequestRestoreAsync(IpcRestoreMode.ManualForceAll, unflushed, cancellationToken)
             .ConfigureAwait(false);
         return await UndoLocallyIfNeededAsync(
                 outcome,
                 respectCleanExitPersistence: false,
+                allowFallbackWhenAnswered: false,
+                unflushed,
                 cancellationToken)
             .ConfigureAwait(false);
     }
@@ -225,11 +231,14 @@ public sealed class AppRecoveryReporter : IAsyncDisposable
                     "recovery.record_unconfirmed");
             }
 
-            outcome = await RequestRestoreAsync(IpcRestoreMode.CleanExit, cancellationToken)
+            var unflushed = SnapshotUnflushedRestoreRequiredMechanisms();
+            outcome = await RequestRestoreAsync(IpcRestoreMode.CleanExit, unflushed, cancellationToken)
                 .ConfigureAwait(false);
             outcome = await UndoLocallyIfNeededAsync(
                     outcome,
                     respectCleanExitPersistence: true,
+                    allowFallbackWhenAnswered: true,
+                    unflushed,
                     cancellationToken)
                 .ConfigureAwait(false);
         }
@@ -242,7 +251,12 @@ public sealed class AppRecoveryReporter : IAsyncDisposable
             // case as a failed request: the record is not confirmed with the service and nothing
             // else will undo it. There is no time left to deliver a forget; the local state is
             // what matters at exit.
-            if (TryUndoLocally(outcome, respectCleanExitPersistence: true, out var undone))
+            if (TryUndoLocally(
+                    outcome,
+                    respectCleanExitPersistence: true,
+                    allowFallbackWhenAnswered: true,
+                    unflushed: null,
+                    out var undone))
             {
                 outcome = undone;
             }
@@ -493,6 +507,11 @@ public sealed class AppRecoveryReporter : IAsyncDisposable
                 }
                 else if (state.RestorePending)
                 {
+                    lock (gate)
+                    {
+                        serviceHadPending = true;
+                    }
+
                     // One line per pending episode: the heartbeat repeats every 10 s, and a user
                     // who leaves the microphone muted would otherwise fill the log. A changed
                     // count is worth a line because it means another change was recorded.
@@ -625,9 +644,10 @@ public sealed class AppRecoveryReporter : IAsyncDisposable
 
                 MarkAvailable();
 
+                IpcRecoveryStatePayload? recordedState = null;
                 if (IpcPayload.TryRead(
                         result.Response!.Payload,
-                        out IpcRecoveryStatePayload? recordedState,
+                        out recordedState,
                         out _))
                 {
                     UpdatePersistedFamilies(recordedState!.PersistedFamilies);
@@ -635,6 +655,15 @@ public sealed class AppRecoveryReporter : IAsyncDisposable
 
                 lock (gate)
                 {
+                    if (item.RestoreRequired)
+                    {
+                        serviceHadPending = true;
+                    }
+                    else if (recordedState is { RestorePending: false })
+                    {
+                        serviceHadPending = false;
+                    }
+
                     if (pending.TryGetValue(item.Mechanism, out var current)
                         && current.Version == item.Version)
                     {
@@ -649,8 +678,26 @@ public sealed class AppRecoveryReporter : IAsyncDisposable
         }
     }
 
+    private HashSet<string> SnapshotUnflushedRestoreRequiredMechanisms()
+    {
+        lock (gate)
+        {
+            var result = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var entry in pending)
+            {
+                if (entry.Value.RestoreRequired)
+                {
+                    result.Add(entry.Key);
+                }
+            }
+
+            return result;
+        }
+    }
+
     private async ValueTask<RecoveryRestoreOutcome> RequestRestoreAsync(
         IpcRestoreMode mode,
+        IReadOnlySet<string> unflushed,
         CancellationToken cancellationToken)
     {
         var outcome = await RecoveryWire.RestoreAsync(client, mode, cancellationToken).ConfigureAwait(false);
@@ -664,19 +711,40 @@ public sealed class AppRecoveryReporter : IAsyncDisposable
             }
         }
 
-        var resolvedClean = outcome.CompletedFully
+        var hasNonPersistedSkipped = outcome.Skipped > outcome.Persisted;
+        var resolvedClean = (outcome.CompletedFully && !hasNonPersistedSkipped)
             || (mode == IpcRestoreMode.CleanExit
                 && outcome.Answered
                 && outcome.Failed == 0
+                && !hasNonPersistedSkipped
                 && outcome.Remaining <= outcome.Persisted);
 
         if (resolvedClean)
         {
             lock (gate)
             {
-                locallyChanged.Clear();
-                undoActions.Clear();
-                degradedNotified = false;
+                if (unflushed.Count == 0)
+                {
+                    locallyChanged.Clear();
+                    undoActions.Clear();
+                }
+                else
+                {
+                    foreach (var mechanism in locallyChanged.ToArray())
+                    {
+                        if (!unflushed.Contains(mechanism))
+                        {
+                            locallyChanged.Remove(mechanism);
+                            undoActions.Remove(mechanism);
+                        }
+                    }
+                }
+
+                if (locallyChanged.Count == 0)
+                {
+                    degradedNotified = false;
+                    serviceHadPending = false;
+                }
             }
         }
 
@@ -686,9 +754,16 @@ public sealed class AppRecoveryReporter : IAsyncDisposable
     private async ValueTask<RecoveryRestoreOutcome> UndoLocallyIfNeededAsync(
         RecoveryRestoreOutcome outcome,
         bool respectCleanExitPersistence,
+        bool allowFallbackWhenAnswered,
+        IReadOnlySet<string>? unflushed,
         CancellationToken cancellationToken)
     {
-        if (!TryUndoLocally(outcome, respectCleanExitPersistence, out var undone))
+        if (!TryUndoLocally(
+                outcome,
+                respectCleanExitPersistence,
+                allowFallbackWhenAnswered,
+                unflushed,
+                out var undone))
         {
             return outcome;
         }
@@ -710,11 +785,22 @@ public sealed class AppRecoveryReporter : IAsyncDisposable
     private bool TryUndoLocally(
         RecoveryRestoreOutcome outcome,
         bool respectCleanExitPersistence,
+        bool allowFallbackWhenAnswered,
+        IReadOnlySet<string>? unflushed,
         out RecoveryRestoreOutcome updated)
     {
         updated = outcome;
 
-        if (outcome.Answered || localUndo is null)
+        if (localUndo is null)
+        {
+            return false;
+        }
+
+        var canUndoAllLocal = !outcome.Answered
+            || (allowFallbackWhenAnswered
+                && (outcome.Failed > 0 || outcome.Skipped > outcome.Persisted));
+
+        if (!canUndoAllLocal && (unflushed is null || unflushed.Count == 0))
         {
             return false;
         }
@@ -727,7 +813,14 @@ public sealed class AppRecoveryReporter : IAsyncDisposable
                 return false;
             }
 
-            mechanisms = locallyChanged.ToArray();
+            mechanisms = canUndoAllLocal
+                ? locallyChanged.ToArray()
+                : locallyChanged.Where(unflushed!.Contains).ToArray();
+        }
+
+        if (mechanisms.Length == 0)
+        {
+            return false;
         }
 
         var undone = new List<string>(mechanisms.Length);
@@ -796,6 +889,9 @@ public sealed class AppRecoveryReporter : IAsyncDisposable
 
         updated = outcome with
         {
+            Restored = outcome.Answered && outcome.Failed == 0 && outcome.Skipped <= outcome.Persisted
+                ? outcome.Restored + undone.Count
+                : outcome.Restored,
             Message = (outcome.Message is null ? string.Empty : outcome.Message + " ")
                 + description,
         };
@@ -851,24 +947,46 @@ public sealed class AppRecoveryReporter : IAsyncDisposable
 
     private void ClearLocalClaimsRestoredByService()
     {
-        int cleared;
+        string[] clearedMechanisms;
+        bool hadServicePending;
         lock (gate)
         {
-            if (pending.Count != 0 || locallyChanged.Count == 0)
+            if (pending.Count != 0)
             {
                 return;
             }
 
-            cleared = locallyChanged.Count;
+            hadServicePending = serviceHadPending;
+            clearedMechanisms = locallyChanged.Count > 0
+                ? locallyChanged.ToArray()
+                : Array.Empty<string>();
+            if (clearedMechanisms.Length == 0 && !hadServicePending)
+            {
+                return;
+            }
+
             locallyChanged.Clear();
             undoActions.Clear();
             degradedNotified = false;
+            serviceHadPending = false;
         }
 
-        logger.Info(
-            "Recovery: the service has nothing pending; cleared " + cleared
-                + " local claim(s) it already restored.",
-            "recovery.reconciled");
+        if (clearedMechanisms.Length > 0)
+        {
+            logger.Info(
+                "Recovery: the service has nothing pending; cleared " + clearedMechanisms.Length
+                    + " local claim(s) it already restored.",
+                "recovery.reconciled");
+        }
+
+        try
+        {
+            ServiceReconciled?.Invoke(clearedMechanisms);
+        }
+        catch (Exception)
+        {
+            // A subscriber failure must not interrupt heartbeat polling.
+        }
     }
 
     private void MarkAvailable()

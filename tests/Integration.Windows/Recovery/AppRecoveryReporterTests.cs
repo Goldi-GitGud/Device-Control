@@ -1,8 +1,13 @@
+using System.IO.Pipes;
+using System.Text.Json;
 using DeviceControl.App.Windows.Ipc;
 using DeviceControl.App.Windows.Recovery;
 using DeviceControl.Core.Actions;
+using DeviceControl.Core.Ipc;
+using DeviceControl.Core.Models;
 using DeviceControl.Integration.Windows.Ipc;
 using DeviceControl.Integration.Windows.State;
+using DeviceControl.Service.Windows.Recovery;
 using DeviceControl.Service.Windows.State;
 using Xunit;
 using RecordingLogger = DeviceControl.Integration.Windows.State.RecordingLogger;
@@ -633,5 +638,261 @@ public sealed class AppRecoveryReporterTests
         await WaitUntilAsync(
             () => logger.Entries.Count(entry => entry.Event == "recovery.pending") == 2,
             "a second pending episode was never logged");
+    }
+
+    [Fact]
+    public async Task AServiceSideRestoreWhileTheAppIsAlive_RaisesServiceReconciledWithClearedMechanisms()
+    {
+        using var harness = new RecoveryHarness();
+        await harness.Coordinator.InitializeAsync();
+
+        await using var server = await RunningIpcServer.StartAsync(
+            recovery: () => harness.Coordinator);
+
+        await using var reporter = new AppRecoveryReporter(
+            new RecordingLogger(),
+            Options(server.PipeName));
+
+        IReadOnlyList<string>? reconciledMechanisms = null;
+        reporter.ServiceReconciled += cleared => reconciledMechanisms = cleared;
+
+        reporter.Start();
+        reporter.OnCompleted(Muted());
+
+        await WaitUntilAsync(
+            () => harness.Coordinator.Snapshot().PendingCount == 1,
+            "the service never recorded the cut");
+
+        await harness.Coordinator.RestoreAllAsync("watchdog-timeout", CancellationToken.None);
+
+        await WaitUntilAsync(
+            () => reconciledMechanisms is not null,
+            "ServiceReconciled was never raised after service-side restore");
+
+        Assert.Equal([AppRecoveryReporter.MicMechanism], reconciledMechanisms!);
+    }
+
+    [Fact]
+    public async Task CleanExit_WhenRecordFailedToFlushBeforeServiceAnsweredZero_StillUndoesLocally()
+    {
+        var pipeName = "DeviceControl.test." + Guid.NewGuid().ToString("N");
+        using var serverCts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var serverTask = RunScriptedCleanExitPipeAsync(pipeName, serverCts.Token);
+
+        var undos = 0;
+        await using var reporter = new AppRecoveryReporter(
+            new RecordingLogger(),
+            Options(pipeName),
+            localUndo: _ =>
+            {
+                undos++;
+                return true;
+            });
+
+        reporter.Start();
+        reporter.OnCompleted(Muted());
+        await Task.Delay(120);
+
+        using var budget = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        var outcome = await reporter.RestoreAndStopAsync(budget.Token);
+
+        await serverCts.CancelAsync();
+        await serverTask;
+
+        Assert.Equal(1, undos);
+        Assert.False(reporter.HasLocalChange(AppRecoveryReporter.MicMechanism));
+        Assert.True(outcome.Answered);
+        Assert.Equal(1, outcome.Restored);
+        Assert.Contains("unmuted locally", outcome.Message);
+    }
+
+    [Theory]
+    [InlineData(false, false, 1)]
+    [InlineData(true, false, 1)]
+    [InlineData(false, true, 0)]
+    public async Task CleanExit_WhenServiceFailsOrSkipsLocalMechanism_FallsBackToLocalUndoUnlessPersisted(
+        bool skipInsteadOfFail,
+        bool stayOffOnCleanExit,
+        int expectedUndos)
+    {
+        using var harness = new RecoveryHarness();
+        await harness.Coordinator.InitializeAsync();
+        harness.AnswerMic(_ => skipInsteadOfFail
+            ? RestoreAttempt.Skipped(MicMechanismRestorer.NoActiveEndpoint, keepEntry: false)
+            : RestoreAttempt.Failed("session 0 could not access user capture endpoint"));
+
+        await using var server = await RunningIpcServer.StartAsync(
+            recovery: () => harness.Coordinator);
+
+        var undos = 0;
+        await using var reporter = new AppRecoveryReporter(
+            new RecordingLogger(),
+            Options(server.PipeName),
+            localUndo: _ =>
+            {
+                undos++;
+                return true;
+            },
+            persistenceProvider: () => new ConfigPersistence
+            {
+                Mic = new ConfigFamilyPersistence { StayOffOnCleanExit = stayOffOnCleanExit },
+            });
+
+        reporter.Start();
+        reporter.OnCompleted(Muted());
+
+        await WaitUntilAsync(
+            () => harness.Coordinator.Snapshot().PendingCount == 1,
+            "the service never recorded the cut");
+
+        using var budget = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var outcome = await reporter.RestoreAndStopAsync(budget.Token);
+
+        Assert.Equal(expectedUndos, undos);
+        if (expectedUndos > 0)
+        {
+            Assert.False(reporter.HasLocalChange(AppRecoveryReporter.MicMechanism));
+            Assert.Contains("unmuted locally", outcome.Message);
+            Assert.Equal(0, harness.Coordinator.Snapshot().PendingCount);
+        }
+        else
+        {
+            Assert.Equal(1, outcome.Persisted);
+            Assert.Equal(1, harness.Coordinator.Snapshot().PendingCount);
+        }
+    }
+
+    [Fact]
+    public async Task CleanExit_BypassesReconnectBackoffAfterTransientFailure()
+    {
+        var pipeName = "DeviceControl.test." + Guid.NewGuid().ToString("N");
+        var options = new AppRecoveryOptions
+        {
+            HeartbeatInterval = TimeSpan.FromSeconds(30),
+            RecordRetryInterval = TimeSpan.FromSeconds(30),
+            MaxRecordRetryInterval = TimeSpan.FromSeconds(30),
+            ClientOptions = new IpcClientOptions
+            {
+                PipeName = pipeName,
+                ConnectTimeout = TimeSpan.FromMilliseconds(50),
+                RequestTimeout = TimeSpan.FromSeconds(5),
+                InitialReconnectDelay = TimeSpan.FromSeconds(30),
+                MaxReconnectDelay = TimeSpan.FromSeconds(30),
+                RequirePrivilegedServer = false,
+            },
+        };
+
+        var clock = new TestClock();
+        var logger = new RecordingLogger();
+        var client = new IpcClient(options.ClientOptions, logger, clock);
+
+        // Drive IpcClient into its 30s reconnect backoff window.
+        var initialFailure = await client.StatusAsync(CancellationToken.None);
+        Assert.False(initialFailure.IsAnswered);
+        Assert.True(client.NextAttemptUtc > clock.GetUtcNow() + TimeSpan.FromSeconds(20));
+
+        await using var reporter = new AppRecoveryReporter(
+            logger,
+            options,
+            client: client);
+        reporter.Start();
+
+        using var harness = new RecoveryHarness();
+        await harness.Coordinator.InitializeAsync();
+        await harness.HeartbeatAsync(reporter.AppInstanceId);
+        await harness.RecordMicAsync();
+
+        await using var server = await RunningIpcServer.StartAsync(
+            pipeName: pipeName,
+            recovery: () => harness.Coordinator);
+
+        using var budget = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        var outcome = await reporter.RestoreAndStopAsync(budget.Token);
+
+        Assert.True(outcome.Answered, outcome.Describe());
+        Assert.True(outcome.CompletedFully, outcome.Describe());
+        Assert.Equal(1, outcome.Restored);
+        Assert.Single(harness.Mic.Calls);
+    }
+
+    [Fact]
+    public void RecoveryRestoreOutcome_Describe_ReportsNonPersistedSkippedEvenWhenRemainingIsZero()
+    {
+        var outcome = RecoveryRestoreOutcome.FromCounts(
+            restored: 0,
+            skipped: 1,
+            failed: 0,
+            remaining: 0,
+            refusal: null,
+            persisted: 0);
+
+        var description = outcome.Describe();
+        Assert.Contains("skipped 1", description, StringComparison.Ordinal);
+        Assert.DoesNotContain("nothing is left to restore", description, StringComparison.Ordinal);
+    }
+
+    private static async Task RunScriptedCleanExitPipeAsync(string pipeName, CancellationToken cancellationToken)
+    {
+        while (!cancellationToken.IsCancellationRequested)
+        {
+            await using var server = new NamedPipeServerStream(
+                pipeName,
+                PipeDirection.InOut,
+                NamedPipeServerStream.MaxAllowedServerInstances,
+                PipeTransmissionMode.Byte,
+                PipeOptions.Asynchronous);
+
+            try
+            {
+                await server.WaitForConnectionAsync(cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                break;
+            }
+
+            while (!cancellationToken.IsCancellationRequested && server.IsConnected)
+            {
+                var read = await IpcStreamFraming.ReadAsync(server, cancellationToken).ConfigureAwait(false);
+                if (read.IsEndOfStream || read.IsFatal)
+                {
+                    break;
+                }
+
+                var request = read.Decoded!.Envelope!;
+                IpcEnvelope response = request.Operation switch
+                {
+                    IpcOperations.Heartbeat => IpcMessages.Success(
+                        request,
+                        JsonSerializer.SerializeToElement(
+                            new IpcRecoveryStatePayload
+                            {
+                                RestorePending = false,
+                                PendingCount = 0,
+                                StateUsable = true,
+                            },
+                            IpcJson.Options)),
+                    IpcOperations.Record => IpcMessages.Failure(
+                        request,
+                        IpcErrorCode.Unavailable,
+                        "disk write refused"),
+                    IpcOperations.Restore => IpcMessages.Success(
+                        request,
+                        JsonSerializer.SerializeToElement(
+                            new IpcRestoreResultPayload
+                            {
+                                Restored = 0,
+                                Skipped = 0,
+                                Failed = 0,
+                                Remaining = 0,
+                                StateWritten = true,
+                            },
+                            IpcJson.Options)),
+                    _ => IpcMessages.Failure(request, IpcErrorCode.UnknownOperation, "unsupported"),
+                };
+
+                await IpcStreamFraming.WriteAsync(server, response, cancellationToken).ConfigureAwait(false);
+            }
+        }
     }
 }

@@ -14,6 +14,7 @@ public sealed class ActionDispatcher : IDisposable
     private readonly object _observerGate = new();
     private readonly CancellationTokenSource _shutdown = new();
     private int _disposed;
+    private int _shutdownCancelled;
 
     public ActionDispatcher(ActionDispatcherOptions? options = null, TimeProvider? timeProvider = null)
     {
@@ -120,14 +121,91 @@ public sealed class ActionDispatcher : IDisposable
         return queued;
     }
 
-    public void Dispose()
+    public bool StopAndDrain(TimeSpan timeout)
     {
-        if (Interlocked.Exchange(ref _disposed, 1) != 0)
+        if (timeout < TimeSpan.Zero && timeout != Timeout.InfiniteTimeSpan)
         {
-            return;
+            throw new ArgumentOutOfRangeException(
+                nameof(timeout),
+                timeout,
+                "Timeout must not be negative.");
         }
 
-        _shutdown.Cancel();
+        Interlocked.Exchange(ref _disposed, 1);
+
+        Task[] active;
+        lock (_queueGate)
+        {
+            active = _deviceTails.Count == 0
+                ? Array.Empty<Task>()
+                : _deviceTails.Values.ToArray();
+        }
+
+        if (active.Length == 0)
+        {
+            CancelShutdownOnce();
+            return true;
+        }
+
+        var grace = timeout == TimeSpan.Zero
+            ? TimeSpan.Zero
+            : timeout == Timeout.InfiniteTimeSpan
+                ? TimeSpan.FromSeconds(1)
+                : TimeSpan.FromTicks(Math.Min(timeout.Ticks / 2, TimeSpan.FromSeconds(1).Ticks));
+
+        var combined = Task.WhenAll(active);
+        var startedUtc = DateTime.UtcNow;
+
+        if (grace > TimeSpan.Zero)
+        {
+            try
+            {
+                if (combined.Wait(grace))
+                {
+                    CancelShutdownOnce();
+                    return true;
+                }
+            }
+            catch (AggregateException)
+            {
+                CancelShutdownOnce();
+                return true;
+            }
+        }
+
+        CancelShutdownOnce();
+
+        if (timeout == TimeSpan.Zero)
+        {
+            return combined.IsCompleted;
+        }
+
+        var remaining = timeout == Timeout.InfiniteTimeSpan
+            ? Timeout.InfiniteTimeSpan
+            : TimeSpan.FromTicks(Math.Max(0, (timeout - (DateTime.UtcNow - startedUtc)).Ticks));
+
+        try
+        {
+            return combined.Wait(remaining);
+        }
+        catch (AggregateException)
+        {
+            return true;
+        }
+    }
+
+    public void Dispose()
+    {
+        Interlocked.Exchange(ref _disposed, 1);
+        CancelShutdownOnce();
+    }
+
+    private void CancelShutdownOnce()
+    {
+        if (Interlocked.Exchange(ref _shutdownCancelled, 1) == 0)
+        {
+            _shutdown.Cancel();
+        }
     }
 
     private async Task<ActionResult> RunQueuedAsync(
@@ -161,9 +239,9 @@ public sealed class ActionDispatcher : IDisposable
                 // A previous request failed unexpectedly; the per-device queue must continue.
             }
 
-            // The budget may have expired exactly as the device turn arrived: do not invoke the
-            // handler at all (D3).
-            if (queueCancellation.IsCancellationRequested)
+            // The budget may have expired exactly as the device turn arrived, or shutdown started
+            // draining the dispatcher: do not invoke the handler at all (D3).
+            if (queueCancellation.IsCancellationRequested || Volatile.Read(ref _disposed) != 0)
             {
                 return AbortBeforeHandler(request, mechanism, acceptedAt, callerToken, timeoutCancellation, timeout);
             }
@@ -213,7 +291,7 @@ public sealed class ActionDispatcher : IDisposable
             _shutdown.Token,
             timeoutCancellation?.Token ?? CancellationToken.None);
 
-        if (executionCancellation.IsCancellationRequested)
+        if (executionCancellation.IsCancellationRequested || Volatile.Read(ref _disposed) != 0)
         {
             return AbortBeforeHandler(request, mechanism, started, callerToken, timeoutCancellation, timeout);
         }
@@ -337,7 +415,7 @@ public sealed class ActionDispatcher : IDisposable
                 "The action was cancelled while waiting for the device queue.");
         }
 
-        if (_shutdown.IsCancellationRequested)
+        if (_shutdown.IsCancellationRequested || Volatile.Read(ref _disposed) != 0)
         {
             return CompleteFailure(
                 request,
