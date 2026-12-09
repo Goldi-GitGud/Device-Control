@@ -1,18 +1,9 @@
 using System.Runtime.InteropServices;
+using DeviceControl.Core.Recovery;
 using DeviceControl.Service.Windows.Ipc;
 using Microsoft.Win32.SafeHandles;
 
 namespace DeviceControl.Service.Windows.Recovery;
-
-public interface IClientProcessWatcher
-{
-    IClientProcessWatch? TryWatch(uint processId, Action onExited);
-}
-
-public interface IClientProcessWatch : IDisposable
-{
-    uint ProcessId { get; }
-}
 
 public sealed class WindowsClientProcessWatcher : IClientProcessWatcher
 {

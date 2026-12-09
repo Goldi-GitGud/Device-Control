@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.IO.Pipes;
 using System.Runtime.InteropServices;
+using DeviceControl.Core.Ipc;
 using Microsoft.Win32.SafeHandles;
 
 namespace DeviceControl.Service.Windows.Ipc;
@@ -9,7 +10,7 @@ public static class PipeCallerResolver
 {
     public const string InteractiveSid = "S-1-5-4";
 
-    public static PipeCallerIdentity Resolve(SafePipeHandle pipe)
+    public static IpcCallerIdentity Resolve(SafePipeHandle pipe)
     {
         ArgumentNullException.ThrowIfNull(pipe);
 
@@ -23,7 +24,7 @@ public static class PipeCallerResolver
         return Resolve(processId);
     }
 
-    public static PipeCallerIdentity Resolve(uint processId)
+    public static IpcCallerIdentity Resolve(uint processId)
     {
         if (processId == 0)
         {
@@ -55,10 +56,11 @@ public static class PipeCallerResolver
 
             try
             {
-                return new PipeCallerIdentity
+                return new IpcCallerIdentity
                 {
                     ProcessId = processId,
-                    Sid = ReadUserSid(token),
+                    Principal = ReadUserSid(token),
+                    PrincipalLabel = "sid",
                     IsInteractive = IsMemberOf(token, InteractiveSid),
                     SessionId = IpcNativeMethods.ProcessIdToSessionId(processId, out var sessionId)
                         ? sessionId

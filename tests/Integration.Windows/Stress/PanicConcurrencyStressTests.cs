@@ -165,7 +165,7 @@ public sealed class PanicConcurrencyStressTests
 
         var panicBalloon = Assert.Single(sink.Messages, m => m.Title.StartsWith("Lockdown:", StringComparison.Ordinal));
         Assert.Equal("Lockdown: All off", panicBalloon.Title);
-        Assert.Equal("All off (5/5): Mic, Camera, Bluetooth, WiFi, Ethernet.", panicBalloon.Message);
+        Assert.Equal("Status: Success\nAll off (5/5): Mic, Camera, Bluetooth, WiFi, Ethernet.", panicBalloon.Message);
         Assert.DoesNotContain(
             sink.Messages,
             m => m.Title.EndsWith(".off", StringComparison.Ordinal));

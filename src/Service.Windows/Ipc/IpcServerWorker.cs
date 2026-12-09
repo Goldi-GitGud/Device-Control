@@ -1,8 +1,10 @@
 using System.ComponentModel;
 using System.IO.Pipes;
 using System.Runtime.InteropServices;
+using DeviceControl.Core.Actions;
 using DeviceControl.Core.Ipc;
 using DeviceControl.Core.Logging;
+using DeviceControl.Core.Recovery;
 using DeviceControl.Service.Windows.Actions;
 using DeviceControl.Service.Windows.Hosting;
 using DeviceControl.Service.Windows.Recovery;
@@ -91,8 +93,8 @@ public sealed class IpcServerWorker : IServiceWorker
             context.Logger,
             Environment.ProcessId,
             DateTimeOffset.UtcNow,
-            _recovery,
-            _actions);
+            _recovery ?? (static () => RecoveryServices.Current),
+            _actions ?? (static () => ActionServices.Current));
 
         // Create the first instance synchronously: a squatted or unusable name must fail the
         // start and be visible in the log, not surface on the first client.
@@ -268,7 +270,7 @@ public sealed class IpcServerWorker : IServiceWorker
     {
         var logger = _logger!;
 
-        PipeCallerIdentity identity;
+        IpcCallerIdentity identity;
         try
         {
             identity = PipeCallerResolver.Resolve(pipe.SafePipeHandle);
@@ -367,11 +369,11 @@ public sealed class IpcServerWorker : IServiceWorker
         }
     }
 
-    private PipeCallerIdentity? ResolveRequestCaller(
+    private IpcCallerIdentity? ResolveRequestCaller(
         NamedPipeServerStream pipe,
-        PipeCallerIdentity connectionIdentity)
+        IpcCallerIdentity connectionIdentity)
     {
-        PipeCallerIdentity current;
+        IpcCallerIdentity current;
         try
         {
             current = PipeCallerResolver.Resolve(pipe.SafePipeHandle);
@@ -386,7 +388,7 @@ public sealed class IpcServerWorker : IServiceWorker
 
         if (!current.IsInteractive
             || current.ProcessId != connectionIdentity.ProcessId
-            || current.Sid != connectionIdentity.Sid)
+            || current.Principal != connectionIdentity.Principal)
         {
             _logger!.Warning(
                 "IPC request refused: the caller identity changed mid-connection ("
@@ -400,7 +402,7 @@ public sealed class IpcServerWorker : IServiceWorker
 
     private async ValueTask<IpcEnvelope> RouteAsync(
         IpcEnvelope request,
-        PipeCallerIdentity identity,
+        IpcCallerIdentity identity,
         CancellationToken stop)
     {
         var budget = string.Equals(request.Operation, IpcOperations.Restore, StringComparison.Ordinal)

@@ -1,5 +1,5 @@
 using System.Text.Json;
-using DeviceControl.Service.Windows.State;
+using DeviceControl.Core.State;
 using Xunit;
 
 namespace DeviceControl.Integration.Windows.State;

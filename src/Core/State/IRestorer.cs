@@ -1,4 +1,4 @@
-namespace DeviceControl.Service.Windows.State;
+namespace DeviceControl.Core.State;
 
 public interface IDeviceRestorer
 {

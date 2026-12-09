@@ -15,7 +15,7 @@ using DeviceControl.Core.Status;
 using DeviceControl.Integration.Windows.Ipc;
 using DeviceControl.Integration.Windows.Mic;
 using DeviceControl.Integration.Windows.Recovery;
-using DeviceControl.Service.Windows.State;
+using DeviceControl.Core.State;
 using Xunit;
 
 namespace DeviceControl.Integration.Windows.Tray;
@@ -105,7 +105,7 @@ public sealed class AppHostM3WiringTests
 
             var balloon = Assert.Single(sink.Messages);
             Assert.Equal("Lockdown: All off", balloon.Title);
-            Assert.Equal("All off (5/5): Mic, Camera, Bluetooth, WiFi, Ethernet.", balloon.Message);
+            Assert.Equal("Status: Success\nAll off (5/5): Mic, Camera, Bluetooth, WiFi, Ethernet.", balloon.Message);
         }
         finally
         {

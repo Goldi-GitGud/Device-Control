@@ -2,7 +2,7 @@ using DeviceControl.Core.Actions;
 using DeviceControl.Core.Logging;
 using DeviceControl.Service.Windows.Actions;
 using DeviceControl.Service.Windows.Actions.Network;
-using DeviceControl.Service.Windows.State;
+using DeviceControl.Core.State;
 using Xunit;
 
 namespace DeviceControl.Integration.Windows.Network.Service;

@@ -11,6 +11,7 @@ public sealed class ServiceSetupPage : SettingsPageBase
 
     private readonly ISettingsHostServices services;
     private readonly IServiceStatusProbe statusProbe;
+    private readonly IServiceSelfCheckRunner selfCheckRunner;
     private readonly IElevatedProcessLauncher launcher;
     private readonly ServiceScriptValidator scriptValidator;
     private readonly Func<string, string, bool> confirmUninstall;
@@ -27,12 +28,20 @@ public sealed class ServiceSetupPage : SettingsPageBase
     private readonly TextBox installCommandTextBox;
     private readonly Button copyInstallCommandButton;
     private readonly Label actionFeedbackLabel;
+    private readonly Button runSelfCheckButton;
+    private readonly Button copySelfCheckButton;
+    private readonly Label selfCheckSummaryLabel;
+    private readonly TextBox selfCheckResultsTextBox;
     private readonly List<Label> wrappingLabels = new();
     private readonly object refreshSync = new();
+    private readonly object selfCheckSync = new();
 
     private ServiceStatusSnapshot currentSnapshot = new();
+    private SelfCheckReport? currentSelfCheckReport;
     private CancellationTokenSource? refreshCts;
+    private CancellationTokenSource? selfCheckCts;
     private long refreshGeneration;
+    private long selfCheckGeneration;
     private bool disposed;
 
     public ServiceSetupPage(
@@ -42,7 +51,8 @@ public sealed class ServiceSetupPage : SettingsPageBase
         IPathSecurityChecker? securityChecker = null,
         string? trustedScriptsDirectory = null,
         Func<string, string, bool>? confirmUninstall = null,
-        Action<string>? copyToClipboard = null)
+        Action<string>? copyToClipboard = null,
+        IServiceSelfCheckRunner? selfCheckRunner = null)
     {
         ArgumentNullException.ThrowIfNull(services);
 
@@ -54,6 +64,7 @@ public sealed class ServiceSetupPage : SettingsPageBase
 
         scriptValidator = new ServiceScriptValidator(resolvedSecurityChecker, resolvedTrustedDirectory);
         this.statusProbe = statusProbe ?? new WindowsServiceStatusProbe(trustedScriptsDirectory: resolvedTrustedDirectory);
+        this.selfCheckRunner = selfCheckRunner ?? new ServiceSelfCheckRunner(services, this.statusProbe, scriptValidator);
         this.launcher = launcher ?? new WindowsElevatedProcessLauncher(scriptValidator);
         this.confirmUninstall = confirmUninstall ?? DefaultConfirmUninstall;
         this.copyToClipboard = copyToClipboard ?? Clipboard.SetText;
@@ -68,11 +79,12 @@ public sealed class ServiceSetupPage : SettingsPageBase
             AutoSize = true,
             AutoSizeMode = AutoSizeMode.GrowAndShrink,
             ColumnCount = 1,
-            RowCount = 5,
+            RowCount = 6,
             Margin = new Padding(0),
             Padding = new Padding(0),
         };
         rootLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+        rootLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         rootLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         rootLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         rootLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
@@ -273,11 +285,77 @@ public sealed class ServiceSetupPage : SettingsPageBase
             "Service Status & Management",
             [statusRow, statusDetailLabel, actionButtonsFlow, actionFeedbackLabel, firstRunPanel]);
 
+        // 5. Read-only Diagnostics & Self-Check
+        runSelfCheckButton = new Button
+        {
+            Text = "Run Self-Check",
+            AccessibleName = "Run Self-Check",
+            AutoSize = true,
+            MinimumSize = new Size(125, 28),
+            Margin = new Padding(0, 0, 8, 6),
+            TabIndex = 6,
+        };
+        runSelfCheckButton.Click += OnRunSelfCheckClicked;
+
+        copySelfCheckButton = new Button
+        {
+            Text = "Copy Report",
+            AccessibleName = "Copy Self-Check Report",
+            AutoSize = true,
+            MinimumSize = new Size(105, 28),
+            Margin = new Padding(0, 0, 10, 6),
+            TabIndex = 7,
+            Enabled = false,
+        };
+        copySelfCheckButton.Click += OnCopySelfCheckClicked;
+
+        selfCheckSummaryLabel = new Label
+        {
+            Text = "Not run",
+            AccessibleName = "Self-check summary",
+            AutoSize = true,
+            BorderStyle = BorderStyle.FixedSingle,
+            Padding = new Padding(8, 3, 8, 3),
+            Margin = new Padding(0, 2, 0, 6),
+        };
+
+        var selfCheckRow = new FlowLayoutPanel
+        {
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            FlowDirection = FlowDirection.LeftToRight,
+            WrapContents = true,
+            Margin = new Padding(0, 0, 0, 4),
+            Padding = new Padding(0),
+        };
+        selfCheckRow.Controls.Add(runSelfCheckButton);
+        selfCheckRow.Controls.Add(copySelfCheckButton);
+        selfCheckRow.Controls.Add(selfCheckSummaryLabel);
+
+        selfCheckResultsTextBox = new TextBox
+        {
+            AccessibleName = "Self-check results",
+            Multiline = true,
+            ReadOnly = true,
+            WordWrap = true,
+            ScrollBars = ScrollBars.Vertical,
+            Dock = DockStyle.Top,
+            Height = 138,
+            Margin = new Padding(0),
+            TabIndex = 8,
+            Text = "Click Run Self-Check to verify configuration, service health, IPC protocol, script security, and hardware visibility (read-only).",
+        };
+
+        var selfCheckGroup = CreateSectionGroup(
+            "Diagnostics & Self-Check",
+            [selfCheckRow, selfCheckResultsTextBox]);
+
         rootLayout.Controls.Add(portableModeBanner, 0, 0);
         rootLayout.Controls.Add(startupGroup, 0, 1);
         rootLayout.Controls.Add(rationaleGroup, 0, 2);
         rootLayout.Controls.Add(trustGroup, 0, 3);
         rootLayout.Controls.Add(managementGroup, 0, 4);
+        rootLayout.Controls.Add(selfCheckGroup, 0, 5);
 
         Controls.Add(rootLayout);
 
@@ -335,6 +413,7 @@ public sealed class ServiceSetupPage : SettingsPageBase
     public override void OnNavigatedFrom()
     {
         CancelActiveRefresh();
+        CancelActiveSelfCheck();
         base.OnNavigatedFrom();
     }
 
@@ -347,6 +426,9 @@ public sealed class ServiceSetupPage : SettingsPageBase
     public Task RefreshStatusAsync(CancellationToken cancellationToken = default) =>
         RefreshStatusCoreAsync(cancellationToken);
 
+    public Task<SelfCheckReport?> RunSelfCheckAsync(CancellationToken cancellationToken = default) =>
+        RunSelfCheckCoreAsync(cancellationToken);
+
     protected override void Dispose(bool disposing)
     {
         if (disposing && !disposed)
@@ -358,6 +440,14 @@ public sealed class ServiceSetupPage : SettingsPageBase
                 refreshGeneration++;
                 ctsToDispose = refreshCts;
                 refreshCts = null;
+            }
+
+            CancellationTokenSource? selfCheckToDispose;
+            lock (selfCheckSync)
+            {
+                selfCheckGeneration++;
+                selfCheckToDispose = selfCheckCts;
+                selfCheckCts = null;
             }
 
             if (ctsToDispose is not null)
@@ -373,12 +463,27 @@ public sealed class ServiceSetupPage : SettingsPageBase
                 ctsToDispose.Dispose();
             }
 
+            if (selfCheckToDispose is not null)
+            {
+                try
+                {
+                    selfCheckToDispose.Cancel();
+                }
+                catch (ObjectDisposedException)
+                {
+                }
+
+                selfCheckToDispose.Dispose();
+            }
+
             SizeChanged -= OnPageSizeChanged;
             autostartCheckBox.CheckedChanged -= OnAutostartCheckedChanged;
             refreshButton.Click -= OnRefreshClicked;
             repairButton.Click -= OnRepairClicked;
             uninstallButton.Click -= OnUninstallClicked;
             copyInstallCommandButton.Click -= OnCopyInstallCommandClicked;
+            runSelfCheckButton.Click -= OnRunSelfCheckClicked;
+            copySelfCheckButton.Click -= OnCopySelfCheckClicked;
         }
 
         base.Dispose(disposing);
@@ -604,6 +709,187 @@ public sealed class ServiceSetupPage : SettingsPageBase
         {
             SetActionFeedback($"Could not copy install command: {ex.Message}", isError: true);
         }
+    }
+
+    private async void OnRunSelfCheckClicked(object? sender, EventArgs e)
+    {
+        try
+        {
+            await RunSelfCheckCoreAsync(CancellationToken.None);
+        }
+        catch (Exception)
+        {
+            // RunSelfCheckCoreAsync handles errors onto the UI safely.
+        }
+    }
+
+    private void OnCopySelfCheckClicked(object? sender, EventArgs e)
+    {
+        if (currentSelfCheckReport is null)
+        {
+            return;
+        }
+
+        try
+        {
+            copyToClipboard(currentSelfCheckReport.FormatSummaryText());
+            SetActionFeedback("Copied self-check report to the clipboard.", isError: false);
+        }
+        catch (Exception ex)
+        {
+            SetActionFeedback($"Could not copy self-check report: {ex.Message}", isError: true);
+        }
+    }
+
+    private async Task<SelfCheckReport?> RunSelfCheckCoreAsync(CancellationToken cancellationToken)
+    {
+        var (localCts, token, generation) = BeginNewSelfCheck(cancellationToken);
+        if (localCts is null)
+        {
+            return null;
+        }
+
+        await MarshalToUiAsync(() =>
+        {
+            if (IsSelfCheckInvalidated(token, generation))
+            {
+                return;
+            }
+
+            runSelfCheckButton.Enabled = false;
+            selfCheckSummaryLabel.Text = "Running...";
+            UiThemeApplier.UpdateSemanticColors(selfCheckSummaryLabel, SystemColors.Control, SystemColors.ControlText);
+        });
+
+        try
+        {
+            var report = await Task.Run(() => selfCheckRunner.RunAsync(token), token);
+            if (IsSelfCheckInvalidated(token, generation))
+            {
+                return null;
+            }
+
+            SelfCheckReport? applied = null;
+            await MarshalToUiAsync(() =>
+            {
+                if (IsSelfCheckInvalidated(token, generation))
+                {
+                    return;
+                }
+
+                currentSelfCheckReport = report;
+                ApplySelfCheckReport(report);
+                applied = report;
+            });
+
+            return applied;
+        }
+        catch (OperationCanceledException)
+        {
+            return null;
+        }
+        catch (Exception ex)
+        {
+            await MarshalToUiAsync(() =>
+            {
+                if (IsSelfCheckInvalidated(token, generation))
+                {
+                    return;
+                }
+
+                selfCheckSummaryLabel.Text = "Error";
+                UiThemeApplier.UpdateSemanticColors(selfCheckSummaryLabel, SystemColors.Highlight, SystemColors.HighlightText);
+                selfCheckResultsTextBox.Text = $"Self-check failed unexpectedly: {ex.Message}";
+                runSelfCheckButton.Enabled = true;
+            });
+
+            return null;
+        }
+        finally
+        {
+            await MarshalToUiAsync(() =>
+            {
+                if (!disposed && !IsDisposed && !Disposing)
+                {
+                    runSelfCheckButton.Enabled = true;
+                }
+            });
+
+            lock (selfCheckSync)
+            {
+                if (ReferenceEquals(selfCheckCts, localCts))
+                {
+                    selfCheckCts = null;
+                }
+            }
+
+            localCts.Dispose();
+        }
+    }
+
+    private (CancellationTokenSource? Cts, CancellationToken Token, long Generation) BeginNewSelfCheck(
+        CancellationToken cancellationToken)
+    {
+        CancellationTokenSource? previous;
+        CancellationTokenSource next;
+        CancellationToken token;
+        long generation;
+
+        lock (selfCheckSync)
+        {
+            if (disposed || IsDisposed || Disposing)
+            {
+                return (null, CancellationToken.None, 0);
+            }
+
+            selfCheckGeneration++;
+            generation = selfCheckGeneration;
+            previous = selfCheckCts;
+            next = cancellationToken.CanBeCanceled
+                ? CancellationTokenSource.CreateLinkedTokenSource(cancellationToken)
+                : new CancellationTokenSource();
+            token = next.Token;
+            selfCheckCts = next;
+        }
+
+        CancelSafely(previous);
+        return (next, token, generation);
+    }
+
+    private void CancelActiveSelfCheck()
+    {
+        CancellationTokenSource? existing;
+        lock (selfCheckSync)
+        {
+            selfCheckGeneration++;
+            existing = selfCheckCts;
+            selfCheckCts = null;
+        }
+
+        CancelSafely(existing);
+    }
+
+    private bool IsSelfCheckInvalidated(CancellationToken token, long generation)
+    {
+        lock (selfCheckSync)
+        {
+            return disposed || IsDisposed || Disposing || token.IsCancellationRequested || generation != selfCheckGeneration;
+        }
+    }
+
+    private void ApplySelfCheckReport(SelfCheckReport report)
+    {
+        var (badgeText, backColor, foreColor) = report.OverallSeverity switch
+        {
+            SelfCheckSeverity.Pass => ($"{report.PassCount}/{report.Items.Count} Passed", SystemColors.Info, SystemColors.InfoText),
+            SelfCheckSeverity.Warning => ($"{report.WarningCount} Warning(s)", SystemColors.Info, UiThemeApplier.WarningSemanticColor),
+            _ => ($"{report.FailCount} Failed", SystemColors.Highlight, SystemColors.HighlightText),
+        };
+
+        selfCheckSummaryLabel.Text = badgeText;
+        UiThemeApplier.UpdateSemanticColors(selfCheckSummaryLabel, backColor, foreColor);
+        selfCheckResultsTextBox.Text = report.FormatSummaryText();
+        copySelfCheckButton.Enabled = true;
     }
 
     private void ExecuteElevatedOperation(ServiceManagementOperation operation, string startedMessage)

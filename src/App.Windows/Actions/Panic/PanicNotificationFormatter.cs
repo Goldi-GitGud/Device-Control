@@ -56,7 +56,29 @@ public static class PanicNotificationFormatter
             raw = FormatWithItems(result);
         }
 
-        return Truncate(raw, maxLength);
+        var statusLine = FormatStatusLine(result);
+        return Truncate(statusLine + "\n" + raw, maxLength);
+    }
+
+    private static string FormatStatusLine(ActionResult result)
+    {
+        if (result.Status == ActionStatus.Ok)
+        {
+            return "Status: Success";
+        }
+
+        if (result.Status == ActionStatus.Partial)
+        {
+            return "Status: Partial";
+        }
+
+        return result.Failure switch
+        {
+            ActionFailureKind.SuppressedByRepeatGuard => "Status: Suppressed",
+            ActionFailureKind.TimedOut => "Status: Timed out",
+            ActionFailureKind.Cancelled => "Status: Cancelled",
+            _ => "Status: Failed",
+        };
     }
 
     private static string FormatWithoutItems(ActionResult result)

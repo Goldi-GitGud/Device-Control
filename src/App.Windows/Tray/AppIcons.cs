@@ -12,6 +12,8 @@ public static class AppIcons
 
     public static Icon LoadCutTrayIcon() => LoadEmbeddedIcon(CutResourceName, SystemInformation.SmallIconSize);
 
+    public static Icon LoadBalloonIcon() => LoadEmbeddedIcon(IdleResourceName, new Size(64, 64));
+
     public static Icon LoadWindowIcon() => LoadEmbeddedIcon(IdleResourceName, new Size(32, 32));
 
     public static bool HasActiveCut(

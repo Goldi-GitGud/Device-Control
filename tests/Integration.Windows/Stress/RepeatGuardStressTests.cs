@@ -76,7 +76,7 @@ public sealed class RepeatGuardStressTests
         Assert.Equal("muted", tracker.GetFamily(ConfigDeviceKind.Microphone).VerifiedState);
 
         var notification = Assert.Single(sink.Messages);
-        Assert.Equal("Device Control - mic.toggle", notification.Title);
+        Assert.Equal("Mic muted", notification.Title);
     }
 
     [Fact]
@@ -147,7 +147,7 @@ public sealed class RepeatGuardStressTests
         Assert.Equal("muted", host.StatusTracker.GetFamily(ConfigDeviceKind.Microphone).VerifiedState);
 
         var notification = Assert.Single(sink.Messages);
-        Assert.Equal("Device Control - mic.toggle", notification.Title);
+        Assert.Equal("Mic muted", notification.Title);
 
         host.Shutdown();
     }

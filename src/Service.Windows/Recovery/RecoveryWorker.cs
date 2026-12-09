@@ -1,8 +1,10 @@
+using DeviceControl.Core.Actions;
+using DeviceControl.Core.Recovery;
+using DeviceControl.Core.State;
 using DeviceControl.Service.Windows.Actions;
 using DeviceControl.Service.Windows.Actions.Camera;
 using DeviceControl.Service.Windows.Actions.Network;
 using DeviceControl.Service.Windows.Hosting;
-using DeviceControl.Service.Windows.State;
 
 namespace DeviceControl.Service.Windows.Recovery;
 
@@ -36,7 +38,7 @@ public sealed class RecoveryWorker : IServiceWorker
         }
 
         var store = new StateStore(context.Paths.StateFilePath, context.Logger);
-        var restorers = RestorerRegistry.CreateDefault();
+        var restorers = WindowsRestorerRegistry.CreateDefault();
 
         // Camera and physical network adapters (WiFi/Ethernet) require LocalSystem hardware control.
         // Their restorers are registered here next to the controllers the action handlers use.
@@ -48,7 +50,11 @@ public sealed class RecoveryWorker : IServiceWorker
         restorers.Register(NetworkDeviceRestorer.ForEthernet(network));
 
         var engine = new RestoreEngine(store, restorers, context.Logger);
-        var coordinator = new RecoveryCoordinator(store, engine, context.Logger);
+        var coordinator = new RecoveryCoordinator(
+            store,
+            engine,
+            context.Logger,
+            processWatcher: WindowsClientProcessWatcher.Instance);
 
         _coordinator = coordinator;
         RecoveryServices.Bind(coordinator);

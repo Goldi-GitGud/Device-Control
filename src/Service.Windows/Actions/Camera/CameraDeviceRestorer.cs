@@ -1,4 +1,4 @@
-using DeviceControl.Service.Windows.State;
+using DeviceControl.Core.State;
 
 namespace DeviceControl.Service.Windows.Actions.Camera;
 

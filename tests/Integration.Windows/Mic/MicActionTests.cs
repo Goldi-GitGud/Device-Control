@@ -356,8 +356,7 @@ public sealed class MicActionTests
             },
         });
 
-        Assert.Contains("MIC off (endpoint-mute)", message, StringComparison.Ordinal);
-        Assert.Contains("muted 1/1 endpoint(s)", message, StringComparison.Ordinal);
+        Assert.Equal("Status: Success\n1/1 endpoint muted", message);
     }
 
     [Fact]

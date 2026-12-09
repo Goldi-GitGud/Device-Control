@@ -1,6 +1,6 @@
 using DeviceControl.Core.Actions;
 
-namespace DeviceControl.Service.Windows.Actions;
+namespace DeviceControl.Core.Actions;
 
 public sealed record ActionCommand
 {

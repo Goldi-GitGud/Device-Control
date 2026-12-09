@@ -1,10 +1,12 @@
-namespace DeviceControl.Service.Windows.Ipc;
+namespace DeviceControl.Core.Ipc;
 
-public sealed record PipeCallerIdentity
+public sealed record IpcCallerIdentity
 {
     public required uint ProcessId { get; init; }
 
-    public required string Sid { get; init; }
+    public required string Principal { get; init; }
+
+    public string PrincipalLabel { get; init; } = "sid";
 
     public required bool IsInteractive { get; init; }
 
@@ -12,7 +14,7 @@ public sealed record PipeCallerIdentity
 
     public string Describe() =>
         "pid=" + ProcessId
-        + " sid=" + Sid
+        + " " + PrincipalLabel + "=" + Principal
         + " session=" + (SessionId is { } session ? session.ToString() : "unknown")
         + " interactive=" + (IsInteractive ? "yes" : "no");
 }

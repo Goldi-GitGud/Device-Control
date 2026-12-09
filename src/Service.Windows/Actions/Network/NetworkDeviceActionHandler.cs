@@ -2,7 +2,7 @@ using DeviceControl.Core.Actions;
 using DeviceControl.Core.Config;
 using DeviceControl.Core.Logging;
 using DeviceControl.Core.Models;
-using DeviceControl.Service.Windows.State;
+using DeviceControl.Core.State;
 
 namespace DeviceControl.Service.Windows.Actions.Network;
 

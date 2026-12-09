@@ -5,6 +5,15 @@ All notable changes to **Device Control** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- **Read-Only Service & Setup Diagnostics (`Settings → Service & Setup`)** — Added an on-demand **Diagnostics & Self-Check** runner (`ServiceSelfCheckRunner`, **Run Self-Check**, and **Copy Report**) inspecting configuration validity, `DeviceControlService` Windows service health, IPC reachability and protocol match, install ACLs/script readiness, and live hardware visibility without modifying system state or files.
+
+### Changed
+- **Branded Minimal Balloon Notifications** — Replaced generic WinForms `NotifyIcon` balloons with a native `Shell_NotifyIconW` tray host (`ShellTrayIcon`) displaying the 64×64 custom DC Shield logo alongside concise action titles (`Mic muted`, `Camera off`, etc.) and clean `Status:` + summary copy while keeping detailed failure diagnostics intact.
+- **Cross-Platform `DeviceControl.Core` Architecture (`v2.0.0` Prep)** — Extracted OS-agnostic state persistence (`StateStore`, `RestoreEngine`, `RestorerRegistry`), watchdog recovery coordination (`RecoveryCoordinator`, `RecoveryOptions`, `IClientProcessWatcher` / `NullClientProcessWatcher`), action command contracts (`ActionCommand`, `IActionCommandExecutor`), IPC caller identity and routing (`IpcCallerIdentity`, `IpcRequestRouter`), and framed stream IPC client logic (`IpcStreamClient`, `IIpcStreamConnector`, `IpcStreamClientOptions`, `IpcClientResult`, `IpcClientFailureKind`) into `net10.0` `DeviceControl.Core`, keeping `Service.Windows` and `App.Windows` as thin Windows adapters with new pure `net10.0` `Core.Tests` coverage.
+
 ## [1.5.0] - 2026-12-06
 
 > [!IMPORTANT]

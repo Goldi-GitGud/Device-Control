@@ -65,6 +65,59 @@ public sealed class ServiceSetupPageTests
     }
 
     [Fact]
+    public void RunSelfCheckButton_PopulatesReportBadgeAndEnablesCopyReport()
+    {
+        StaTestRunner.Run(() =>
+        {
+            var services = new FakeSettingsHostServices();
+            var probe = new FakeStatusProbe(new ServiceStatusSnapshot
+            {
+                State = ServiceInstallState.Running,
+                CanControl = true,
+                ScriptsStaged = true,
+                TrustedScriptsDirectory = DefaultTrustedDir,
+                Detail = "Service running.",
+            });
+            var copiedText = string.Empty;
+            var stubRunner = new FakeSelfCheckRunner(new SelfCheckReport(
+                DateTimeOffset.UtcNow,
+                new[]
+                {
+                    new SelfCheckItem("Configuration", SelfCheckSeverity.Pass, "Valid (1 trigger(s))."),
+                    new SelfCheckItem("Service IPC & Protocol", SelfCheckSeverity.Pass, "Connected (IPC v4, PID 77)."),
+                }));
+
+            using var page = new ServiceSetupPage(
+                services,
+                statusProbe: probe,
+                launcher: new FakeElevatedLauncher(),
+                securityChecker: new ServiceScriptValidatorTests.StubPathSecurityChecker(true),
+                trustedScriptsDirectory: DefaultTrustedDir,
+                confirmUninstall: (_, _) => true,
+                copyToClipboard: text => copiedText = text,
+                selfCheckRunner: stubRunner);
+
+            var runButton = FindButton(page, "Run Self-Check");
+            var copyButton = FindButton(page, "Copy Self-Check Report");
+            var summaryBadge = FindControl<Label>(page, c => c.AccessibleName == "Self-check summary")!;
+            var resultsBox = FindControl<TextBox>(page, c => c.AccessibleName == "Self-check results")!;
+
+            Assert.Equal(0, stubRunner.Calls);
+            Assert.False(copyButton.Enabled);
+            Assert.Equal("Not run", summaryBadge.Text);
+
+            runButton.PerformClick();
+            PumpUntil(() => stubRunner.Calls == 1 && copyButton.Enabled);
+
+            Assert.Equal("2/2 Passed", summaryBadge.Text);
+            Assert.Contains("Connected (IPC v4, PID 77).", resultsBox.Text, StringComparison.Ordinal);
+
+            copyButton.PerformClick();
+            Assert.Contains("Connected (IPC v4, PID 77).", copiedText, StringComparison.Ordinal);
+        });
+    }
+
+    [Fact]
     public void RefreshStatus_UpdatesUiWhenServiceTransitionsFromNotInstalledToRunning()
     {
         StaTestRunner.Run(() =>
@@ -494,6 +547,20 @@ public sealed class ServiceSetupPageTests
                 _ => null,
             };
             return ResultToReturn;
+        }
+    }
+
+    private sealed class FakeSelfCheckRunner(SelfCheckReport report) : IServiceSelfCheckRunner
+    {
+        private int calls;
+
+        public int Calls => Volatile.Read(ref calls);
+
+        public Task<SelfCheckReport> RunAsync(CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            Interlocked.Increment(ref calls);
+            return Task.FromResult(report);
         }
     }
 }

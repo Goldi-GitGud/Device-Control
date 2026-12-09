@@ -1,6 +1,6 @@
 using DeviceControl.Core.Logging;
 using DeviceControl.Service.Windows.Recovery;
-using DeviceControl.Service.Windows.State;
+using DeviceControl.Core.State;
 using Xunit;
 
 namespace DeviceControl.Integration.Windows.State;
@@ -35,7 +35,7 @@ public sealed class RestoreEngineTests
     public async Task NothingToRestore_IsACompletedNoOp()
     {
         using var directory = new StateTestDirectory();
-        var (engine, _, logger) = Create(directory, RestorerRegistry.CreateDefault());
+        var (engine, _, logger) = Create(directory, WindowsRestorerRegistry.CreateDefault());
 
         var report = await engine.RestoreAllAsync();
 
@@ -121,7 +121,7 @@ public sealed class RestoreEngineTests
     [Fact]
     public void BluetoothRestorer_IsRegisteredByDefault()
     {
-        var registry = RestorerRegistry.CreateDefault();
+        var registry = WindowsRestorerRegistry.CreateDefault();
 
         Assert.True(registry.TryGetMechanismRestorer(StateVocabulary.Bluetooth, out var restorer));
         Assert.IsType<BluetoothMechanismRestorer>(restorer);
@@ -131,7 +131,7 @@ public sealed class RestoreEngineTests
     public async Task UnknownMechanism_IsSkippedAndKept()
     {
         using var directory = new StateTestDirectory();
-        var (engine, store, _) = Create(directory, RestorerRegistry.CreateDefault());
+        var (engine, store, _) = Create(directory, WindowsRestorerRegistry.CreateDefault());
 
         await store.SaveAsync(StateTestDirectory.Document(Mechanism("hologram", StateVocabulary.On)));
 
@@ -147,7 +147,7 @@ public sealed class RestoreEngineTests
     public async Task UnknownDeviceClass_IsSkippedAndKept()
     {
         using var directory = new StateTestDirectory();
-        var (engine, store, _) = Create(directory, RestorerRegistry.CreateDefault());
+        var (engine, store, _) = Create(directory, WindowsRestorerRegistry.CreateDefault());
 
         await store.SaveAsync(StateTestDirectory.Document(new StateDeviceEntry
         {

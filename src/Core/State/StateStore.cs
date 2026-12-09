@@ -3,7 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using DeviceControl.Core.Logging;
 
-namespace DeviceControl.Service.Windows.State;
+namespace DeviceControl.Core.State;
 
 public sealed class StateStore
 {

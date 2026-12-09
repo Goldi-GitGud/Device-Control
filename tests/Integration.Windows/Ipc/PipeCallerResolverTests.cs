@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Diagnostics;
+using DeviceControl.Core.Ipc;
 using DeviceControl.Service.Windows.Ipc;
 using Xunit;
 
@@ -19,7 +20,7 @@ public sealed class PipeCallerResolverTests
         var identity = PipeCallerResolver.Resolve((uint)Environment.ProcessId);
 
         Assert.Equal((uint)Environment.ProcessId, identity.ProcessId);
-        Assert.Matches("^S-1-5-[0-9]+(-[0-9]+)+$", identity.Sid);
+        Assert.Matches("^S-1-5-[0-9]+(-[0-9]+)+$", identity.Principal);
         Assert.True(identity.IsInteractive, "The test host is not in an interactive logon session.");
 
         var session = Assert.IsType<uint>(identity.SessionId);
@@ -38,10 +39,10 @@ public sealed class PipeCallerResolverTests
     [Fact]
     public void Describe_IsASingleLogLine()
     {
-        var identity = new PipeCallerIdentity
+        var identity = new IpcCallerIdentity
         {
             ProcessId = 1234,
-            Sid = "S-1-5-21-1-2-3-1001",
+            Principal = "S-1-5-21-1-2-3-1001",
             IsInteractive = true,
             SessionId = 1,
         };

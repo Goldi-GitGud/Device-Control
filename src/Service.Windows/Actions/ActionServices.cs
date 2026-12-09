@@ -1,3 +1,5 @@
+using DeviceControl.Core.Actions;
+
 namespace DeviceControl.Service.Windows.Actions;
 
 public static class ActionServices

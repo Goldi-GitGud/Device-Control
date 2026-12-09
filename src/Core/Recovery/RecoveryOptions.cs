@@ -1,4 +1,4 @@
-namespace DeviceControl.Service.Windows.Recovery;
+namespace DeviceControl.Core.Recovery;
 
 public sealed class RecoveryOptions
 {

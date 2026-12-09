@@ -7,7 +7,7 @@ using DeviceControl.Core.Models;
 using DeviceControl.Integration.Windows.Ipc;
 using DeviceControl.Integration.Windows.State;
 using DeviceControl.Service.Windows.Recovery;
-using DeviceControl.Service.Windows.State;
+using DeviceControl.Core.State;
 using Xunit;
 using RecordingLogger = DeviceControl.Integration.Windows.State.RecordingLogger;
 

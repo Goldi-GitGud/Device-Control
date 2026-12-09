@@ -1,8 +1,9 @@
 using DeviceControl.Core.Ipc;
+using DeviceControl.Core.Recovery;
+using DeviceControl.Core.State;
 using DeviceControl.Integration.Windows.Ipc;
 using DeviceControl.Integration.Windows.State;
 using DeviceControl.Service.Windows.Recovery;
-using DeviceControl.Service.Windows.State;
 using RecordingLogger = DeviceControl.Integration.Windows.State.RecordingLogger;
 
 namespace DeviceControl.Integration.Windows.Recovery;
@@ -35,7 +36,7 @@ internal sealed class RecoveryHarness : IDisposable
         configure?.Invoke(options);
         Options = options;
 
-        Coordinator = new RecoveryCoordinator(Store, Engine, Logger, options, processWatcher);
+        Coordinator = new RecoveryCoordinator(Store, Engine, Logger, options, processWatcher ?? WindowsClientProcessWatcher.Instance);
     }
 
     public StateTestDirectory Directory { get; }

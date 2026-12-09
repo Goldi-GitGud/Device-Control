@@ -1,8 +1,8 @@
 using DeviceControl.Core.Ipc;
 using DeviceControl.Core.Logging;
-using DeviceControl.Service.Windows.State;
+using DeviceControl.Core.State;
 
-namespace DeviceControl.Service.Windows.Recovery;
+namespace DeviceControl.Core.Recovery;
 
 public sealed class RecoveryCoordinator : IDeviceChangeRecorder, IDisposable
 {
@@ -47,7 +47,7 @@ public sealed class RecoveryCoordinator : IDeviceChangeRecorder, IDisposable
         _engine = engine ?? throw new ArgumentNullException(nameof(engine));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _options = options ?? RecoveryOptions.Default;
-        _processWatcher = processWatcher ?? WindowsClientProcessWatcher.Instance;
+        _processWatcher = processWatcher ?? NullClientProcessWatcher.Instance;
     }
 
     public RecoveryOptions Options => _options;

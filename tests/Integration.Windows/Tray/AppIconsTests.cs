@@ -14,10 +14,12 @@ public sealed class AppIconsTests
         using var idle = AppIcons.LoadIdleTrayIcon();
         using var cut = AppIcons.LoadCutTrayIcon();
         using var window = AppIcons.LoadWindowIcon();
+        using var balloon = AppIcons.LoadBalloonIcon();
 
         Assert.True(idle.Width >= 16 && idle.Height >= 16);
         Assert.True(cut.Width >= 16 && cut.Height >= 16);
         Assert.True(window.Width >= 16 && window.Height >= 16);
+        Assert.True(balloon.Width >= 48 && balloon.Height >= 48);
 
         var (idleR, idleG, idleB) = AverageColoredRgb(idle);
         var (cutR, cutG, cutB) = AverageColoredRgb(cut);

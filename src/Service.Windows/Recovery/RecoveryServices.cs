@@ -1,3 +1,5 @@
+using DeviceControl.Core.Recovery;
+
 namespace DeviceControl.Service.Windows.Recovery;
 
 public static class RecoveryServices

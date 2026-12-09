@@ -1,7 +1,7 @@
 using DeviceControl.Core.Ipc;
 using DeviceControl.Integration.Windows.State;
 using DeviceControl.Service.Windows.Recovery;
-using DeviceControl.Service.Windows.State;
+using DeviceControl.Core.State;
 using Xunit;
 
 namespace DeviceControl.Integration.Windows.Recovery;

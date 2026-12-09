@@ -25,39 +25,42 @@ public sealed class ActionNotificationPresenterTests
     }
 
     [Fact]
-    public void FailedResult_IsReportedWithItsMessage()
+    public void FailedResult_IsReportedWithCleanTitleAndStatusLine()
     {
         var sink = new RecordingNotificationSink();
         var presenter = new ActionNotificationPresenter(sink);
 
         presenter.OnCompleted(CreateCompleted(
-            CreateResult(ActionStatus.Failed, null, "Action 'mic.off' is not available.")));
+            CreateResult(ActionStatus.Failed, null, "Action 'mic.off' is not available.") with
+            {
+                Mechanism = "not-implemented",
+            }));
 
         var message = Assert.Single(sink.Messages);
-        Assert.Contains("mic.off", message.Title, StringComparison.Ordinal);
-        Assert.Contains("is not available.", message.Message, StringComparison.Ordinal);
+        Assert.Equal("Action unavailable", message.Title);
+        Assert.Equal("Status: Failed\nAction 'mic.off' is not available.", message.Message);
     }
 
     [Fact]
-    public void Success_IsReportedWithTheVerifiedState()
+    public void MicSuccess_FormatsMinimalReadableBalloon()
     {
         var sink = new RecordingNotificationSink();
         var presenter = new ActionNotificationPresenter(sink);
 
-        var result = CreateResult(ActionStatus.Ok, null, "Microphone muted") with
+        var result = CreateResult(ActionStatus.Ok, null, "MIC off (endpoint-mute)") with
         {
-            VerifiedState = "muted",
+            VerifiedState = "muted 2/2 endpoint(s)",
         };
 
         presenter.OnCompleted(CreateCompleted(result));
 
         var message = Assert.Single(sink.Messages);
-        Assert.Contains("Microphone muted", message.Message, StringComparison.Ordinal);
-        Assert.Contains("muted", message.Message, StringComparison.Ordinal);
+        Assert.Equal("Mic muted", message.Title);
+        Assert.Equal("Status: Success\n2/2 endpoints muted", message.Message);
     }
 
     [Fact]
-    public void PartialResult_ReportsTheItemCounts()
+    public void PartialResult_ReportsCleanStatusAndFailureBreakdown()
     {
         var sink = new RecordingNotificationSink();
         var presenter = new ActionNotificationPresenter(sink);
@@ -75,13 +78,15 @@ public sealed class ActionNotificationPresenterTests
         presenter.OnCompleted(CreateCompleted(result));
 
         var message = Assert.Single(sink.Messages);
+        Assert.Equal("Mic partial", message.Title);
+        Assert.StartsWith("Status: Partial\n", message.Message, StringComparison.Ordinal);
         Assert.Contains("1/2 ok", message.Message, StringComparison.Ordinal);
-        Assert.Contains("failed:", message.Message, StringComparison.Ordinal);
+        Assert.Contains("Failed:", message.Message, StringComparison.Ordinal);
         Assert.Contains("b (Failed)", message.Message, StringComparison.Ordinal);
     }
 
     [Fact]
-    public void NonPanicAction_IncludesMechanismAndFailureKind()
+    public void TimedOutWifiAction_FormatsMinimalFailureWithoutRawTags()
     {
         var sink = new RecordingNotificationSink();
         var presenter = new ActionNotificationPresenter(sink);
@@ -89,7 +94,7 @@ public sealed class ActionNotificationPresenterTests
         var result = CreateResult(
             ActionStatus.Failed,
             ActionFailureKind.TimedOut,
-            "Adapter timed out") with
+            "WIFI off (device-disable): Adapter timed out") with
         {
             ActionId = "wifi.off",
             DeviceKey = "wifi",
@@ -100,10 +105,32 @@ public sealed class ActionNotificationPresenterTests
         presenter.OnCompleted(CreateCompleted(result));
 
         var message = Assert.Single(sink.Messages);
-        Assert.Equal("Device Control - wifi.off", message.Title);
-        Assert.Contains("[device-disable]", message.Message, StringComparison.Ordinal);
-        Assert.Contains("TimedOut", message.Message, StringComparison.Ordinal);
-        Assert.Contains("state: enabled", message.Message, StringComparison.Ordinal);
+        Assert.Equal("WiFi timed out", message.Title);
+        Assert.Equal("Status: Timed out\nAdapter timed out", message.Message);
+    }
+
+    [Fact]
+    public void CameraOff_StripsHandlerPrefixAndPluralizesDeviceNoun()
+    {
+        var sink = new RecordingNotificationSink();
+        var presenter = new ActionNotificationPresenter(sink);
+
+        var result = CreateResult(
+            ActionStatus.Ok,
+            null,
+            "CAMERA off (device-disable): 1 disabled.") with
+        {
+            ActionId = "camera.off",
+            DeviceKey = "camera",
+            Mechanism = "device-disable",
+            VerifiedState = "1 disabled",
+        };
+
+        presenter.OnCompleted(CreateCompleted(result));
+
+        var message = Assert.Single(sink.Messages);
+        Assert.Equal("Camera off", message.Title);
+        Assert.Equal("Status: Success\n1 camera disabled", message.Message);
     }
 
     [Fact]
@@ -157,13 +184,15 @@ public sealed class ActionNotificationPresenterTests
         Assert.Equal(3, sink.Messages.Count);
 
         Assert.Equal("Lockdown: All off", sink.Messages[0].Title);
-        Assert.Equal("All off (2/2): Mic, Camera.", sink.Messages[0].Message);
+        Assert.Equal("Status: Success\nAll off (2/2): Mic, Camera.", sink.Messages[0].Message);
 
         Assert.Equal("Lockdown: Partial off", sink.Messages[1].Title);
+        Assert.StartsWith("Status: Partial\n", sink.Messages[1].Message, StringComparison.Ordinal);
         Assert.Contains("1/2 off [Mic]", sink.Messages[1].Message, StringComparison.Ordinal);
         Assert.Contains("Issues: WiFi (service unavailable)", sink.Messages[1].Message, StringComparison.Ordinal);
 
         Assert.Equal("Lockdown: Timed out", sink.Messages[2].Title);
+        Assert.StartsWith("Status: Timed out\n", sink.Messages[2].Message, StringComparison.Ordinal);
         Assert.Contains("Issues: Ethernet (Timed out after 15s)", sink.Messages[2].Message, StringComparison.Ordinal);
     }
 
@@ -234,16 +263,16 @@ public sealed class ActionNotificationPresenterTests
         Assert.Equal(4, sink.Messages.Count);
 
         Assert.Equal("Lockdown: Restored", sink.Messages[0].Title);
-        Assert.Equal("Restored 2 change(s); nothing is left to restore.", sink.Messages[0].Message);
+        Assert.Equal("Status: Success\nRestored 2 change(s); nothing is left to restore.", sink.Messages[0].Message);
 
         Assert.Equal("Lockdown: Partial restore", sink.Messages[1].Title);
-        Assert.Equal("Restored 1, failed 1, still recorded 1.", sink.Messages[1].Message);
+        Assert.Equal("Status: Partial\nRestored 1, failed 1, still recorded 1.", sink.Messages[1].Message);
 
         Assert.Equal("Lockdown: Restore failed", sink.Messages[2].Title);
-        Assert.Equal("The Device Control service did not answer.", sink.Messages[2].Message);
+        Assert.Equal("Status: Failed\nThe Device Control service did not answer.", sink.Messages[2].Message);
 
         Assert.Equal("Lockdown: Restore failed", sink.Messages[3].Title);
-        Assert.Contains("panic.restore", sink.Messages[3].Message, StringComparison.Ordinal);
+        Assert.Equal("Status: Failed\nRestore complete.", sink.Messages[3].Message);
     }
 
     [Fact]
@@ -268,7 +297,8 @@ public sealed class ActionNotificationPresenterTests
         presenter.OnCompleted(CreateCompleted(result));
 
         var message = Assert.Single(sink.Messages);
-        Assert.Equal("Device Control - Privacy Curtain warning", message.Title);
+        Assert.Equal("Privacy Curtain warning", message.Title);
+        Assert.StartsWith("Status: Warning\n", message.Message, StringComparison.Ordinal);
         Assert.Contains("black fallback", message.Message, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("Missing file.", message.Message, StringComparison.Ordinal);
     }

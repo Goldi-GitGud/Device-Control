@@ -16,9 +16,10 @@ public sealed class TrayApplicationContext : ApplicationContext
     private readonly AppHostSettingsServices settingsServices;
     private readonly Func<ISettingsHostServices, SettingsForm> settingsFormFactory;
     private readonly TrayNotifier notifier;
-    private readonly NotifyIcon icon;
+    private readonly ShellTrayIcon icon;
     private readonly Icon idleIcon;
     private readonly Icon cutIcon;
+    private readonly Icon balloonIcon;
     private readonly Control marshaller;
     private readonly ToolStripMenuItem statusItem;
     private readonly ToolStripMenuItem profilesMenuItem;
@@ -94,10 +95,12 @@ public sealed class TrayApplicationContext : ApplicationContext
 
         idleIcon = AppIcons.LoadIdleTrayIcon();
         cutIcon = AppIcons.LoadCutTrayIcon();
+        balloonIcon = AppIcons.LoadBalloonIcon();
 
-        icon = new NotifyIcon
+        icon = new ShellTrayIcon
         {
             Icon = idleIcon,
+            BalloonIcon = balloonIcon,
             Text = TrayStatus.Tooltip(initialSnapshot),
             ContextMenuStrip = BuildMenu(),
         };
@@ -702,6 +705,7 @@ public sealed class TrayApplicationContext : ApplicationContext
         shutdown.Add(() => icon.Dispose());
         shutdown.Add(() => idleIcon.Dispose());
         shutdown.Add(() => cutIcon.Dispose());
+        shutdown.Add(() => balloonIcon.Dispose());
         shutdown.Add(() => host.Shutdown());
         shutdown.Add(DisposeMarshaller);
         shutdown.Add(() => TrayDiagnostics.Write("shutdown complete"));

@@ -1,6 +1,6 @@
 using DeviceControl.Core.Logging;
 
-namespace DeviceControl.Service.Windows.State;
+namespace DeviceControl.Core.State;
 
 public sealed class RestoreEngine
 {

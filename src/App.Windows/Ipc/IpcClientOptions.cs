@@ -41,4 +41,17 @@ public sealed class IpcClientOptions
         RequirePrivilegedServer = RequirePrivilegedServer,
         ServerOwnerResolver = ServerOwnerResolver,
     };
+
+    internal IpcStreamClientOptions ToStreamClientOptions() => new()
+    {
+        ConnectTimeout = ConnectTimeout,
+        RequestTimeout = RequestTimeout,
+        RestoreRequestTimeout = RestoreRequestTimeout,
+        InitialReconnectDelay = InitialReconnectDelay,
+        MaxReconnectDelay = MaxReconnectDelay,
+        BackoffMultiplier = BackoffMultiplier,
+        PersistConnection = PersistConnection,
+        FormatProtocolMismatchMessage = detail =>
+            $"DeviceControlService is running an incompatible IPC protocol version ({detail}). Upgrade the installed service by running tools\\install\\install-service.ps1 (elevated, without -RepairInstalled) or reinstalling.",
+    };
 }

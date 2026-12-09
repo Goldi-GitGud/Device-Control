@@ -1,7 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
-using DeviceControl.Service.Windows.Recovery;
 
-namespace DeviceControl.Service.Windows.State;
+namespace DeviceControl.Core.State;
 
 public sealed class RestorerRegistry
 {
@@ -10,13 +9,6 @@ public sealed class RestorerRegistry
 
     public int Count => _devices.Count + _mechanisms.Count;
 
-    public static RestorerRegistry CreateDefault()
-    {
-        var registry = new RestorerRegistry();
-        registry.Register(new MicMechanismRestorer());
-        registry.Register(new BluetoothMechanismRestorer());
-        return registry;
-    }
 
     public void Register(IDeviceRestorer restorer)
     {

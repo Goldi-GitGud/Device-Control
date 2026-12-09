@@ -1,16 +1,33 @@
 using System.Globalization;
 using System.Text;
+using System.Text.RegularExpressions;
 using DeviceControl.Core.Actions;
+using DeviceControl.Core.Config;
 using DeviceControl.Core.Models;
 using DeviceControl.Core.Status;
 
 namespace DeviceControl.App.Windows.Status;
 
-public static class ActionStatusFormatter
+public static partial class ActionStatusFormatter
 {
     public const int MaxTraySummaryLength = 63;
 
     private const int MaxHighlightedFailedItems = 4;
+
+    [GeneratedRegex(@"^(?:MIC|CAMERA|WIFI|ETHERNET|BLUETOOTH|VCAM|OBS)\s+(?:off|on|toggle)\s+\([^)]+\)(?::\s*)?", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex HandlerPrefixRegex();
+
+    [GeneratedRegex(@"^(muted|unmuted)\s+(\d+)/(\d+)\s+endpoint\(s\)$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex EndpointFractionRegex();
+
+    [GeneratedRegex(@"^(?:off|on)\s+(\d+)/(\d+)$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex RadioFractionRegex();
+
+    [GeneratedRegex(@"^(\d+)\s+(disabled|enabled)(?:\.)?$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex DeviceCountStateRegex();
+
+    [GeneratedRegex(@"\b(\d+)/(\d+)\s+(\w+)\(s\)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex FractionPluralRegex();
 
     public static string FormatTraySummary(ActionStatusSnapshot snapshot, bool privacyCurtainActive = false)
     {
@@ -84,78 +101,171 @@ public static class ActionStatusFormatter
 
         var result = completed.Result;
         var builder = new StringBuilder();
+        builder.Append(FormatStatusLine(completed.ActionId, result));
 
-        builder.Append(completed.ActionId);
-        builder.Append(' ');
-        builder.Append(StatusLabel(result));
-
-        if (!string.IsNullOrWhiteSpace(result.Mechanism))
+        var summary = BuildReadableSummary(completed.ActionId, result);
+        if (!string.IsNullOrWhiteSpace(summary))
         {
-            builder.Append(" [");
-            builder.Append(result.Mechanism.Trim());
-            builder.Append(']');
+            builder.Append('\n');
+            builder.Append(summary);
         }
 
-        builder.Append(" (");
-        var needComma = false;
-
-        if (result.Failure is not null)
-        {
-            builder.Append(result.Failure.Value);
-            needComma = true;
-        }
-
-        var stateLabel = string.IsNullOrWhiteSpace(result.VerifiedState)
-            ? "unverified"
-            : result.VerifiedState.Trim();
-        if (needComma)
-        {
-            builder.Append(", ");
-        }
-
-        builder.Append("state: ");
-        builder.Append(stateLabel);
-        builder.Append(", ");
-        builder.Append(FormatDuration(completed.Duration));
-        builder.Append(')');
-
-        AppendTextSection(builder, result.Message, result.Detail);
         AppendItemFailureHighlights(builder, result);
-
         return builder.ToString();
     }
 
-    private static void AppendTextSection(StringBuilder builder, string? message, string? detail)
+    private static string FormatStatusLine(string actionId, ActionResult result)
     {
-        var hasMessage = !string.IsNullOrWhiteSpace(message);
-        var hasDetail = !string.IsNullOrWhiteSpace(detail);
-
-        if (!hasMessage && !hasDetail)
+        if (result.Failure == ActionFailureKind.SuppressedByRepeatGuard)
         {
-            return;
+            return "Status: Suppressed";
         }
 
-        builder.Append(": ");
-        if (hasMessage)
+        if (result.Status == ActionStatus.Ok
+            && ConfigActionCatalog.IsScreenAction(actionId)
+            && !string.IsNullOrWhiteSpace(result.Detail))
         {
-            var trimmedMessage = message!.Trim();
-            builder.Append(trimmedMessage);
+            return "Status: Warning";
+        }
 
-            if (hasDetail)
+        if (result.Status == ActionStatus.Ok)
+        {
+            return "Status: Success";
+        }
+
+        if (result.Status == ActionStatus.Partial)
+        {
+            return "Status: Partial";
+        }
+
+        return result.Failure switch
+        {
+            ActionFailureKind.TimedOut => "Status: Timed out",
+            ActionFailureKind.Cancelled => "Status: Cancelled",
+            _ => "Status: Failed",
+        };
+    }
+
+    private static string BuildReadableSummary(string actionId, ActionResult result)
+    {
+        var body = string.IsNullOrWhiteSpace(result.Message)
+            ? string.Empty
+            : StripHandlerPrefix(result.Message!);
+
+        if (string.IsNullOrWhiteSpace(body) && !string.IsNullOrWhiteSpace(result.VerifiedState))
+        {
+            body = FormatPhraseForAction(actionId, result.VerifiedState!);
+        }
+        else if (!string.IsNullOrWhiteSpace(body))
+        {
+            body = FormatPhraseForAction(actionId, body);
+        }
+
+        if (string.IsNullOrWhiteSpace(body))
+        {
+            body = actionId;
+        }
+
+        body = CapitalizeFirst(body.Trim());
+
+        if (!string.IsNullOrWhiteSpace(result.Detail))
+        {
+            var detail = result.Detail.Trim();
+            if (!body.Contains(detail, StringComparison.OrdinalIgnoreCase))
             {
-                var trimmedDetail = detail!.Trim();
-                if (!trimmedMessage.Contains(trimmedDetail, StringComparison.OrdinalIgnoreCase))
-                {
-                    builder.Append(" (");
-                    builder.Append(trimmedDetail);
-                    builder.Append(')');
-                }
+                body += " (" + detail + ")";
             }
         }
-        else
+
+        return body;
+    }
+
+    private static string StripHandlerPrefix(string message) =>
+        HandlerPrefixRegex().Replace(message.Trim(), string.Empty).Trim();
+
+    private static string FormatPhraseForAction(string actionId, string text)
+    {
+        var trimmed = text.Trim();
+
+        var epMatch = EndpointFractionRegex().Match(trimmed);
+        if (epMatch.Success)
         {
-            builder.Append(detail!.Trim());
+            var state = epMatch.Groups[1].Value.ToLowerInvariant();
+            var numerator = epMatch.Groups[2].Value;
+            var denominator = epMatch.Groups[3].Value;
+            var unit = denominator == "1" ? "endpoint" : "endpoints";
+            return $"{numerator}/{denominator} {unit} {state}";
         }
+
+        var radioMatch = RadioFractionRegex().Match(trimmed);
+        if (radioMatch.Success)
+        {
+            var state = trimmed.StartsWith("on", StringComparison.OrdinalIgnoreCase) ? "enabled" : "disabled";
+            var numerator = radioMatch.Groups[1].Value;
+            var denominator = radioMatch.Groups[2].Value;
+            var unit = denominator == "1" ? "radio" : "radios";
+            return $"{numerator}/{denominator} {unit} {state}";
+        }
+
+        var deviceCountMatch = DeviceCountStateRegex().Match(trimmed);
+        if (deviceCountMatch.Success)
+        {
+            var count = int.Parse(deviceCountMatch.Groups[1].Value, CultureInfo.InvariantCulture);
+            var state = deviceCountMatch.Groups[2].Value.ToLowerInvariant();
+            var noun = ResolveDeviceNoun(actionId, plural: count != 1);
+            return $"{count} {noun} {state}";
+        }
+
+        trimmed = FractionPluralRegex().Replace(trimmed, m =>
+        {
+            var numerator = m.Groups[1].Value;
+            var denominator = m.Groups[2].Value;
+            var singular = m.Groups[3].Value;
+            var unit = denominator == "1" ? singular : singular + "s";
+            return $"{numerator}/{denominator} {unit}";
+        });
+
+        return trimmed;
+    }
+
+    private static string ResolveDeviceNoun(string actionId, bool plural)
+    {
+        if (actionId.StartsWith("camera.", StringComparison.OrdinalIgnoreCase))
+        {
+            return plural ? "cameras" : "camera";
+        }
+
+        if (actionId.StartsWith("vcam.", StringComparison.OrdinalIgnoreCase))
+        {
+            return plural ? "virtual cameras" : "virtual camera";
+        }
+
+        if (actionId.StartsWith("wifi.", StringComparison.OrdinalIgnoreCase))
+        {
+            return plural ? "WiFi adapters" : "WiFi adapter";
+        }
+
+        if (actionId.StartsWith("ethernet.", StringComparison.OrdinalIgnoreCase))
+        {
+            return plural ? "Ethernet adapters" : "Ethernet adapter";
+        }
+
+        if (actionId.StartsWith("bluetooth.", StringComparison.OrdinalIgnoreCase))
+        {
+            return plural ? "radios" : "radio";
+        }
+
+        return plural ? "devices" : "device";
+    }
+
+    private static string CapitalizeFirst(string value)
+    {
+        if (value.Length == 0 || !char.IsLetter(value[0]) || char.IsUpper(value[0]))
+        {
+            return value;
+        }
+
+        return char.ToUpperInvariant(value[0]) + value[1..];
     }
 
     private static void AppendItemFailureHighlights(StringBuilder builder, ActionResult result)
@@ -184,7 +294,7 @@ public static class ActionStatusFormatter
             return;
         }
 
-        builder.Append(CultureInfo.InvariantCulture, $" | {okCount}/{result.Items.Count} ok; failed: ");
+        builder.Append(CultureInfo.InvariantCulture, $"\n{okCount}/{result.Items.Count} ok · Failed: ");
 
         var shown = Math.Min(failedItems.Count, MaxHighlightedFailedItems);
         for (var i = 0; i < shown; i++)
@@ -212,36 +322,6 @@ public static class ActionStatusFormatter
         {
             builder.Append(CultureInfo.InvariantCulture, $"; +{failedItems.Count - shown} more");
         }
-    }
-
-    private static string StatusLabel(ActionResult result)
-    {
-        if (result.Failure == ActionFailureKind.SuppressedByRepeatGuard)
-        {
-            return "suppressed";
-        }
-
-        return result.Status switch
-        {
-            ActionStatus.Ok => "ok",
-            ActionStatus.Partial => "partial",
-            _ => "failed",
-        };
-    }
-
-    private static string FormatDuration(TimeSpan duration)
-    {
-        if (duration < TimeSpan.Zero)
-        {
-            duration = TimeSpan.Zero;
-        }
-
-        if (duration.TotalSeconds >= 1.0)
-        {
-            return string.Create(CultureInfo.InvariantCulture, $"{duration.TotalSeconds:0.##} s");
-        }
-
-        return string.Create(CultureInfo.InvariantCulture, $"{Math.Round(duration.TotalMilliseconds):0} ms");
     }
 
     private static string ShortFamilyName(ConfigDeviceKind family) =>

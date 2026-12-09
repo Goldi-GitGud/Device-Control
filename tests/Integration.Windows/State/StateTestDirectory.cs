@@ -1,6 +1,6 @@
 using System.Text.Json;
 using DeviceControl.Core.Logging;
-using DeviceControl.Service.Windows.State;
+using DeviceControl.Core.State;
 
 namespace DeviceControl.Integration.Windows.State;
 

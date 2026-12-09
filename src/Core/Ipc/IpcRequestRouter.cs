@@ -1,11 +1,11 @@
 using System.Text.Json;
 using DeviceControl.Core.Ipc;
 using DeviceControl.Core.Logging;
-using DeviceControl.Service.Windows.Actions;
-using DeviceControl.Service.Windows.Recovery;
-using DeviceControl.Service.Windows.State;
+using DeviceControl.Core.Actions;
+using DeviceControl.Core.Recovery;
+using DeviceControl.Core.State;
 
-namespace DeviceControl.Service.Windows.Ipc;
+namespace DeviceControl.Core.Ipc;
 
 public sealed class IpcRequestRouter
 {
@@ -25,13 +25,13 @@ public sealed class IpcRequestRouter
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _serviceProcessId = serviceProcessId;
         _startedAtUtc = startedAtUtc;
-        _recovery = recovery ?? (static () => RecoveryServices.Current);
-        _actions = actions ?? (static () => ActionServices.Current);
+        _recovery = recovery ?? (static () => null);
+        _actions = actions ?? (static () => null);
     }
 
     public ValueTask<IpcEnvelope> RouteAsync(
         IpcEnvelope request,
-        PipeCallerIdentity caller,
+        IpcCallerIdentity caller,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -83,7 +83,7 @@ public sealed class IpcRequestRouter
         };
     }
 
-    private IpcEnvelope Status(IpcEnvelope request, PipeCallerIdentity caller)
+    private IpcEnvelope Status(IpcEnvelope request, IpcCallerIdentity caller)
     {
         _logger.Debug("IPC status from " + caller.Describe() + ".", "ipc.request.status");
 
@@ -100,7 +100,7 @@ public sealed class IpcRequestRouter
 
     private async ValueTask<IpcEnvelope> HeartbeatAsync(
         IpcEnvelope request,
-        PipeCallerIdentity caller,
+        IpcCallerIdentity caller,
         CancellationToken cancellationToken)
     {
         if (!IpcPayload.TryRead(request.Payload, out IpcHeartbeatPayload? payload, out var problem))
@@ -136,7 +136,7 @@ public sealed class IpcRequestRouter
 
     private async ValueTask<IpcEnvelope> RecordAsync(
         IpcEnvelope request,
-        PipeCallerIdentity caller,
+        IpcCallerIdentity caller,
         CancellationToken cancellationToken)
     {
         if (!IpcPayload.TryRead(request.Payload, out IpcRecordPayload? payload, out var problem))
@@ -181,7 +181,7 @@ public sealed class IpcRequestRouter
 
     private async ValueTask<IpcEnvelope> SyncPersistenceAsync(
         IpcEnvelope request,
-        PipeCallerIdentity caller,
+        IpcCallerIdentity caller,
         CancellationToken cancellationToken)
     {
         if (!IpcPayload.TryRead(request.Payload, out IpcSyncPersistencePayload? payload, out var problem))
@@ -226,7 +226,7 @@ public sealed class IpcRequestRouter
 
     private async ValueTask<IpcEnvelope> RestoreAsync(
         IpcEnvelope request,
-        PipeCallerIdentity caller,
+        IpcCallerIdentity caller,
         CancellationToken cancellationToken)
     {
         var trigger = RestoreTriggerKind.ManualForceAll;
@@ -291,7 +291,7 @@ public sealed class IpcRequestRouter
 
     private async ValueTask<IpcEnvelope> ActionAsync(
         IpcEnvelope request,
-        PipeCallerIdentity caller,
+        IpcCallerIdentity caller,
         CancellationToken cancellationToken)
     {
         if (!IpcPayload.TryRead(request.Payload, out IpcActionPayload? payload, out var problem))
@@ -343,8 +343,8 @@ public sealed class IpcRequestRouter
 
         if (!executor.CanExecute(payload.ActionId))
         {
-            // The operation exists; this build just does not own that family (mic and the
-            // radios still run in the app). Unavailable is honest: nothing was attempted.
+            // The operation exists; this executor does not own that family.
+            // Unavailable is honest: nothing was attempted.
             _logger.Warning(
                 "IPC action " + payload.ActionId + " from " + caller.Describe()
                     + " is not executable in this build.",
@@ -383,7 +383,7 @@ public sealed class IpcRequestRouter
         }
     }
 
-    private IActionCommandExecutor? ResolveActions(IpcEnvelope request, PipeCallerIdentity caller)
+    private IActionCommandExecutor? ResolveActions(IpcEnvelope request, IpcCallerIdentity caller)
     {
         var executor = _actions();
         if (executor is not null)
@@ -404,7 +404,7 @@ public sealed class IpcRequestRouter
             IpcErrorCode.Unavailable,
             "Action execution is still starting; retry shortly.");
 
-    private RecoveryCoordinator? ResolveRecovery(IpcEnvelope request, PipeCallerIdentity caller)
+    private RecoveryCoordinator? ResolveRecovery(IpcEnvelope request, IpcCallerIdentity caller)
     {
         var recovery = _recovery();
         if (recovery is not null)
@@ -428,7 +428,7 @@ public sealed class IpcRequestRouter
     private IpcEnvelope InternalFailure(
         IpcEnvelope request,
         string operation,
-        PipeCallerIdentity caller,
+        IpcCallerIdentity caller,
         Exception exception)
     {
         _logger.Error(
@@ -482,7 +482,7 @@ public sealed class IpcRequestRouter
             },
             IpcJson.Options);
 
-    private ValueTask<IpcEnvelope> RefuseUnrouted(IpcEnvelope request, PipeCallerIdentity caller)
+    private ValueTask<IpcEnvelope> RefuseUnrouted(IpcEnvelope request, IpcCallerIdentity caller)
     {
         _logger.Warning(
             "IPC " + request.Operation + " from " + caller.Describe() + " has no handler.",

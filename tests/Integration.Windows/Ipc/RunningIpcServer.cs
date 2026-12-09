@@ -1,10 +1,10 @@
 using System.IO.Pipes;
 using DeviceControl.Core.Ipc;
-using DeviceControl.Service.Windows.Actions;
+using DeviceControl.Core.Actions;
 using DeviceControl.Service.Windows.Hosting;
 using DeviceControl.Service.Windows.Ipc;
 using DeviceControl.Service.Windows.Logging;
-using DeviceControl.Service.Windows.Recovery;
+using DeviceControl.Core.Recovery;
 
 namespace DeviceControl.Integration.Windows.Ipc;
 

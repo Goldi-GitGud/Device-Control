@@ -1,7 +1,7 @@
 using DeviceControl.Core.Actions;
 using DeviceControl.Service.Windows.Actions;
 using DeviceControl.Service.Windows.Actions.Camera;
-using DeviceControl.Service.Windows.State;
+using DeviceControl.Core.State;
 using Xunit;
 using RecordingLogger = DeviceControl.Integration.Windows.Ipc.RecordingLogger;
 

@@ -1,6 +1,6 @@
 using DeviceControl.Core.Ipc;
 
-namespace DeviceControl.App.Windows.Ipc;
+namespace DeviceControl.Core.Ipc;
 
 public enum IpcClientFailureKind
 {

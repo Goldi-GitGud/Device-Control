@@ -8,7 +8,7 @@ using DeviceControl.Service.Windows.Actions.Network;
 using DeviceControl.Service.Windows.Hosting;
 using DeviceControl.Service.Windows.Logging;
 using DeviceControl.Service.Windows.Recovery;
-using DeviceControl.Service.Windows.State;
+using DeviceControl.Core.State;
 using Xunit;
 using RecordingLogger = DeviceControl.Integration.Windows.Ipc.RecordingLogger;
 using StateRecordingLogger = DeviceControl.Integration.Windows.State.RecordingLogger;

@@ -1,6 +1,6 @@
 using System.Text.Json.Serialization;
 
-namespace DeviceControl.Service.Windows.State;
+namespace DeviceControl.Core.State;
 
 public sealed record StateDocument
 {

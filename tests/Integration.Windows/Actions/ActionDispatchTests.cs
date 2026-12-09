@@ -3,7 +3,6 @@ using DeviceControl.App.Windows.Ipc;
 using DeviceControl.Core.Actions;
 using DeviceControl.Core.Ipc;
 using DeviceControl.Integration.Windows.Ipc;
-using DeviceControl.Service.Windows.Actions;
 using Xunit;
 using RecordingLogger = DeviceControl.Integration.Windows.State.RecordingLogger;
 
