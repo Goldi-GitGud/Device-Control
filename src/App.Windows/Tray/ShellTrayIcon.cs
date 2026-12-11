@@ -22,6 +22,7 @@ public sealed class ShellTrayIcon : IBalloonSurface, IDisposable
     private const int NifIcon = 0x00000002;
     private const int NifTip = 0x00000004;
     private const int NifInfo = 0x00000010;
+    internal const int NifShowTip = 0x00000080;
 
     private const int NiifInfo = 0x00000001;
     private const int NiifUser = 0x00000004;
@@ -134,7 +135,9 @@ public sealed class ShellTrayIcon : IBalloonSurface, IDisposable
             TrayIconId,
             title,
             message,
-            balloonIcon?.Handle ?? IntPtr.Zero);
+            balloonIcon?.Handle ?? IntPtr.Zero,
+            tooltip: text,
+            version4: usingVersion4);
 
         if (!NativeMethods.ShellNotifyIcon(NimModify, ref data))
         {
@@ -157,20 +160,37 @@ public sealed class ShellTrayIcon : IBalloonSurface, IDisposable
         balloonIcon = null;
     }
 
+    internal static int ResolveIconFlags(bool version4) =>
+        NifMessage | NifIcon | NifTip | (version4 ? NifShowTip : 0);
+
     internal static NativeMethods.NotifyIconData BuildBalloonData(
         IntPtr windowHandle,
         int iconId,
         string title,
         string message,
-        IntPtr balloonIconHandle)
+        IntPtr balloonIconHandle,
+        string? tooltip = null,
+        bool version4 = true)
     {
         var effectiveTitle = string.IsNullOrWhiteSpace(title) ? "Device Control" : title.Trim();
+        var flags = NifInfo;
+        if (version4)
+        {
+            flags |= NifShowTip;
+        }
+
+        if (tooltip is not null)
+        {
+            flags |= NifTip;
+        }
+
         var data = new NativeMethods.NotifyIconData
         {
             cbSize = Marshal.SizeOf<NativeMethods.NotifyIconData>(),
             hWnd = windowHandle,
             uID = iconId,
-            uFlags = NifInfo,
+            uFlags = flags,
+            szTip = tooltip is null ? string.Empty : Truncate(tooltip, MaxTipLength),
             szInfoTitle = Truncate(effectiveTitle, TrayNotifier.MaxTitleLength),
             szInfo = Truncate(message ?? string.Empty, TrayNotifier.MaxMessageLength),
             uTimeoutOrVersion = TrayNotifier.BalloonTimeoutMilliseconds,
@@ -217,6 +237,12 @@ public sealed class ShellTrayIcon : IBalloonSurface, IDisposable
             uTimeoutOrVersion = NotifyIconVersion4,
         };
         usingVersion4 = NativeMethods.ShellNotifyIcon(NimSetVersion, ref versionData);
+        if (usingVersion4)
+        {
+            // NOTIFYICON_VERSION_4 suppresses standard tooltips until NIF_SHOWTIP is applied via NIM_MODIFY.
+            _ = ModifyCore();
+        }
+
         return true;
     }
 
@@ -227,7 +253,7 @@ public sealed class ShellTrayIcon : IBalloonSurface, IDisposable
             return false;
         }
 
-        var data = BuildIconData(NifMessage | NifIcon | NifTip);
+        var data = BuildIconData(ResolveIconFlags(usingVersion4));
         return NativeMethods.ShellNotifyIcon(NimModify, ref data);
     }
 

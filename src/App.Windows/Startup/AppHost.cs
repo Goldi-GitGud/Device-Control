@@ -50,6 +50,7 @@ public sealed class AppHost : IDisposable
     private readonly IReadOnlyList<IActionHandlerProvider> handlerProviders;
     private readonly SingleInstanceGuard? instanceGuard;
     private readonly ActionNotificationPresenter presenter;
+    private readonly ActionSoundFeedbackObserver soundFeedback;
     private readonly ActionStatusTracker statusTracker = new();
     private readonly PanicActionHandler panicHandler;
     private readonly IActionHandler panicRestoreHandler;
@@ -100,7 +101,9 @@ public sealed class AppHost : IDisposable
         bool enableRecovery = false,
         bool portableMode = false,
         AppRecoveryOptions? recoveryOptions = null,
-        string? logDirectory = null)
+        string? logDirectory = null,
+        IActionSoundPlayer? actionSoundPlayer = null,
+        Func<bool>? isActionSoundEnabled = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(configPath);
         ArgumentNullException.ThrowIfNull(hotkeys);
@@ -121,6 +124,10 @@ public sealed class AppHost : IDisposable
         this.recoveryOptions = recoveryOptions;
         this.logDirectory = logDirectory;
         presenter = new ActionNotificationPresenter(notifications);
+        var themeSoundReader = isActionSoundEnabled is null ? new ThemeActionSoundReader() : null;
+        soundFeedback = new ActionSoundFeedbackObserver(
+            actionSoundPlayer ?? NullActionSoundPlayer.Instance,
+            isActionSoundEnabled ?? themeSoundReader!.IsEnabled);
         panicHandler = new PanicActionHandler(
             () => Config?.Settings.Panic ?? new ConfigPanic(),
             ExecutePanicMemberAsync,
@@ -186,6 +193,7 @@ public sealed class AppHost : IDisposable
         }
 
         dispatcher.Completed += presenter.OnCompleted;
+        dispatcher.Completed += soundFeedback.OnCompleted;
         dispatcher.Completed += statusTracker.OnCompleted;
         dispatcher.Completed += TrackPortableLocalAction;
         hotkeys.Pressed += OnHotkeyPressed;
@@ -479,6 +487,15 @@ public sealed class AppHost : IDisposable
         try
         {
             dispatcher.Completed -= presenter.OnCompleted;
+        }
+        catch (Exception)
+        {
+            // Same as above.
+        }
+
+        try
+        {
+            dispatcher.Completed -= soundFeedback.OnCompleted;
         }
         catch (Exception)
         {
@@ -1784,6 +1801,57 @@ public sealed class AppHost : IDisposable
     private readonly record struct HotkeyStartStatus(bool Running, string? FailureReason);
 
     private readonly record struct HandlerRebuild(ActionHandlerRegistry Registry, int DegradedCount);
+
+    private sealed class ThemeActionSoundReader
+    {
+        private readonly object gate = new();
+        private DateTime lastWriteUtc;
+        private bool? lastExists;
+        private bool cachedEnabled = true;
+
+        public bool IsEnabled()
+        {
+            var themePath = AppPaths.DefaultThemePath;
+            bool exists;
+            DateTime writeUtc;
+            try
+            {
+                exists = File.Exists(themePath);
+                writeUtc = exists ? File.GetLastWriteTimeUtc(themePath) : DateTime.MinValue;
+            }
+            catch (Exception ex) when (
+                ex is IOException
+                    or UnauthorizedAccessException
+                    or NotSupportedException
+                    or ArgumentException)
+            {
+                lock (gate)
+                {
+                    return cachedEnabled;
+                }
+            }
+
+            lock (gate)
+            {
+                if (lastExists == exists && lastWriteUtc == writeUtc)
+                {
+                    return cachedEnabled;
+                }
+            }
+
+            var resolved = exists
+                ? UiThemeStore.LoadOrDefault(themePath).Theme.ActionFeedbackSound
+                : true;
+
+            lock (gate)
+            {
+                lastExists = exists;
+                lastWriteUtc = writeUtc;
+                cachedEnabled = resolved;
+                return cachedEnabled;
+            }
+        }
+    }
 
     private sealed class PanicRestoreActionHandler : IActionHandler
     {

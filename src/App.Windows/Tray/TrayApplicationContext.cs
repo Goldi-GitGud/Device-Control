@@ -38,7 +38,8 @@ public sealed class TrayApplicationContext : ApplicationContext
         CommandLineOptions options,
         SingleInstanceGuard guard,
         IReadOnlyList<IActionHandlerProvider>? handlerProviders = null,
-        Func<ISettingsHostServices, SettingsForm>? settingsFormFactory = null)
+        Func<ISettingsHostServices, SettingsForm>? settingsFormFactory = null,
+        IActionSoundPlayer? actionSoundPlayer = null)
     {
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(guard);
@@ -75,7 +76,8 @@ public sealed class TrayApplicationContext : ApplicationContext
             handlerProviders,
             guard,
             enableRecovery: !isPortable,
-            portableMode: isPortable);
+            portableMode: isPortable,
+            actionSoundPlayer: actionSoundPlayer ?? WinmmActionSoundPlayer.Instance);
         settingsServices = new AppHostSettingsServices(host, host.RunActionAsync);
 
         var initialSnapshot = TrayStatusSnapshot.Empty with { IsPortableMode = isPortable };

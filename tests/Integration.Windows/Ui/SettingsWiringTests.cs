@@ -179,7 +179,8 @@ public sealed class SettingsWiringTests
                             return false;
                         },
                         themePath: temp.PathFor("theme.json"));
-                });
+                },
+                actionSoundPlayer: NullActionSoundPlayer.Instance);
 
             try
             {
@@ -261,7 +262,8 @@ public sealed class SettingsWiringTests
                         discardPromptCalls++;
                         return false;
                     },
-                    themePath: temp.PathFor("theme.json")));
+                    themePath: temp.PathFor("theme.json")),
+                actionSoundPlayer: NullActionSoundPlayer.Instance);
 
             try
             {

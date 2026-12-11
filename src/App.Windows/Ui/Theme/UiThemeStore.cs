@@ -135,6 +135,7 @@ public static class UiThemeStore
             CurtainMonitorScope = dto.CurtainMonitorScope ?? baseTheme.CurtainMonitorScope,
             ShareMirrorMonitorDeviceName = dto.ShareMirrorMonitorDeviceName,
             CurtainVideoPlayAudio = dto.CurtainVideoPlayAudio ?? baseTheme.CurtainVideoPlayAudio,
+            ActionFeedbackSound = dto.ActionFeedbackSound ?? baseTheme.ActionFeedbackSound,
         };
 
         var errors = UiThemeColors.Validate(merged);
@@ -271,5 +272,6 @@ public static class UiThemeStore
         public CurtainMonitorScope? CurtainMonitorScope { get; set; }
         public string? ShareMirrorMonitorDeviceName { get; set; }
         public bool? CurtainVideoPlayAudio { get; set; }
+        public bool? ActionFeedbackSound { get; set; }
     }
 }

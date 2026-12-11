@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - **Read-Only Service & Setup Diagnostics (`Settings → Service & Setup`)** — Added an on-demand **Diagnostics & Self-Check** runner (`ServiceSelfCheckRunner`, **Run Self-Check**, and **Copy Report**) inspecting configuration validity, `DeviceControlService` Windows service health, IPC reachability and protocol match, install ACLs/script readiness, and live hardware visibility without modifying system state or files.
+- **Action Confirmation Sounds (`ActionFeedbackSound`)** — Added soft in-memory PCM confirmation chimes (`Off`, `On`, `Error`) via `winmm.dll` when hotkey or tray actions complete (ideal when fullscreen games hide desktop balloons), with an **Action sound** toggle under `Settings → Appearance` persisted in `theme.json` (enabled by default).
+
+### Fixed
+- **Tray Hover Tooltip Under Version 4 (`ShellTrayIcon`)** — Set `NIF_SHOWTIP` (`0x00000080`) on `Shell_NotifyIconW` updates and balloon notifications after switching the tray icon to `NOTIFYICON_VERSION_4`, restoring mouse-hover status tooltips on the taskbar tray icon.
 
 ### Changed
 - **Branded Minimal Balloon Notifications** — Replaced generic WinForms `NotifyIcon` balloons with a native `Shell_NotifyIconW` tray host (`ShellTrayIcon`) displaying the 64×64 custom DC Shield logo alongside concise action titles (`Mic muted`, `Camera off`, etc.) and clean `Status:` + summary copy while keeping detailed failure diagnostics intact.

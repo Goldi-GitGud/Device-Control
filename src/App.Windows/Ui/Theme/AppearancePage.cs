@@ -34,6 +34,7 @@ public sealed class AppearancePage : SettingsPageBase
     private readonly Action configureObs;
 
     private readonly ComboBox presetComboBox;
+    private readonly CheckBox actionSoundCheckBox;
     private readonly Label fontSummaryLabel;
     private readonly Button chooseFontButton;
     private readonly Button resetFontButton;
@@ -180,6 +181,18 @@ public sealed class AppearancePage : SettingsPageBase
             Margin = new Padding(0, 6, 8, 6),
         };
 
+        var presetFlow = new FlowLayoutPanel
+        {
+            Dock = DockStyle.Top,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            Size = Size.Empty,
+            FlowDirection = FlowDirection.LeftToRight,
+            WrapContents = false,
+            Margin = new Padding(0),
+            Padding = new Padding(0),
+        };
+
         presetComboBox = new ComboBox
         {
             Name = "presetComboBox",
@@ -187,7 +200,7 @@ public sealed class AppearancePage : SettingsPageBase
             DropDownStyle = ComboBoxStyle.DropDownList,
             Width = 180,
             Anchor = AnchorStyles.Left,
-            Margin = new Padding(0, 2, 0, 6),
+            Margin = new Padding(0, 2, 10, 6),
             TabIndex = 0,
         };
         presetComboBox.Items.AddRange(new object[]
@@ -198,6 +211,24 @@ public sealed class AppearancePage : SettingsPageBase
             UiThemePreset.Custom,
         });
         presetComboBox.SelectedIndexChanged += OnPresetSelectedIndexChanged;
+
+        actionSoundCheckBox = new CheckBox
+        {
+            Name = "actionSoundCheckBox",
+            Text = "Action sound",
+            AccessibleName = "Play action confirmation sound",
+            AutoSize = true,
+            Anchor = AnchorStyles.Left,
+            Margin = new Padding(2, 5, 0, 6),
+            TabIndex = 1,
+        };
+        actionSoundCheckBox.CheckedChanged += OnActionSoundCheckedChanged;
+        toolTip.SetToolTip(
+            actionSoundCheckBox,
+            "Play a short chime when a hotkey or tray action runs (helpful inside fullscreen games).");
+
+        presetFlow.Controls.Add(presetComboBox);
+        presetFlow.Controls.Add(actionSoundCheckBox);
 
         var fontLabel = new Label
         {
@@ -389,7 +420,7 @@ public sealed class AppearancePage : SettingsPageBase
         curtainControlsTable.Controls.Add(curtainImageSummaryLabel, 0, 1);
 
         topControlsTable.Controls.Add(presetLabel, 0, 0);
-        topControlsTable.Controls.Add(presetComboBox, 1, 0);
+        topControlsTable.Controls.Add(presetFlow, 1, 0);
         topControlsTable.Controls.Add(fontLabel, 0, 1);
         topControlsTable.Controls.Add(fontFlow, 1, 1);
         topControlsTable.Controls.Add(curtainLabel, 0, 2);
@@ -918,6 +949,7 @@ public sealed class AppearancePage : SettingsPageBase
                 CurtainMonitorScope = CurrentTheme.CurtainMonitorScope,
                 ShareMirrorMonitorDeviceName = CurrentTheme.ShareMirrorMonitorDeviceName,
                 CurtainVideoPlayAudio = CurrentTheme.CurtainVideoPlayAudio,
+                ActionFeedbackSound = CurrentTheme.ActionFeedbackSound,
             };
 
         ApplyLiveUserEdit(updated, raisePreviewIfValid: true);
@@ -1020,6 +1052,21 @@ public sealed class AppearancePage : SettingsPageBase
         var updated = CurrentTheme with
         {
             CurtainVideoPlayAudio = curtainVideoSoundCheckBox.Checked,
+        };
+
+        ApplyLiveUserEdit(updated, raisePreviewIfValid: true);
+    }
+
+    private void OnActionSoundCheckedChanged(object? sender, EventArgs e)
+    {
+        if (IsLoading || isSyncingUi)
+        {
+            return;
+        }
+
+        var updated = CurrentTheme with
+        {
+            ActionFeedbackSound = actionSoundCheckBox.Checked,
         };
 
         ApplyLiveUserEdit(updated, raisePreviewIfValid: true);
@@ -1266,6 +1313,7 @@ public sealed class AppearancePage : SettingsPageBase
         try
         {
             presetComboBox.SelectedItem = theme.Preset;
+            actionSoundCheckBox.Checked = theme.ActionFeedbackSound;
             fontSummaryLabel.Text = FormatFontSummary(theme.FontFamily, theme.FontSize);
             curtainScaleComboBox.SelectedItem = theme.CurtainImageScaleMode;
             curtainMonitorScopeComboBox.SelectedItem = theme.CurtainMonitorScope;

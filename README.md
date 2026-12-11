@@ -97,7 +97,7 @@ Pass `-RemoveData` to also remove `%ProgramData%\DeviceControl` (logs and state)
   - Launch `.exe` executables with custom arguments, run `.ps1` PowerShell scripts, or open folders and documents (`.bat` and `.cmd` scripts are blocked).
   - Play `.wav`, `.mp3`, `.m4a`, `.aac`, `.wma`, and `.flac` confirmation cues without overlapping prior audio.
 - **Desktop UX, Themes & Diagnostics**
-  - Custom **DC Shield** tray icon and logo-branded balloon notifications switching dynamically between **teal** (idle) and **red** (active cut).
+  - Custom **DC Shield** tray icon, hover status tooltip, logo-branded balloon notifications switching dynamically between **teal** (idle) and **red** (active cut), and built-in **Action sound** confirmation chimes (toggleable in `Settings → Appearance`) so fullscreen games give audio feedback even when desktop balloons are hidden.
   - Seven-tab WinForms Settings window (`Status`, `Shortcuts`, `Lockdown`, `Hardware`, `Logs`, `Service & Setup`, and `Appearance`) supporting `System`, `Light`, `Dark` (with native dark headers/dropdowns/title bar), and `Custom` themes in `%LocalAppData%\DeviceControl\theme.json`.
   - Read-only **Diagnostics & Self-Check** panel under `Settings → Service & Setup` (**Run Self-Check** and **Copy Report**) plus redacted local log bundle exports in `Settings → Logs`.
 

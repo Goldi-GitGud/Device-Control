@@ -78,4 +78,48 @@ public sealed class ShellTrayIconTests
         Assert.Equal(0x00000001, fallback.dwInfoFlags);
         Assert.Equal(IntPtr.Zero, fallback.hBalloonIcon);
     }
+
+    [Fact]
+    public void ResolveIconFlags_IncludesShowTipForVersion4Only()
+    {
+        var v4 = ShellTrayIcon.ResolveIconFlags(version4: true);
+        Assert.True((v4 & ShellTrayIcon.NifShowTip) != 0);
+        Assert.True((v4 & 0x00000004) != 0);
+
+        var legacy = ShellTrayIcon.ResolveIconFlags(version4: false);
+        Assert.True((legacy & ShellTrayIcon.NifShowTip) == 0);
+        Assert.True((legacy & 0x00000004) != 0);
+    }
+
+    [Fact]
+    public void BuildBalloonData_PreservesShowTipAndTruncatesTooltipInVersion4()
+    {
+        var longTip = new string('H', 160);
+        var data = ShellTrayIcon.BuildBalloonData(
+            new IntPtr(42),
+            1,
+            "Mic muted",
+            "Status: Success",
+            new IntPtr(0x1234),
+            tooltip: longTip,
+            version4: true);
+
+        Assert.True((data.uFlags & 0x00000010) != 0);
+        Assert.True((data.uFlags & 0x00000004) != 0);
+        Assert.True((data.uFlags & ShellTrayIcon.NifShowTip) != 0);
+        Assert.Equal(127, data.szTip.Length);
+        Assert.EndsWith("…", data.szTip, StringComparison.Ordinal);
+
+        var legacy = ShellTrayIcon.BuildBalloonData(
+            new IntPtr(42),
+            1,
+            "Mic muted",
+            "Status: Success",
+            IntPtr.Zero,
+            tooltip: null,
+            version4: false);
+
+        Assert.True((legacy.uFlags & ShellTrayIcon.NifShowTip) == 0);
+        Assert.True((legacy.uFlags & 0x00000004) == 0);
+    }
 }

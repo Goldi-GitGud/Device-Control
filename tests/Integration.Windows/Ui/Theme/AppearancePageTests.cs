@@ -560,6 +560,36 @@ public sealed class AppearancePageTests
         });
     }
 
+    [Fact]
+    public void ActionFeedbackSoundCheckbox_DefaultsEnabledAndPersistsAcrossPresetSwitchesAndSave()
+    {
+        StaTestRunner.Run(() =>
+        {
+            using var dir = new TempUiDirectory("appearance-action-sound");
+            var themePath = dir.PathFor("theme.json");
+            var services = new FakeSettingsHostServices();
+            using var page = new AppearancePage(services, themePath);
+
+            var soundCheck = FindControl<CheckBox>(page, "actionSoundCheckBox");
+            var presetCombo = FindControl<ComboBox>(page, "presetComboBox");
+
+            Assert.True(soundCheck.Checked);
+            Assert.True(page.CurrentTheme.ActionFeedbackSound);
+
+            soundCheck.Checked = false;
+            Assert.True(page.IsDirty);
+            Assert.False(page.CurrentTheme.ActionFeedbackSound);
+
+            presetCombo.SelectedItem = UiThemePreset.Dark;
+            Assert.False(page.CurrentTheme.ActionFeedbackSound);
+            Assert.False(soundCheck.Checked);
+
+            Assert.True(page.SaveTheme(out var saveError), saveError);
+            var reloaded = UiThemeStore.LoadOrDefault(themePath);
+            Assert.False(reloaded.Theme.ActionFeedbackSound);
+        });
+    }
+
     private sealed class ShareMirrorTestHostServices : ISettingsHostServices
     {
         private readonly FakeSettingsHostServices inner = new();

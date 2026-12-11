@@ -75,6 +75,8 @@ public sealed record UiTheme
 
     public bool CurtainVideoPlayAudio { get; init; } = false;
 
+    public bool ActionFeedbackSound { get; init; } = true;
+
     [JsonIgnore]
     public bool IsDark =>
         Preset == UiThemePreset.Dark ||
