@@ -26,9 +26,8 @@ public sealed class CameraDeviceActionHandler
     }
 
     public static bool Handles(string? actionId) =>
-        (ConfigActionCatalog.TryParseDeviceAction(actionId, out var device, out _)
-            && device == ConfigDeviceKind.Camera)
-        || ConfigActionCatalog.IsVirtualCameraAction(actionId);
+        ConfigActionCatalog.TryParseDeviceAction(actionId, out var device, out _)
+        && device == ConfigDeviceKind.Camera;
 
     public async ValueTask<ActionHandlerResult> ExecuteAsync(
         ActionCommand command,
@@ -37,30 +36,19 @@ public sealed class CameraDeviceActionHandler
         ArgumentNullException.ThrowIfNull(command);
         cancellationToken.ThrowIfCancellationRequested();
 
-        ConfigActionVerb verb;
-        bool virtualOnly;
-
-        if (ConfigActionCatalog.TryParseDeviceAction(command.ActionId, out var device, out verb)
-            && device == ConfigDeviceKind.Camera)
-        {
-            virtualOnly = false;
-        }
-        else if (ConfigActionCatalog.TryParseVirtualCameraVerb(command.ActionId, out verb))
-        {
-            virtualOnly = true;
-        }
-        else
+        if (!ConfigActionCatalog.TryParseDeviceAction(command.ActionId, out var device, out var verb)
+            || device != ConfigDeviceKind.Camera)
         {
             return ActionHandlerResult.Failed(
                 "CAMERA action '" + command.ActionId + "' is not handled by device-disable.",
-                "Only camera.* and vcam.* reach this handler.");
+                "Only camera.* actions reach this handler.");
         }
 
         // Concurrent IPC clients must never interleave read/record/pnputil passes over the same cameras.
         await _operationGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            return await ExecuteCoreAsync(command, verb, virtualOnly, cancellationToken).ConfigureAwait(false);
+            return await ExecuteCoreAsync(command, verb, cancellationToken).ConfigureAwait(false);
         }
         finally
         {
@@ -71,11 +59,8 @@ public sealed class CameraDeviceActionHandler
     private async ValueTask<ActionHandlerResult> ExecuteCoreAsync(
         ActionCommand command,
         ConfigActionVerb verb,
-        bool virtualOnly,
         CancellationToken cancellationToken)
     {
-        var label = virtualOnly ? "VIRTUAL CAMERA" : "CAMERA";
-
         IReadOnlyList<CameraDevice> devices;
         try
         {
@@ -84,31 +69,22 @@ public sealed class CameraDeviceActionHandler
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
             return ActionHandlerResult.Failed(
-                label + " " + VerbName(verb) + " (device-disable) could not enumerate cameras.",
+                "CAMERA " + VerbName(verb) + " (device-disable) could not enumerate cameras.",
                 exception.GetType().Name + ": " + exception.Message);
         }
 
-        if (virtualOnly)
-        {
-            devices = devices.Where(static d => d.IsVirtual).ToArray();
-        }
-
-        if (!TrySelectTargetDevices(devices, command.TargetDevice, virtualOnly, out devices, out var targetError))
+        if (!TrySelectTargetDevices(devices, command.TargetDevice, out devices, out var targetError))
         {
             return ActionHandlerResult.Failed(
-                label + " " + VerbName(verb) + " (device-disable): " + targetError,
+                "CAMERA " + VerbName(verb) + " (device-disable): " + targetError,
                 "Verify the selected camera is connected or reset the target to 'auto'.");
         }
 
         if (devices.Count == 0)
         {
-            return virtualOnly
-                ? ActionHandlerResult.Ok(
-                    "none",
-                    label + " " + VerbName(verb) + " (device-disable): no PnP virtual camera drivers found.")
-                : ActionHandlerResult.Ok(
-                    "no camera devices",
-                    label + " " + VerbName(verb) + " (device-disable): no camera devices are present.");
+            return ActionHandlerResult.Ok(
+                "no camera devices",
+                "CAMERA " + VerbName(verb) + " (device-disable): no camera devices are present.");
         }
 
         var observed = new List<(CameraDevice Device, CameraDeviceState State)>(devices.Count);
@@ -129,7 +105,7 @@ public sealed class CameraDeviceActionHandler
         if (targetEnabled is null)
         {
             return ActionHandlerResult.Failed(
-                label + " toggle (device-disable): the state of every camera could not be read.",
+                "CAMERA toggle (device-disable): the state of every camera could not be read.",
                 "No camera reported enabled or disabled, so the direction of the toggle is unknown.");
         }
 
@@ -290,7 +266,7 @@ public sealed class CameraDeviceActionHandler
         }
 
         var summary = Summarize(items, wantEnabled);
-        var message = label + " " + VerbName(verb) + " (device-disable): " + summary + ".";
+        var message = "CAMERA " + VerbName(verb) + " (device-disable): " + summary + ".";
 
         if (recordFailure is not null)
         {
@@ -454,7 +430,6 @@ public sealed class CameraDeviceActionHandler
     private static bool TrySelectTargetDevices(
         IReadOnlyList<CameraDevice> candidates,
         string? rawTarget,
-        bool virtualOnly,
         out IReadOnlyList<CameraDevice> selected,
         out string error)
     {
@@ -466,7 +441,6 @@ public sealed class CameraDeviceActionHandler
         }
 
         var target = rawTarget!.Trim();
-        var kindLabel = virtualOnly ? "virtual camera" : "camera";
 
         // Match strictly against freshly enumerated hardware IDs so client input never reaches pnputil.exe directly.
         var byId = candidates.FirstOrDefault(device =>
@@ -491,8 +465,8 @@ public sealed class CameraDeviceActionHandler
 
         selected = Array.Empty<CameraDevice>();
         error = byDescription.Length > 1
-            ? $"multiple {kindLabel}s match '{target}'; select by exact device instance ID."
-            : $"target {kindLabel} '{target}' was not found.";
+            ? $"multiple cameras match '{target}'; select by exact device instance ID."
+            : $"target camera '{target}' was not found.";
         return false;
     }
 

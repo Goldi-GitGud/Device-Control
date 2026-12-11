@@ -353,28 +353,18 @@ public sealed class CameraDeviceActionHandlerTests
         var (handler, controller, recorder, _) = Create();
         controller.Add(CameraA, CameraDeviceState.Enabled, description: "Primary Webcam");
         controller.Add(CameraB, CameraDeviceState.Enabled, description: "Secondary Webcam");
-        var vcamId = @"ROOT\MEDIA\OBS_VIRTUALCAM";
-        controller.Add(vcamId, CameraDeviceState.Enabled, description: "OBS Virtual Camera", isVirtual: true);
 
-        // Target CameraA specifically by instance ID -> CameraB and vcam stay untouched.
+        // Target CameraA specifically by instance ID -> CameraB stays untouched.
         var targeted = await handler.ExecuteAsync(
             Command("camera.off") with { TargetDevice = CameraA },
             CancellationToken.None);
         Assert.Equal(ActionStatus.Ok, targeted.Status);
         Assert.Equal(CameraDeviceState.Disabled, controller.ReadState(CameraA));
         Assert.Equal(CameraDeviceState.Enabled, controller.ReadState(CameraB));
-        Assert.Equal(CameraDeviceState.Enabled, controller.ReadState(vcamId));
         Assert.Equal(CameraA, Assert.Single(recorder.Calls).Disabled[0].InstanceId);
 
-        // Physical camera ID passed to vcam.off fails closed without calling SetEnabledAsync.
-        var changeCountBefore = controller.Changes.Count;
-        var crossFamily = await handler.ExecuteAsync(
-            Command("vcam.off") with { TargetDevice = CameraB },
-            CancellationToken.None);
-        Assert.Equal(ActionStatus.Failed, crossFamily.Status);
-        Assert.Equal(changeCountBefore, controller.Changes.Count);
-
         // Unknown / injected target string never reaches SetEnabledAsync.
+        var changeCountBefore = controller.Changes.Count;
         var unknown = await handler.ExecuteAsync(
             Command("camera.off") with { TargetDevice = @"NONEXISTENT\CAM\99" },
             CancellationToken.None);

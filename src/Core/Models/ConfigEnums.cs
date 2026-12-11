@@ -47,10 +47,8 @@ public enum ConfigProfileTarget
 {
     Mic,
     Camera,
-    VirtualCamera,
     Bluetooth,
     Wifi,
     Ethernet,
     Screen,
-    Obs,
 }

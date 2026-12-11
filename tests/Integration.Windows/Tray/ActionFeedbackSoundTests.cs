@@ -136,16 +136,6 @@ public sealed class ActionFeedbackSoundTests
         Assert.Equal(
             ActionFeedbackTone.Off,
             ActionFeedbackSound.Classify(
-                Completed("obs.privacy.off", ActionStatus.Ok, "obs-ws", verifiedState: "privacy-scene")));
-
-        Assert.Equal(
-            ActionFeedbackTone.On,
-            ActionFeedbackSound.Classify(
-                Completed("obs.privacy.on", ActionStatus.Ok, "obs-ws", verifiedState: "Main Scene")));
-
-        Assert.Equal(
-            ActionFeedbackTone.Off,
-            ActionFeedbackSound.Classify(
                 Completed("panic.all", ActionStatus.Ok, "panic")));
 
         Assert.Equal(

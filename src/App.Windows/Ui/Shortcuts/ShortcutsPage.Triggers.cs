@@ -15,12 +15,10 @@ public sealed partial class ShortcutsPage
         {
             "mic",
             "camera",
-            "vcam",
             "bluetooth",
             "wifi",
             "ethernet",
             "screen",
-            "obs.privacy",
             ConfigActionCatalog.PanicAll,
             ConfigActionCatalog.PanicRestore,
         });
@@ -30,12 +28,10 @@ public sealed partial class ShortcutsPage
         {
             "mic",
             "camera",
-            "vcam",
             "bluetooth",
             "wifi",
             "ethernet",
             "screen",
-            "obs.privacy",
         });
 
     private void OnTriggerSelectionChanged(object? sender, EventArgs e)
@@ -369,8 +365,6 @@ public sealed partial class ShortcutsPage
 
         var actionId = GetSelectedTriggerActionId();
         var isDeviceAction = ConfigActionCatalog.TryParseDeviceAction(actionId, out var family, out _);
-        var isVirtualCam = ConfigActionCatalog.IsVirtualCameraAction(actionId);
-        var supportsTarget = isDeviceAction || isVirtualCam;
 
         var wasSynchronizing = synchronizingSelection;
         synchronizingSelection = true;
@@ -379,7 +373,7 @@ public sealed partial class ShortcutsPage
             triggerDeviceComboBox.BeginUpdate();
             triggerDeviceComboBox.Items.Clear();
 
-            if (!supportsTarget)
+            if (!isDeviceAction)
             {
                 triggerDeviceComboBox.Items.Add(new ActionDeviceChoice(null, "N/A (not a device action)"));
                 triggerDeviceComboBox.SelectedIndex = 0;
@@ -395,29 +389,16 @@ public sealed partial class ShortcutsPage
             triggerDeviceComboBox.Items.Add(ActionDeviceChoice.FamilyDefault);
 
             var matchedIndex = 0;
-            if (isVirtualCam)
+            var devices = latestHardwareSnapshot.GetFamily(family).Devices;
+            foreach (var device in devices)
             {
-                var obsChoice = new ActionDeviceChoice("obs-virtualcam", "OBS Virtual Camera (obs-virtualcam)");
-                var obsIdx = triggerDeviceComboBox.Items.Add(obsChoice);
-                if (string.Equals(savedSelector, "obs-virtualcam", StringComparison.OrdinalIgnoreCase))
+                var choice = new ActionDeviceChoice(device.Id, $"{device.Name} ({device.StateLabel}) [{device.Id}]");
+                var idx = triggerDeviceComboBox.Items.Add(choice);
+                if (savedSelector is not null
+                    && (string.Equals(device.Id, savedSelector, StringComparison.OrdinalIgnoreCase)
+                        || string.Equals(device.Name, savedSelector, StringComparison.OrdinalIgnoreCase)))
                 {
-                    matchedIndex = obsIdx;
-                }
-            }
-
-            if (isDeviceAction)
-            {
-                var devices = latestHardwareSnapshot.GetFamily(family).Devices;
-                foreach (var device in devices)
-                {
-                    var choice = new ActionDeviceChoice(device.Id, $"{device.Name} ({device.StateLabel}) [{device.Id}]");
-                    var idx = triggerDeviceComboBox.Items.Add(choice);
-                    if (savedSelector is not null
-                        && (string.Equals(device.Id, savedSelector, StringComparison.OrdinalIgnoreCase)
-                            || string.Equals(device.Name, savedSelector, StringComparison.OrdinalIgnoreCase)))
-                    {
-                        matchedIndex = idx;
-                    }
+                    matchedIndex = idx;
                 }
             }
 
@@ -463,7 +444,7 @@ public sealed partial class ShortcutsPage
         }
 
         var actionId = GetSelectedTriggerActionId();
-        if (!ConfigActionCatalog.IsDeviceAction(actionId) && !ConfigActionCatalog.IsVirtualCameraAction(actionId))
+        if (!ConfigActionCatalog.IsDeviceAction(actionId))
         {
             return;
         }
@@ -669,12 +650,10 @@ public sealed partial class ShortcutsPage
         {
             "mic" => "Microphone",
             "camera" => "Camera",
-            "vcam" => "Virtual Camera",
             "bluetooth" => "Bluetooth",
             "wifi" => "WiFi",
             "ethernet" => "Ethernet",
             "screen" => "Privacy Curtain",
-            "obs.privacy" => "OBS Privacy Scene",
             ConfigActionCatalog.PanicAll => "Lockdown All",
             ConfigActionCatalog.PanicRestore => "End Lockdown / Restore All",
             _ => targetKey ?? string.Empty,

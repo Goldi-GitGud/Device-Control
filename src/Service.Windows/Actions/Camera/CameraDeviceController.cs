@@ -1,5 +1,4 @@
 using System.Runtime.InteropServices;
-using DeviceControl.Core.Devices;
 using DeviceControl.Core.Logging;
 using DeviceControl.Windows.Devices;
 
@@ -18,8 +17,7 @@ public sealed class CameraDeviceController : ICameraDeviceController
     private enum CameraScanMode
     {
         AllCameraClass = 0,
-        UsbVideoOrVirtual = 1,
-        VirtualOnly = 2,
+        UsbVideo = 1,
     }
 
     private readonly ILogger _logger;
@@ -34,11 +32,9 @@ public sealed class CameraDeviceController : ICameraDeviceController
         var devices = new List<CameraDevice>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-        // Camera is scanned unfiltered; Image contributes usbvideo and virtual camera nodes;
-        // MEDIA is filtered strictly to known virtual camera drivers so audio devices are ignored.
+        // Camera is scanned unfiltered; Image contributes usbvideo devices.
         AddClass(devices, seen, SetupApiNativeMethods.GuidDevClassCamera, CameraScanMode.AllCameraClass);
-        AddClass(devices, seen, SetupApiNativeMethods.GuidDevClassImage, CameraScanMode.UsbVideoOrVirtual);
-        AddClass(devices, seen, SetupApiNativeMethods.GuidDevClassMedia, CameraScanMode.VirtualOnly);
+        AddClass(devices, seen, SetupApiNativeMethods.GuidDevClassImage, CameraScanMode.UsbVideo);
 
         devices.Sort(static (left, right) =>
             string.Compare(left.InstanceId, right.InstanceId, StringComparison.OrdinalIgnoreCase));
@@ -186,65 +182,19 @@ public sealed class CameraDeviceController : ICameraDeviceController
             }
 
             var serviceName = SetupApiNativeMethods.ReadStringProperty(set, ref info, SetupApiNativeMethods.SpdrpService);
-            var description = SetupApiNativeMethods.ReadStringProperty(set, ref info, SetupApiNativeMethods.SpdrpDeviceDesc);
-
-            bool isVirtual;
-            switch (mode)
+            if (mode == CameraScanMode.UsbVideo
+                && !string.Equals(serviceName, UsbVideoService, StringComparison.OrdinalIgnoreCase))
             {
-                case CameraScanMode.AllCameraClass:
-                    isVirtual = VirtualCameraMatcher.IsVirtualCamera(
-                        instanceId,
-                        serviceName,
-                        description,
-                        isCameraClass: true);
-                    break;
-
-                case CameraScanMode.UsbVideoOrVirtual:
-                    if (string.Equals(serviceName, UsbVideoService, StringComparison.OrdinalIgnoreCase))
-                    {
-                        isVirtual = VirtualCameraMatcher.IsVirtualCameraInAuxiliaryClass(
-                            instanceId,
-                            serviceName,
-                            description);
-                    }
-                    else if (VirtualCameraMatcher.IsVirtualCameraInAuxiliaryClass(
-                        instanceId,
-                        serviceName,
-                        description))
-                    {
-                        isVirtual = true;
-                    }
-                    else
-                    {
-                        seen.Remove(instanceId);
-                        continue;
-                    }
-
-                    break;
-
-                case CameraScanMode.VirtualOnly:
-                    if (!VirtualCameraMatcher.IsVirtualCameraInAuxiliaryClass(
-                        instanceId,
-                        serviceName,
-                        description))
-                    {
-                        seen.Remove(instanceId);
-                        continue;
-                    }
-
-                    isVirtual = true;
-                    break;
-
-                default:
-                    isVirtual = false;
-                    break;
+                seen.Remove(instanceId);
+                continue;
             }
+
+            var description = SetupApiNativeMethods.ReadStringProperty(set, ref info, SetupApiNativeMethods.SpdrpDeviceDesc);
 
             devices.Add(new CameraDevice
             {
                 InstanceId = instanceId,
                 Description = description,
-                IsVirtual = isVirtual,
             });
         }
     }

@@ -45,7 +45,6 @@ public sealed class PortableModeTests
         Assert.Equal(expectedDataRoot, resolved.ConfigDirectory);
         Assert.Equal(Path.Combine(expectedDataRoot, AppPaths.DefaultConfigFileName), resolved.DefaultConfigPath);
         Assert.Equal(Path.Combine(expectedDataRoot, AppPaths.DefaultThemeFileName), resolved.DefaultThemePath);
-        Assert.Equal(Path.Combine(expectedDataRoot, AppPaths.DefaultObsSettingsFileName), resolved.DefaultObsSettingsPath);
         Assert.Equal(Path.Combine(expectedDataRoot, AppPaths.LogFolderName), resolved.LogDirectory);
     }
 

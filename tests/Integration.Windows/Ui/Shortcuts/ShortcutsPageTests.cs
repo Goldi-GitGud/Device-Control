@@ -1,6 +1,7 @@
 using System.Drawing;
 using System.Windows.Forms;
 using DeviceControl.App.Windows.Ui;
+using DeviceControl.App.Windows.Ui.Devices;
 using DeviceControl.App.Windows.Ui.Shortcuts;
 using DeviceControl.App.Windows.Ui.Theme;
 using DeviceControl.Core.Actions;
@@ -965,8 +966,8 @@ public sealed class ShortcutsPageTests
                 Triggers = new[]
                 {
                     new ConfigTrigger { Hotkey = "Ctrl+Alt+M", Action = "mic.off" },
-                    new ConfigTrigger { Hotkey = "Ctrl+Alt+V", Action = "vcam.on" },
-                    new ConfigTrigger { Hotkey = "Ctrl+Alt+O", Action = "obs.privacy.toggle" },
+                    new ConfigTrigger { Hotkey = "Ctrl+Alt+C", Action = "camera.on" },
+                    new ConfigTrigger { Hotkey = "Ctrl+Alt+S", Action = "screen.toggle" },
                     new ConfigTrigger { Hotkey = "Ctrl+Alt+W", Action = "wifi.off" },
                 },
             });
@@ -979,16 +980,16 @@ public sealed class ShortcutsPageTests
             var updateButton = FindButton(page, "Update trigger");
 
             Assert.Equal("Microphone \u2014 Off", triggersList.Items[0].SubItems[1].Text);
-            Assert.Equal("Virtual Camera \u2014 On", triggersList.Items[1].SubItems[1].Text);
-            Assert.Equal("OBS Privacy Scene \u2014 Toggle", triggersList.Items[2].SubItems[1].Text);
+            Assert.Equal("Camera \u2014 On", triggersList.Items[1].SubItems[1].Text);
+            Assert.Equal("Privacy Curtain \u2014 Toggle", triggersList.Items[2].SubItems[1].Text);
             Assert.Equal("WiFi \u2014 Off", triggersList.Items[3].SubItems[1].Text);
 
             page.SelectTrigger(1);
-            Assert.Equal("vcam", actionCombo.SelectedItem);
+            Assert.Equal("camera", actionCombo.SelectedItem);
             Assert.Equal(ConfigActionVerb.On, modeCombo.SelectedItem);
 
             page.SelectTrigger(2);
-            Assert.Equal("obs.privacy", actionCombo.SelectedItem);
+            Assert.Equal("screen", actionCombo.SelectedItem);
             Assert.Equal(ConfigActionVerb.Toggle, modeCombo.SelectedItem);
 
             page.SelectTrigger(3);
@@ -1006,7 +1007,7 @@ public sealed class ShortcutsPageTests
 
             var saved = page.ApplyToConfig(new ConfigDocument());
             Assert.Equal(
-                new[] { "mic.off", "vcam.on", "obs.privacy.toggle", "wifi.toggle", "bluetooth.off" },
+                new[] { "mic.off", "camera.on", "screen.toggle", "wifi.toggle", "bluetooth.off" },
                 saved.Triggers.Select(static t => t.Action).ToArray());
         });
     }
@@ -1052,7 +1053,7 @@ public sealed class ShortcutsPageTests
             Assert.Equal(-1, actionCombo.SelectedIndex);
             Assert.False(modeCombo.Enabled);
 
-            foreach (var toggleable in new[] { "mic", "camera", "vcam", "bluetooth", "wifi", "ethernet", "screen", "obs.privacy" })
+            foreach (var toggleable in new[] { "mic", "camera", "bluetooth", "wifi", "ethernet", "screen" })
             {
                 actionCombo.SelectedItem = toggleable;
                 Assert.True(modeCombo.Enabled, $"Expected Mode enabled for {toggleable}");
@@ -1071,7 +1072,20 @@ public sealed class ShortcutsPageTests
     {
         StaTestRunner.Run(() =>
         {
-            var services = new FakeSettingsHostServices();
+            var services = new FakeSettingsHostServices
+            {
+                HardwareSnapshotToReturn = new HardwareInventorySnapshot(
+                    new Dictionary<ConfigDeviceKind, HardwareFamilyInventory>
+                    {
+                        [ConfigDeviceKind.Wifi] = new HardwareFamilyInventory(
+                            ConfigDeviceKind.Wifi,
+                            new[]
+                            {
+                                new HardwareDeviceEntry("Wi-Fi", "Intel Wi-Fi 6", "Connected"),
+                            }),
+                    },
+                    DateTimeOffset.UtcNow),
+            };
             using var page = new ShortcutsPage(services, _ => null);
 
             page.LoadFromConfig(new ConfigDocument
@@ -1091,6 +1105,7 @@ public sealed class ShortcutsPageTests
                     new ConfigTrigger { Hotkey = "Ctrl+Alt+L", Action = ConfigActionCatalog.PanicAll },
                 },
             });
+            page.OnNavigatedTo();
 
             var actionCombo = FindControl<ComboBox>(page, c => c.AccessibleName == "Trigger action")!;
             var modeCombo = FindControl<ComboBox>(page, c => c.AccessibleName == "Trigger action mode")!;
@@ -1105,16 +1120,16 @@ public sealed class ShortcutsPageTests
             page.SelectTrigger(1);
             Assert.False(deviceCombo.Enabled);
 
-            // Select vcam + Toggle -> OBS Virtual Camera choice appears and persists to ConfigAction.Device.
-            actionCombo.SelectedItem = "vcam";
+            // Select wifi + Toggle -> Wi-Fi device choice appears and persists to ConfigAction.Device.
+            actionCombo.SelectedItem = "wifi";
             modeCombo.SelectedItem = ConfigActionVerb.Toggle;
             Assert.True(deviceCombo.Enabled);
             Assert.True(deviceCombo.Items.Count >= 2);
             deviceCombo.SelectedIndex = 1;
 
             var applied = page.ApplyToConfig(new ConfigDocument());
-            var vcamAction = Assert.Single(applied.Actions, a => a.Id == "vcam.toggle");
-            Assert.Equal("obs-virtualcam", vcamAction.Device);
+            var wifiAction = Assert.Single(applied.Actions, a => a.Id == "wifi.toggle");
+            Assert.Equal("Wi-Fi", wifiAction.Device);
             var camAction = Assert.Single(applied.Actions, a => a.Id == "camera.off");
             Assert.Equal(@"USB\VID_046D\CAM_1", camAction.Device);
         });

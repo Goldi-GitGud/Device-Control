@@ -149,8 +149,8 @@ public sealed class StatusDashboardPage : SettingsPageBase
             Name = "portableModeBanner",
             AccessibleName = "Portable mode notice",
             Text =
-                "Portable mode is active (no Windows service). Settings, themes, OBS config, and logs are saved in the data\\ folder beside the executable. " +
-                "Microphone mute, Bluetooth toggle, Privacy Curtain, OBS privacy scene, and local profiles work normally; cameras, WiFi, and Ethernet require the installed Windows service.",
+                "Portable mode is active (no Windows service). Settings, themes, and logs are saved in the data\\ folder beside the executable. " +
+                "Microphone mute, Bluetooth toggle, Privacy Curtain, and local profiles work normally; cameras, WiFi, and Ethernet require the installed Windows service.",
             AutoSize = true,
             MaximumSize = new Size(620, 0),
             BorderStyle = BorderStyle.FixedSingle,

@@ -21,7 +21,7 @@ internal static class ConfigValidator
         Keys("mic", "camera", "bluetooth", "wifi", "ethernet");
 
     private static readonly IReadOnlySet<string> DeviceTargetFamilyKeys =
-        Keys("mic", "camera", "virtualCamera", "bluetooth", "wifi", "ethernet");
+        Keys("mic", "camera", "bluetooth", "wifi", "ethernet");
 
     private static readonly IReadOnlySet<string> PersistenceFlagKeys =
         Keys("stayOffOnCleanExit", "stayOffAfterCrashOrReboot");
@@ -480,14 +480,12 @@ internal static class ConfigValidator
             case ConfigActionType.Device:
                 if (idIsValid
                     && !ConfigActionCatalog.IsDeviceAction(id)
-                    && !ConfigActionCatalog.IsScreenAction(id)
-                    && !ConfigActionCatalog.IsObsAction(id)
-                    && !ConfigActionCatalog.IsVirtualCameraAction(id))
+                    && !ConfigActionCatalog.IsScreenAction(id))
                 {
                     Add(
                         errors,
                         idPath,
-                        $"'{id}' is not a built-in device action (expected one of: {string.Join(", ", ConfigActionCatalog.DeviceActionIds)}, {string.Join(", ", ConfigActionCatalog.ScreenActionIds)}, {string.Join(", ", ConfigActionCatalog.ObsActionIds)}, {string.Join(", ", ConfigActionCatalog.VirtualCameraActionIds)})");
+                        $"'{id}' is not a built-in device action (expected one of: {string.Join(", ", ConfigActionCatalog.DeviceActionIds)}, {string.Join(", ", ConfigActionCatalog.ScreenActionIds)})");
                 }
 
                 RejectField(properties, path, "executable", "device", errors);

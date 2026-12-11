@@ -92,7 +92,7 @@ public sealed class ServiceSetupPage : SettingsPageBase
         rootLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
         var portableModeBanner = CreateWrappingLabel(
-            "Portable mode is active: Device Control is running without the Windows service and stores settings, themes, OBS configuration, and logs in the local data\\ folder. " +
+            "Portable mode is active: Device Control is running without the Windows service and stores settings, themes, and logs in the local data\\ folder. " +
             "Cameras, WiFi, and Ethernet require installing the Windows service; logon autostart is disabled in portable mode so no registry startup entries are written.");
         portableModeBanner.Name = "portableModeBanner";
         portableModeBanner.AccessibleName = "Portable mode notice";

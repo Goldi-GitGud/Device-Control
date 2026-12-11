@@ -283,7 +283,6 @@ public sealed class ConfigLoaderTests
     [InlineData(@"USB\VID_1234&PID_5678\0001")]
     [InlineData("{4d36e96c-e325-11ce-bfc1-08002be10318}")]
     [InlineData("Studio USB Mic")]
-    [InlineData("obs-virtualcam")]
     public void Parse_ValidDeviceSelectors_AcceptWindowsInstanceIdsGuidsAndNames(string selector)
     {
         var json = JsonSerializer.Serialize(new
@@ -309,7 +308,6 @@ public sealed class ConfigLoaderTests
                 "deviceTargets": {
                   "mic": "{0.0.1.00000000}.{11111111-2222-3333-4444-555555555555}",
                   "camera": "USB\\VID_046D&PID_085E\\0001",
-                  "virtualCamera": "obs-virtualcam",
                   "wifi": "{AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE}"
                 }
               }
@@ -321,7 +319,7 @@ public sealed class ConfigLoaderTests
         var targets = parsed.Config!.Settings.EffectiveDeviceTargets();
         Assert.Equal("{0.0.1.00000000}.{11111111-2222-3333-4444-555555555555}", targets.ForFamily(ConfigDeviceKind.Microphone));
         Assert.Equal(@"USB\VID_046D&PID_085E\0001", targets.ForFamily(ConfigDeviceKind.Camera));
-        Assert.Equal("obs-virtualcam", targets.ForActionId(ConfigActionCatalog.VirtualCameraOff));
+        Assert.Equal(@"{AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE}", targets.ForActionId("wifi.off"));
         Assert.Null(targets.ForFamily(ConfigDeviceKind.Bluetooth));
 
         const string invalidJson = """

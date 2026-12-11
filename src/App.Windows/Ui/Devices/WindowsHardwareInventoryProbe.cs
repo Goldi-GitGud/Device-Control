@@ -4,7 +4,6 @@ using System.Net.NetworkInformation;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using DeviceControl.Core.Audio;
-using DeviceControl.Core.Devices;
 using DeviceControl.Core.Models;
 using DeviceControl.Core.Status;
 using DeviceControl.Windows.Bluetooth;
@@ -442,8 +441,7 @@ public sealed class WindowsHardwareInventoryProbe : IHardwareInventoryProbe
     private enum CameraScanMode
     {
         AllCameraClass = 0,
-        UsbVideoOrVirtual = 1,
-        VirtualOnly = 2,
+        UsbVideo = 1,
     }
 
     private static HardwareFamilyInventory ProbeCameraCore(CancellationToken cancellationToken)
@@ -454,8 +452,7 @@ public sealed class WindowsHardwareInventoryProbe : IHardwareInventoryProbe
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         EnumerateCameraClass(SetupApiNativeMethods.GuidDevClassCamera, CameraScanMode.AllCameraClass, seen, nodes, cancellationToken);
-        EnumerateCameraClass(SetupApiNativeMethods.GuidDevClassImage, CameraScanMode.UsbVideoOrVirtual, seen, nodes, cancellationToken);
-        EnumerateCameraClass(SetupApiNativeMethods.GuidDevClassMedia, CameraScanMode.VirtualOnly, seen, nodes, cancellationToken);
+        EnumerateCameraClass(SetupApiNativeMethods.GuidDevClassImage, CameraScanMode.UsbVideo, seen, nodes, cancellationToken);
 
         return BuildCameraInventory(nodes);
     }
@@ -538,59 +535,16 @@ public sealed class WindowsHardwareInventoryProbe : IHardwareInventoryProbe
             }
 
             var serviceName = SetupApiNativeMethods.ReadStringProperty(set, ref info, SetupApiNativeMethods.SpdrpService);
+            if (mode == CameraScanMode.UsbVideo
+                && !string.Equals(serviceName, UsbVideoService, StringComparison.OrdinalIgnoreCase))
+            {
+                seen.Remove(instanceId);
+                continue;
+            }
+
             var friendlyName = SetupApiNativeMethods.ReadStringProperty(set, ref info, SetupApiNativeMethods.SpdrpFriendlyName);
             var description = SetupApiNativeMethods.ReadStringProperty(set, ref info, SetupApiNativeMethods.SpdrpDeviceDesc);
             var displayName = friendlyName ?? description;
-
-            bool isVirtual;
-            switch (mode)
-            {
-                case CameraScanMode.AllCameraClass:
-                    isVirtual = VirtualCameraMatcher.IsVirtualCamera(
-                        instanceId,
-                        serviceName,
-                        displayName,
-                        isCameraClass: true);
-                    break;
-
-                case CameraScanMode.UsbVideoOrVirtual:
-                    isVirtual = VirtualCameraMatcher.IsVirtualCameraInAuxiliaryClass(
-                        instanceId,
-                        serviceName,
-                        displayName);
-                    if (!isVirtual
-                        && !string.Equals(serviceName, UsbVideoService, StringComparison.OrdinalIgnoreCase))
-                    {
-                        seen.Remove(instanceId);
-                        continue;
-                    }
-
-                    break;
-
-                case CameraScanMode.VirtualOnly:
-                    if (!VirtualCameraMatcher.IsVirtualCameraInAuxiliaryClass(
-                        instanceId,
-                        serviceName,
-                        displayName))
-                    {
-                        seen.Remove(instanceId);
-                        continue;
-                    }
-
-                    isVirtual = true;
-                    break;
-
-                default:
-                    isVirtual = false;
-                    break;
-            }
-
-            if (isVirtual
-                && !string.IsNullOrWhiteSpace(displayName)
-                && !displayName.Contains("virtual", StringComparison.OrdinalIgnoreCase))
-            {
-                displayName += " (Virtual)";
-            }
 
             var (status, problemNumber) = ReadCameraNodeStatus(info.DevInst);
             nodes.Add((instanceId, displayName, status, problemNumber));

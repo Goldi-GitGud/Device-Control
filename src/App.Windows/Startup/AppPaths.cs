@@ -10,8 +10,6 @@ public static class AppPaths
 
     public const string DefaultThemeFileName = "theme.json";
 
-    public const string DefaultObsSettingsFileName = "obs.json";
-
     public const string LogFolderName = "logs";
 
     public const string PortableMarkerFileName = "portable.flag";
@@ -25,7 +23,6 @@ public static class AppPaths
         string ConfigDirectory,
         string DefaultConfigPath,
         string DefaultThemePath,
-        string DefaultObsSettingsPath,
         string LogDirectory);
 
     public static bool IsPortableMode => portableRootOverride is not null;
@@ -54,7 +51,6 @@ public static class AppPaths
             ConfigDirectory: root,
             DefaultConfigPath: Path.Combine(root, DefaultConfigFileName),
             DefaultThemePath: Path.Combine(root, DefaultThemeFileName),
-            DefaultObsSettingsPath: Path.Combine(root, DefaultObsSettingsFileName),
             LogDirectory: Path.Combine(root, LogFolderName));
     }
 
@@ -70,8 +66,6 @@ public static class AppPaths
     public static string DefaultConfigPath => Path.Combine(ConfigDirectory, DefaultConfigFileName);
 
     public static string DefaultThemePath => Path.Combine(ConfigDirectory, DefaultThemeFileName);
-
-    public static string DefaultObsSettingsPath => Path.Combine(ConfigDirectory, DefaultObsSettingsFileName);
 
     public static string LogDirectory => Path.Combine(RootDirectory, LogFolderName);
 

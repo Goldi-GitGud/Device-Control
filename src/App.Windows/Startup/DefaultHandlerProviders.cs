@@ -2,7 +2,6 @@ using DeviceControl.App.Windows.Actions.Audio;
 using DeviceControl.App.Windows.Actions.Bluetooth;
 using DeviceControl.App.Windows.Actions.Launch;
 using DeviceControl.App.Windows.Actions.Mic;
-using DeviceControl.App.Windows.Actions.Obs;
 using DeviceControl.App.Windows.Actions.Screen;
 using DeviceControl.Core.Actions;
 
@@ -16,7 +15,6 @@ public static class DefaultHandlerProviders
         new BluetoothActionHandlerProvider(),
         new LaunchActionHandlerProvider(),
         new MicActionHandlerProvider(),
-        new ObsPrivacyActionHandlerProvider(),
         new PrivacyCurtainActionHandlerProvider(),
     ];
 }

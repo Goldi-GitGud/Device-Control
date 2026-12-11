@@ -4,6 +4,7 @@ using System.Windows.Forms;
 using DeviceControl.App.Windows.Recovery;
 using DeviceControl.App.Windows.Startup;
 using DeviceControl.App.Windows.Ui;
+using DeviceControl.App.Windows.Ui.Devices;
 using DeviceControl.Core.Actions;
 using DeviceControl.Core.Config;
 using DeviceControl.Core.Hotkeys;
@@ -232,6 +233,8 @@ internal sealed class FakeSettingsHostServices : ISettingsHostServices
 
     public Func<ConfigDocument, SettingsSaveOutcome>? SaveAndReloadHandler { get; set; }
 
+    public HardwareInventorySnapshot HardwareSnapshotToReturn { get; set; } = HardwareInventorySnapshot.Empty;
+
     public int LoadCount { get; private set; }
 
     public int ValidateCount { get; private set; }
@@ -281,6 +284,9 @@ internal sealed class FakeSettingsHostServices : ISettingsHostServices
 
     public ValueTask<RecoveryRestoreOutcome> RestoreAllAsync(CancellationToken cancellationToken) =>
         ValueTask.FromResult(RecoveryRestoreOutcome.FromCounts(0, 0, 0, 0, null));
+
+    public Task<HardwareInventorySnapshot> ProbeHardwareAsync(CancellationToken cancellationToken) =>
+        Task.FromResult(HardwareSnapshotToReturn);
 
     private sealed class NoOpConflictChecker : IHotkeyConflictChecker
     {

@@ -5,8 +5,6 @@ public sealed record CameraDevice
     public required string InstanceId { get; init; }
 
     public string? Description { get; init; }
-
-    public bool IsVirtual { get; init; }
 }
 
 public enum CameraDeviceState

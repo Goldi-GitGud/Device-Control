@@ -31,7 +31,6 @@ public sealed class AppearancePage : SettingsPageBase
     private readonly Func<(string? Family, float? Size), (string Family, float Size)?> pickFont;
     private readonly Func<string?, string?> pickCurtainImage;
     private readonly Action<string> openThemeFile;
-    private readonly Action configureObs;
 
     private readonly ComboBox presetComboBox;
     private readonly CheckBox actionSoundCheckBox;
@@ -59,7 +58,6 @@ public sealed class AppearancePage : SettingsPageBase
     private readonly Button resetToSystemButton;
     private readonly Button openThemeFileButton;
     private readonly Button reloadThemeFileButton;
-    private readonly Button configureObsButton;
     private readonly Button shareMirrorButton;
     private readonly ComboBox shareMirrorMonitorComboBox;
     private readonly Label themePathLabel;
@@ -77,8 +75,7 @@ public sealed class AppearancePage : SettingsPageBase
         Func<Color, Color?>? pickColor = null,
         Func<(string? Family, float? Size), (string Family, float Size)?>? pickFont = null,
         Action<string>? openThemeFile = null,
-        Func<string?, string?>? pickCurtainImage = null,
-        Action? configureObs = null)
+        Func<string?, string?>? pickCurtainImage = null)
     {
         ArgumentNullException.ThrowIfNull(services);
 
@@ -88,7 +85,6 @@ public sealed class AppearancePage : SettingsPageBase
         this.pickFont = pickFont ?? DefaultPickFont;
         this.openThemeFile = openThemeFile ?? DefaultOpenThemeFile;
         this.pickCurtainImage = pickCurtainImage ?? DefaultPickCurtainImage;
-        this.configureObs = configureObs ?? DefaultConfigureObs;
 
         var initialLoad = UiThemeStore.LoadOrDefault(ThemePath);
         SavedTheme = initialLoad.Theme;
@@ -724,18 +720,6 @@ public sealed class AppearancePage : SettingsPageBase
         };
         reloadThemeFileButton.Click += OnReloadThemeFileClicked;
 
-        configureObsButton = new Button
-        {
-            Name = "configureObsButton",
-            Text = "OBS Scene...",
-            AccessibleName = "Configure OBS Privacy Scene",
-            AutoSize = true,
-            MinimumSize = new Size(94, 26),
-            Margin = new Padding(0, 0, 6, 4),
-            TabIndex = tabIndex++,
-        };
-        configureObsButton.Click += OnConfigureObsClicked;
-
         shareMirrorButton = new Button
         {
             Name = "shareMirrorButton",
@@ -749,7 +733,7 @@ public sealed class AppearancePage : SettingsPageBase
         shareMirrorButton.Click += OnShareMirrorClicked;
         toolTip.SetToolTip(
             shareMirrorButton,
-            "Share this mirror window in Discord/Zoom/Teams/OBS so Privacy Curtain covers only what viewers see.");
+            "Share this mirror window in Discord, Zoom, Teams, or Meet so Privacy Curtain covers only what viewers see.");
 
         shareMirrorMonitorComboBox = new ComboBox
         {
@@ -770,7 +754,6 @@ public sealed class AppearancePage : SettingsPageBase
         actionsFlow.Controls.Add(resetToSystemButton);
         actionsFlow.Controls.Add(openThemeFileButton);
         actionsFlow.Controls.Add(reloadThemeFileButton);
-        actionsFlow.Controls.Add(configureObsButton);
         actionsFlow.Controls.Add(shareMirrorButton);
         actionsFlow.Controls.Add(shareMirrorMonitorComboBox);
 
@@ -1272,11 +1255,6 @@ public sealed class AppearancePage : SettingsPageBase
         ThemePreviewChanged?.Invoke(CurrentTheme);
     }
 
-    private void OnConfigureObsClicked(object? sender, EventArgs e)
-    {
-        configureObs();
-    }
-
     private void ApplyLiveUserEdit(UiTheme updated, bool raisePreviewIfValid)
     {
         CurrentTheme = updated;
@@ -1644,15 +1622,6 @@ public sealed class AppearancePage : SettingsPageBase
         catch (Exception ex)
         {
             statusLabel.Text = $"Could not open '{path}': {ex.Message}";
-        }
-    }
-
-    private void DefaultConfigureObs()
-    {
-        using var dialog = new ObsSettingsDialog(CurrentTheme, AppPaths.DefaultObsSettingsPath);
-        if (dialog.ShowDialog(FindForm()) == DialogResult.OK)
-        {
-            statusLabel.Text = "Saved OBS Privacy Scene settings to obs.json.";
         }
     }
 

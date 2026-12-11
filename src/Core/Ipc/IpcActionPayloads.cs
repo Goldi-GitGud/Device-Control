@@ -51,8 +51,7 @@ public static class IpcActionRules
     public const int MaxTargetDeviceLength = 512;
 
     public static bool IsExecutableActionId(string? actionId) =>
-        ConfigActionCatalog.IsDeviceAction(actionId)
-        || ConfigActionCatalog.IsVirtualCameraAction(actionId);
+        ConfigActionCatalog.IsDeviceAction(actionId);
 
     public static bool IsValidTargetDevice(string? target)
     {

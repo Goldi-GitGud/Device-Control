@@ -14,7 +14,7 @@ public static partial class ActionStatusFormatter
 
     private const int MaxHighlightedFailedItems = 4;
 
-    [GeneratedRegex(@"^(?:MIC|CAMERA|WIFI|ETHERNET|BLUETOOTH|VCAM|OBS)\s+(?:off|on|toggle)\s+\([^)]+\)(?::\s*)?", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"^(?:MIC|CAMERA|WIFI|ETHERNET|BLUETOOTH)\s+(?:off|on|toggle)\s+\([^)]+\)(?::\s*)?", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex HandlerPrefixRegex();
 
     [GeneratedRegex(@"^(muted|unmuted)\s+(\d+)/(\d+)\s+endpoint\(s\)$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
@@ -233,11 +233,6 @@ public static partial class ActionStatusFormatter
         if (actionId.StartsWith("camera.", StringComparison.OrdinalIgnoreCase))
         {
             return plural ? "cameras" : "camera";
-        }
-
-        if (actionId.StartsWith("vcam.", StringComparison.OrdinalIgnoreCase))
-        {
-            return plural ? "virtual cameras" : "virtual camera";
         }
 
         if (actionId.StartsWith("wifi.", StringComparison.OrdinalIgnoreCase))

@@ -410,27 +410,6 @@ public sealed class AppearancePageTests
     }
 
     [Fact]
-    public void ConfigureObsButton_InvokesInjectedCallback()
-    {
-        StaTestRunner.Run(() =>
-        {
-            using var dir = new TempUiDirectory("appearance-obs-btn");
-            var services = new FakeSettingsHostServices();
-            var invoked = 0;
-
-            using var page = new AppearancePage(
-                services,
-                dir.PathFor("theme.json"),
-                configureObs: () => invoked++);
-
-            var button = FindControl<Button>(page, "configureObsButton");
-            button.PerformClick();
-
-            Assert.Equal(1, invoked);
-        });
-    }
-
-    [Fact]
     public void InjectedCurtainVideoPicker_ValidatesAndPersistsLoopingVideo_AndRejectsInvalidHeader()
     {
         StaTestRunner.Run(() =>

@@ -47,7 +47,7 @@ internal sealed unsafe class ShareMirrorForm : Form
         activeMonitorDeviceName = initialMonitorDeviceName;
 
         // Share Mirror must NEVER call SetWindowDisplayAffinity(..., WDA_EXCLUDEFROMCAPTURE);
-        // callers screen-share this window directly in Discord/Zoom/Teams/OBS.
+        // callers screen-share this window directly in Discord/Zoom/Teams/Meet.
         Text = "Device Control \u2014 Share Mirror";
         AccessibleName = "Share Mirror window";
         StartPosition = FormStartPosition.CenterScreen;

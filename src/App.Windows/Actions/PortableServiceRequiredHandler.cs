@@ -19,17 +19,12 @@ public sealed class PortableServiceRequiredHandler : IActionHandler
         return ValueTask.FromResult(ActionHandlerResult.Failed(
             $"{targetLabel} ({context.ActionId}) requires the Device Control Windows service and is unavailable in portable mode.",
             "Portable mode runs without installing the Session 0 LocalSystem service. " +
-            "Microphone mute, Bluetooth toggle, Privacy Curtain, OBS privacy scene, audio cues, and local profiles work without the service. " +
+            "Microphone mute, Bluetooth toggle, Privacy Curtain, audio cues, and local profiles work without the service. " +
             "Install Device Control with its Windows service to control cameras, WiFi, and Ethernet adapters."));
     }
 
     private static string DescribeTarget(string actionId)
     {
-        if (ConfigActionCatalog.IsVirtualCameraAction(actionId))
-        {
-            return "PnP virtual camera driver control";
-        }
-
         if (ConfigActionCatalog.TryParseDeviceAction(actionId, out var device, out _))
         {
             return device switch

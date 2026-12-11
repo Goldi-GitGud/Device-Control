@@ -278,9 +278,6 @@ public sealed class HardwarePage : SettingsPageBase
                 });
         }
 
-        var preservedVirtualCamera = document.Settings.DeviceTargets?.VirtualCamera;
-        targetsBuilder = targetsBuilder.WithVirtualCamera(preservedVirtualCamera);
-
         var nextTargets = targetsBuilder.Normalized();
         if (!nextTargets.HasAnyTarget)
         {

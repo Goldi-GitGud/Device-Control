@@ -55,11 +55,6 @@ public sealed record ConfigPersistence
             return ForFamily(family);
         }
 
-        if (ConfigActionCatalog.IsVirtualCameraAction(actionId))
-        {
-            return Camera ?? ConfigFamilyPersistence.Default;
-        }
-
         return ConfigFamilyPersistence.Default;
     }
 

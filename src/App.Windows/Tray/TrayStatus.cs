@@ -17,10 +17,10 @@ public readonly record struct TrayStatusSnapshot(
 public static class TrayStatus
 {
     public const string DeviceActionsNote =
-        "Device actions: mic, camera, virtual camera, Bluetooth, WiFi, Ethernet, Lockdown, Privacy Curtain, OBS.";
+        "Device actions: mic, camera, Bluetooth, WiFi, Ethernet, Lockdown, Privacy Curtain.";
 
     public const string PortableActionsNote =
-        "Portable mode (no service): mic, Bluetooth, Privacy Curtain, OBS, local profiles. Camera/WiFi/Ethernet require the Windows service.";
+        "Portable mode (no service): mic, Bluetooth, Privacy Curtain, local profiles. Camera/WiFi/Ethernet require the Windows service.";
 
     public const int TooltipMaxLength = 63;
 

@@ -22,10 +22,9 @@ internal sealed class FakeCameraDeviceController : ICameraDeviceController
     public FakeCameraDeviceController Add(
         string instanceId,
         CameraDeviceState state,
-        string? description = "Test camera",
-        bool isVirtual = false)
+        string? description = "Test camera")
     {
-        Devices.Add(new CameraDevice { InstanceId = instanceId, Description = description, IsVirtual = isVirtual });
+        Devices.Add(new CameraDevice { InstanceId = instanceId, Description = description });
         states[instanceId] = state;
         return this;
     }

@@ -168,14 +168,6 @@ public static class ActionFeedbackSound
             return ActionFeedbackTone.On;
         }
 
-        if (actionId.StartsWith("obs.privacy.", StringComparison.OrdinalIgnoreCase))
-        {
-            var active = !string.IsNullOrWhiteSpace(result.VerifiedState)
-                ? result.VerifiedState.Contains("privacy", StringComparison.OrdinalIgnoreCase)
-                : actionId.EndsWith(".off", StringComparison.OrdinalIgnoreCase);
-            return active ? ActionFeedbackTone.Off : ActionFeedbackTone.On;
-        }
-
         if (actionId.StartsWith("mic.", StringComparison.OrdinalIgnoreCase))
         {
             if (!string.IsNullOrWhiteSpace(result.VerifiedState))
@@ -198,7 +190,6 @@ public static class ActionFeedbackSound
         }
 
         if (actionId.StartsWith("camera.", StringComparison.OrdinalIgnoreCase)
-            || actionId.StartsWith("vcam.", StringComparison.OrdinalIgnoreCase)
             || actionId.StartsWith("bluetooth.", StringComparison.OrdinalIgnoreCase)
             || actionId.StartsWith("wifi.", StringComparison.OrdinalIgnoreCase)
             || actionId.StartsWith("ethernet.", StringComparison.OrdinalIgnoreCase))

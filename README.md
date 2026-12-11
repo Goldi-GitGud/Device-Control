@@ -3,8 +3,8 @@
 Instant privacy kill-switches and screen-sharing protection for Windows—controlled from **global hotkeys**, **mouse side buttons**, **gamepad buttons**, **MIDI pads**, or the tray menu, with automatic crash and reboot recovery so you never lock yourself out.
 
 - **Global hotkeys & extra triggers** — Bind keyboard combos (including Numpad and `F13`–`F24`), mouse side/middle buttons, XInput controller buttons/chords, or MIDI Note/CC inputs that work system-wide, even inside fullscreen games.
-- **Hardware & radio kill-switches** — Mute microphones, disable cameras or virtual cameras, toggle Bluetooth, cut WiFi or Ethernet (all devices or a chosen device), or trigger one-click **Lockdown** and custom **Profiles**.
-- **Privacy Curtain, Share Mirror & OBS** — Instantly cover your screen—or hide only what viewers see in Discord, Zoom, Teams, or OBS via **Share Mirror**—behind solid black, an image/GIF, or looping video, or switch OBS Studio to a **Privacy Scene**.
+- **Hardware & radio kill-switches** — Mute microphones, disable cameras, toggle Bluetooth, cut WiFi or Ethernet (all devices or a chosen device), or trigger one-click **Lockdown** and custom **Profiles**.
+- **Privacy Curtain & Share Mirror** — Instantly cover your screen—or hide only what viewers see in Discord, Zoom, Teams, or Google Meet via **Share Mirror**—behind solid black, an image/GIF, or looping video while keeping your desktop visible.
 - **Automatic recovery by default** — Turned-off devices automatically restore when you exit cleanly, if the app crashes, or after a reboot (unless you opt a specific device family into staying off until manually restored).
 
 Windows 10 (2004+) / Windows 11 x64 · Full service install or Portable mode · [MIT License](LICENSE)
@@ -32,7 +32,7 @@ Download the latest release archive (such as `DeviceControl-v1.0.0-win-x64.zip`)
 
 ### Option B: Portable Mode *(no service installation)*
 
-Run `DeviceControl.App.Windows.exe --portable` (or place an empty `portable.flag` file beside `DeviceControl.App.Windows.exe`). Portable mode stores settings, themes, OBS config, and logs in `data\` beside the executable and avoids writing Windows logon startup entries. Mic mute, Bluetooth toggle, Privacy Curtain / Share Mirror, OBS Privacy Scene, audio cues, launches, and local profiles work out of the box; camera, PnP virtual camera, WiFi, and Ethernet hardware disable require the installed service.
+Run `DeviceControl.App.Windows.exe --portable` (or place an empty `portable.flag` file beside `DeviceControl.App.Windows.exe`). Portable mode stores settings, themes, and logs in `data\` beside the executable and avoids writing Windows logon startup entries. Mic mute, Bluetooth toggle, Privacy Curtain / Share Mirror, audio cues, launches, and local profiles work out of the box; camera, WiFi, and Ethernet hardware disable require the installed service.
 
 ### Option C: Build and Install from Source
 
@@ -85,14 +85,13 @@ Pass `-RemoveData` to also remove `%ProgramData%\DeviceControl` (logs and state)
   - Mouse side and middle buttons (`MouseX1`, `MouseX2`, `MouseMiddle`, standalone or with modifiers), XInput gamepad buttons and two-button chords (`GamepadA`–`GamepadRight`, `GamepadLBRB`, `GamepadBackStart`, `GamepadL3R3`), and MIDI Note/Control-Change triggers (`MidiNote0`–`MidiNote127`, `MidiCC0`–`MidiCC127`).
   - Live key/trigger capture in `Settings → Shortcuts`, built-in conflict checks, duplicate-action warnings, and a **Toggle / Off / On** mode selector.
 - **Controlled Devices & Lockdown Profiles**
-  - Independent **Off**, **On**, and **Toggle** controls for **Microphone**, **Camera**, **Virtual Camera** (`vcam.*` for OBS Virtual Camera and PnP virtual camera drivers), **Bluetooth**, **WiFi**, and **Ethernet**—either all matching devices or a specific chosen target per family or per shortcut action.
+  - Independent **Off**, **On**, and **Toggle** controls for **Microphone**, **Camera**, **Bluetooth**, **WiFi**, and **Ethernet**—either all matching devices or a specific chosen target per family or per shortcut action.
   - **Lockdown All** (`panic.all`) and **End Lockdown / Restore All** (`panic.restore`) plus up to 32 reusable **Named Profiles** (`profile.<slug>`, including a **Meeting Privacy** preset) runnable from hotkeys or `Tray → Profiles`.
   - Per-family stay-off options (`Keep off on clean exit` / `Keep off after crash / reboot`, with WiFi and Ethernet defaulting to auto-restore) and guaranteed manual override via **End Lockdown / Restore All** or `--restore`.
-- **Privacy Curtain, Share Mirror & OBS Privacy Scene**
+- **Privacy Curtain & Share Mirror**
   - **Fullscreen Privacy Curtain** (`screen.*`) covering all monitors or primary monitor only, with a user-only restore banner hidden from screen capture and recordings.
-  - **Share Mirror** (`Tray → Open Share Mirror` / `Settings → Appearance`) mirrors a chosen monitor in a resizable capturable window for Discord, Zoom, Teams, or OBS so toggling **Privacy Curtain** swaps what viewers see without hiding your own desktop.
+  - **Share Mirror** (`Tray → Open Share Mirror` / `Settings → Appearance`) mirrors a chosen monitor in a resizable capturable window for Discord, Zoom, Teams, or Google Meet so toggling **Privacy Curtain** swaps what viewers see without hiding your own desktop.
   - Supports solid near-black default/fallback, custom images and animated GIFs (`.png`, `.jpg`, `.jpeg`, `.bmp`, `.gif`), and looping `.mp4` / `.webm` videos (up to 250 MB, `Fit` / `Stretch` / `Center` scaling, muted by default with an optional **Video sound** toggle).
-  - **OBS Privacy Scene** (`obs.privacy.off`, `obs.privacy.on`, `obs.privacy.toggle`) switches OBS Studio between your live scene and a chosen Privacy Scene over local loopback WebSocket v5 (`127.0.0.1`, `localhost`, `::1`, port `4455` by default).
 - **Launches & Audio Cues**
   - Launch `.exe` executables with custom arguments, run `.ps1` PowerShell scripts, or open folders and documents (`.bat` and `.cmd` scripts are blocked).
   - Play `.wav`, `.mp3`, `.m4a`, `.aac`, `.wma`, and `.flac` confirmation cues without overlapping prior audio.
@@ -121,13 +120,13 @@ Keyboard and mouse triggers (`MouseX1`, `MouseX2`, `MouseMiddle`) are captured v
 Status never guesses `Off` from intent—each action reads back the real OS state after executing, and you can target either all devices in a family (`auto`) or a specific device in `Settings → Hardware` or per shortcut action in `Settings → Shortcuts`:
 
 - **Microphone (`mic.*`):** Mutes active Core Audio capture endpoints via `IAudioEndpointVolume.SetMute` in the user session (all matching endpoints or a chosen endpoint ID/name, with 1 s / 50 ms polled readback tolerance for slower Bluetooth headsets) and arms a 2-second off-state guard to mute newly connected or switched capture endpoints.
-- **Camera (`camera.*`) & Virtual Cameras (`vcam.*`):** Enumerates `Camera`, `Image` (`usbvideo`), and virtual camera drivers inside `DeviceControlService`, disables or enables via pinned `System32\pnputil.exe` (matching strictly inside freshly enumerated family hardware), and verifies state via `CfgMgr32` (`CM_Get_DevNode_Status`). Dedicated `vcam.*` actions target OBS Virtual Camera (`obs-virtualcam` via loopback OBS WebSocket v5) plus detected PnP virtual camera drivers (such as DroidCam, ManyCam, Iriun, NVIDIA Broadcast, Camo, Snap Camera, and XSplit VCam) without turning off physical webcams.
+- **Camera (`camera.*`):** Enumerates `Camera` and `Image` (`usbvideo`) devices inside `DeviceControlService`, disables or enables via pinned `System32\pnputil.exe` (matching strictly inside freshly enumerated family hardware), and verifies state via `CfgMgr32` (`CM_Get_DevNode_Status`).
 - **Bluetooth (`bluetooth.*`):** Toggles radios via WinRT `Windows.Devices.Radios` with fresh `GetRadiosAsync` readback, leaving hardware- or policy-`Disabled` and `Unknown` radios untouched.
 - **WiFi (`wifi.*`) & Ethernet (`ethernet.*`):** Targets physical WLAN and wired Ethernet adapters (all matching or a specific adapter instance/GUID/description, always skipping virtual, loopback, and tunnel adapters) via pinned `System32\pnputil.exe`, `CfgMgr32` verification, and post-enable link/gateway/DNS checks. Both families are never cut together in a single `wifi.*` or `ethernet.*` action, and cutting the machine's sole active connection logs `network.sole_connection_cut` with a warning while proceeding so Lockdown stays guaranteed.
 
 #### Lockdown & Automatic Recovery
 
-**Lockdown** (`panic.all`) runs `.off` actions in parallel for every family listed in `settings.panic.includes` within a 15 s composite budget and reports honest `Ok`, `Partial`, or `Failed` per-family results. Custom **Named Profiles** (`profiles[]` in `config.json`, `profile.<slug>`) use the same parallel composite runner for any chosen combination of device cuts, Privacy Curtain (`screen.off`), and OBS Privacy Scene (`obs.privacy.off`), and appear under `Tray → Profiles` as well as in the **Shortcuts** dropdown.
+**Lockdown** (`panic.all`) runs `.off` actions in parallel for every family listed in `settings.panic.includes` within a 15 s composite budget and reports honest `Ok`, `Partial`, or `Failed` per-family results. Custom **Named Profiles** (`profiles[]` in `config.json`, `profile.<slug>`) use the same parallel composite runner for any chosen combination of device cuts and Privacy Curtain (`screen.off`), and appear under `Tray → Profiles` as well as in the **Shortcuts** dropdown.
 
 Before mutating hardware state, Device Control writes prior state atomically to `%ProgramData%\DeviceControl\state\state.json`. Active cuts are handled across four protection layers (and optional per-family `Settings → Hardware` stay-off flags if you intentionally opt a family out of automatic restore across clean exit or crash/reboot):
 
@@ -140,12 +139,8 @@ Before mutating hardware state, Device Control writes prior state atomically to 
 
 Triggered by `screen.off`, `screen.on`, or `screen.toggle` (excluded from **Lockdown** by default), Privacy Curtain operates in two modes:
 
-- **Share Mirror (Viewer-Only Mode):** Open `Tray → Open Share Mirror` (or `Settings → Appearance → Share Mirror` with monitor selector) to stream a chosen display via Direct3D11 + Windows Graphics Capture (`WGC`) inside a capturable window for Discord, Zoom, Teams, or OBS. While Share Mirror is open, activating Privacy Curtain swaps what viewers see inside the mirror window to solid black, custom image/GIF, or looping `.mp4`/`.webm` video while leaving your real monitor clear.
+- **Share Mirror (Viewer-Only Mode):** Open `Tray → Open Share Mirror` (or `Settings → Appearance → Share Mirror` with monitor selector) to stream a chosen display via Direct3D11 + Windows Graphics Capture (`WGC`) inside a capturable window for Discord, Zoom, Teams, or Google Meet. While Share Mirror is open, activating Privacy Curtain swaps what viewers see inside the mirror window to solid black, custom image/GIF, or looping `.mp4`/`.webm` video while leaving your real monitor clear.
 - **Fullscreen Overlay Mode:** When Share Mirror is closed, Privacy Curtain covers every active monitor (or only your primary monitor when configured) with a borderless topmost overlay. Custom images/GIFs and looping `.mp4` / `.webm` videos fall back automatically to solid near-black if missing, unreadable, oversized, or corrupt (with a tray and HUD warning), and a capture-excluded (`WDA_EXCLUDEFROMCAPTURE`) top pill stays visible only to you to restore on double-click.
-
-#### OBS Privacy Scene
-
-When streaming or recording with OBS Studio, `obs.privacy.off`, `obs.privacy.on`, and `obs.privacy.toggle` connect over local loopback WebSocket v5 (`ws://127.0.0.1:4455` by default) to switch OBS to your configured **Privacy Scene** while remembering your prior scene to switch back cleanly—leaving your own monitor clear without blocking your view. Settings live in `%LocalAppData%\DeviceControl\obs.json` (`Settings → Appearance → OBS Scene...`), with any OBS WebSocket password stored encrypted for your Windows user account via DPAPI (`CryptProtectData`). Remote non-loopback hosts are rejected by design.
 
 #### Launches & Audio Cues
 
@@ -154,7 +149,7 @@ When streaming or recording with OBS Studio, `obs.privacy.off`, `obs.privacy.on`
 
 #### Privilege Split, Self-Check & Local Diagnostics
 
-Everyday actions—Raw Input hotkeys/mouse buttons, XInput gamepad and MIDI listeners, Mic mute, Bluetooth radio toggle, Privacy Curtain, OBS Privacy Scene & Virtual Camera WebSocket control (`ws://127.0.0.1:4455`), launches, audio cues, and the Settings UI—run under your standard unprivileged user account without UAC prompts. Only hardware device disable/enable (`camera`, PnP virtual cameras, `wifi`, `ethernet`) and tamper-resistant recovery run inside `DeviceControlService` (`LocalSystem` in Session 0).
+Everyday actions—Raw Input hotkeys/mouse buttons, XInput gamepad and MIDI listeners, Mic mute, Bluetooth radio toggle, Privacy Curtain, launches, audio cues, and the Settings UI—run under your standard unprivileged user account without UAC prompts. Only hardware device disable/enable (`camera`, `wifi`, `ethernet`) and tamper-resistant recovery run inside `DeviceControlService` (`LocalSystem` in Session 0).
 
 The **Service & Setup** tab includes an on-demand read-only **Diagnostics & Self-Check** runner (`ServiceSelfCheckRunner`) verifying config validity, Windows service status, named-pipe IPC reachability and protocol match, install script/directory posture, and hardware visibility without altering system state. The **Logs** tab reads local JSONL files and exports local sanitized diagnostic `.zip` bundles (redacting launch arguments and scrubbing `%USERPROFILE%` paths across config and exported logs) without sending any data off your machine (see [docs/trust-model.md](docs/trust-model.md)).
 
@@ -167,7 +162,7 @@ The **Service & Setup** tab includes an on-demand read-only **Diagnostics & Self
 | Flag | Behavior | Exit Codes |
 |---|---|---|
 | `--config <path>` (or `--config=<path>`) | Run the tray app against an explicit JSON configuration file instead of `%LocalAppData%\DeviceControl\config.json` (or `data\config.json` in portable mode). | `0` normal exit, `1` startup error |
-| `--portable` | Start in service-less portable mode (also activated automatically when `portable.flag` exists beside the executable), storing settings, theme, OBS config, and logs in `data\` beside the executable and disabling registry logon autostart writes. Camera/WiFi/Ethernet actions require the installed service. | `0` normal exit, `1` startup error |
+| `--portable` | Start in service-less portable mode (also activated automatically when `portable.flag` exists beside the executable), storing settings, theme, and logs in `data\` beside the executable and disabling registry logon autostart writes. Camera/WiFi/Ethernet actions require the installed service. | `0` normal exit, `1` startup error |
 | `--restore` | One-shot restore command: connects to `DeviceControlService` over IPC, triggers `restore` for all recorded mechanisms/devices, and exits without creating a tray icon. | `0` fully restored, `1` service answered with partial/failed/incomplete restore, `2` service unavailable or timed out |
 | `--shutdown` | Signals a running tray instance in the current user session to exit cleanly (performing its clean-exit restore) and waits up to 5 s. | `0` clean shutdown, `1` timed out waiting for exit, `2` no running instance found |
 
@@ -181,14 +176,14 @@ Directory.Build.props             Shared compiler settings (nullable, warnings-a
 global.json                       Pinned .NET 10 SDK version (10.0.403)
 config/sample.json                Reference v1 config covering all built-in, launch, and audio actions
 src/
-  Core/                           Cross-platform .NET Core engine: Actions, Audio, Config, Devices, Hotkeys,
+  Core/                           Cross-platform .NET Core engine: Actions, Audio, Config, Hotkeys,
                                   Ipc, Logging, Models, Panic, Recovery, State, Status (net10.0)
   Shared.Windows/                 Shared Windows radio & SetupAPI/CfgMgr32 interop (net10.0-windows10.0.19041.0)
   App.Windows/                    User-session tray app: Actions, D3D11/WGC Curtain & Share Mirror, Raw Input/
                                   XInput/MIDI triggers, NamedPipe Ipc client, ShellTrayIcon, Recovery reporter,
                                   Startup, Status, 7-tab WinForms Settings UI & Self-Check
   Service.Windows/                Session 0 LocalSystem service (raw Win32 SCM, OutputType=Exe): Actions
-                                  (Camera/Virtual Camera, Network, PnputilRunner), Hosting, NamedPipe Ipc server,
+                                  (Camera, Network, PnputilRunner), Hosting, NamedPipe Ipc server,
                                   Logging, Windows Recovery adapters
 tests/
   Core.Tests/                     xUnit v2 cross-platform unit tests for Core

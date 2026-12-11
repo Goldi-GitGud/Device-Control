@@ -148,10 +148,9 @@ public sealed class CameraActionChannelTests
 
     [Theory]
     [InlineData("camera.off", "camera", @"USB\VID_046D\CAM_1", true, false)]
-    [InlineData("vcam.off", "vcam", @"SWD\DRIVER\OBS_VCAM", false, true)]
     [InlineData("wifi.off", "wifi", "{GUID-WIFI-1}", false, false)]
     [InlineData("ethernet.off", "ethernet", @"PCI\VEN_8086\ETH_1", true, true)]
-    public async Task IpcV4_CameraVcamWifiAndEthernetActions_RoundTripWithTargetDeviceAndPersistence(
+    public async Task IpcV4_CameraWifiAndEthernetActions_RoundTripWithTargetDeviceAndPersistence(
         string actionId,
         string deviceKey,
         string targetDevice,

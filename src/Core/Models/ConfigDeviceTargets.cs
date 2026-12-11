@@ -11,8 +11,6 @@ public sealed record ConfigDeviceTargets
 
     public string? Camera { get; init; }
 
-    public string? VirtualCamera { get; init; }
-
     public string? Bluetooth { get; init; }
 
     public string? Wifi { get; init; }
@@ -23,7 +21,6 @@ public sealed record ConfigDeviceTargets
     public bool HasAnyTarget =>
         NormalizeSelector(Mic) is not null
         || NormalizeSelector(Camera) is not null
-        || NormalizeSelector(VirtualCamera) is not null
         || NormalizeSelector(Bluetooth) is not null
         || NormalizeSelector(Wifi) is not null
         || NormalizeSelector(Ethernet) is not null;
@@ -46,11 +43,6 @@ public sealed record ConfigDeviceTargets
             return ForFamily(family);
         }
 
-        if (ConfigActionCatalog.IsVirtualCameraAction(actionId))
-        {
-            return NormalizeSelector(VirtualCamera);
-        }
-
         return null;
     }
 
@@ -68,15 +60,11 @@ public sealed record ConfigDeviceTargets
         };
     }
 
-    public ConfigDeviceTargets WithVirtualCamera(string? selector) =>
-        this with { VirtualCamera = NormalizeSelector(selector) };
-
     public ConfigDeviceTargets Normalized() =>
         new()
         {
             Mic = NormalizeSelector(Mic),
             Camera = NormalizeSelector(Camera),
-            VirtualCamera = NormalizeSelector(VirtualCamera),
             Bluetooth = NormalizeSelector(Bluetooth),
             Wifi = NormalizeSelector(Wifi),
             Ethernet = NormalizeSelector(Ethernet),

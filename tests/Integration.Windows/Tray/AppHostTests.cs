@@ -416,7 +416,7 @@ public sealed class AppHostTests
 
             using var harness = CreateHost(path, providers: new IActionHandlerProvider[] { new CountingProvider() });
             Assert.True(harness.Host.Start().Success);
-            Assert.Equal(7, harness.Host.Handlers.Count);
+            Assert.Equal(4, harness.Host.Handlers.Count);
             Assert.True(harness.Host.Handlers.TryResolve(ConfigActionCatalog.PanicAll, out _));
             Assert.True(harness.Host.Handlers.TryResolve(ConfigActionCatalog.PanicRestore, out _));
 
@@ -446,8 +446,8 @@ public sealed class AppHostTests
 
             Assert.All(results, result => Assert.True(result.Success));
             Assert.NotEmpty(observed);
-            Assert.All(observed, count => Assert.Equal(7, count));
-            Assert.Equal(7, harness.Host.Handlers.Count);
+            Assert.All(observed, count => Assert.Equal(4, count));
+            Assert.Equal(4, harness.Host.Handlers.Count);
             Assert.True(harness.Host.Handlers.TryResolve(ConfigActionCatalog.PanicAll, out _));
             Assert.True(harness.Host.Handlers.TryResolve(ConfigActionCatalog.PanicRestore, out _));
             Assert.Equal(2, harness.Hotkeys.Bindings.Count);
@@ -578,9 +578,6 @@ public sealed class AppHostTests
     [InlineData("screen.off", ActionLayer.UserSession, "screen")]
     [InlineData("screen.on", ActionLayer.UserSession, "screen")]
     [InlineData("screen.toggle", ActionLayer.UserSession, "screen")]
-    [InlineData("obs.privacy.off", ActionLayer.UserSession, "obs")]
-    [InlineData("obs.privacy.on", ActionLayer.UserSession, "obs")]
-    [InlineData("obs.privacy.toggle", ActionLayer.UserSession, "obs")]
     [InlineData("profile.meeting", ActionLayer.UserSession, "panic")]
     [InlineData("panic.all", ActionLayer.L2Device, "panic")]
     [InlineData("panic.restore", ActionLayer.L2Device, "panic")]

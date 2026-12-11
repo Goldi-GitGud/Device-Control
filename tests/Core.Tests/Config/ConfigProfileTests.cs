@@ -30,7 +30,6 @@ public sealed class ConfigProfileTests
                             ConfigProfileTarget.Mic,
                             ConfigProfileTarget.Camera,
                             ConfigProfileTarget.Screen,
-                            ConfigProfileTarget.Obs,
                         },
                     },
                 },
@@ -55,7 +54,6 @@ public sealed class ConfigProfileTests
                     ConfigProfileTarget.Mic,
                     ConfigProfileTarget.Camera,
                     ConfigProfileTarget.Screen,
-                    ConfigProfileTarget.Obs,
                 },
                 profile.Includes);
             Assert.Equal("profile.meeting", Assert.Single(loaded.Config.Triggers).Action);
@@ -108,7 +106,7 @@ public sealed class ConfigProfileTests
         {
             Id = "profile.stream-privacy",
             Name = "Stream Privacy",
-            Includes = new[] { ConfigProfileTarget.Mic, ConfigProfileTarget.Screen, ConfigProfileTarget.Obs },
+            Includes = new[] { ConfigProfileTarget.Mic, ConfigProfileTarget.Screen, ConfigProfileTarget.Camera },
         };
 
         var handler = new ProfileActionHandler(
@@ -120,17 +118,17 @@ public sealed class ConfigProfileTests
                     executed.Add(memberActionId);
                 }
 
-                if (memberActionId == ConfigActionCatalog.ObsPrivacyOff)
+                if (memberActionId == "camera.off")
                 {
                     return Task.FromResult(new ActionResult
                     {
                         ActionId = memberActionId,
-                        DeviceKey = "obs",
-                        Layer = ActionLayer.UserSession,
-                        Mechanism = "obs-websocket-v5",
+                        DeviceKey = "camera",
+                        Layer = ActionLayer.L2Device,
+                        Mechanism = "device-disable",
                         Status = ActionStatus.Failed,
                         Duration = TimeSpan.Zero,
-                        Message = "OBS not running",
+                        Message = "Camera service unavailable",
                     });
                 }
 
@@ -159,7 +157,7 @@ public sealed class ConfigProfileTests
         Assert.Equal("profile-composite", handler.Mechanism);
         Assert.Contains("mic.off", executed);
         Assert.Contains("screen.off", executed);
-        Assert.Contains("obs.privacy.off", executed);
+        Assert.Contains("camera.off", executed);
         Assert.Equal(ActionStatus.Partial, result.Status);
         Assert.Equal("2/3 off, 1 failed", result.VerifiedState);
         Assert.Contains("Stream Privacy", result.Message);

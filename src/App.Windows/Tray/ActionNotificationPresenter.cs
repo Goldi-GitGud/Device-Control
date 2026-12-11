@@ -113,13 +113,6 @@ public sealed class ActionNotificationPresenter : IActionObserver
                 : "Camera " + FailureSuffix(result);
         }
 
-        if (actionId.StartsWith("vcam.", StringComparison.OrdinalIgnoreCase))
-        {
-            return result.Status == ActionStatus.Ok
-                ? "Virtual camera " + ResolveOnOffWord(actionId, result.VerifiedState)
-                : "Virtual camera " + FailureSuffix(result);
-        }
-
         if (actionId.StartsWith("bluetooth.", StringComparison.OrdinalIgnoreCase))
         {
             return result.Status == ActionStatus.Ok
@@ -139,19 +132,6 @@ public sealed class ActionNotificationPresenter : IActionObserver
             return result.Status == ActionStatus.Ok
                 ? "Ethernet " + ResolveOnOffWord(actionId, result.VerifiedState)
                 : "Ethernet " + FailureSuffix(result);
-        }
-
-        if (actionId.StartsWith("obs.privacy.", StringComparison.OrdinalIgnoreCase))
-        {
-            if (result.Status == ActionStatus.Ok)
-            {
-                var active = !string.IsNullOrWhiteSpace(result.VerifiedState)
-                    ? result.VerifiedState.Contains("privacy", StringComparison.OrdinalIgnoreCase)
-                    : actionId.EndsWith(".off", StringComparison.OrdinalIgnoreCase);
-                return active ? "OBS privacy on" : "OBS privacy off";
-            }
-
-            return "OBS privacy " + FailureSuffix(result);
         }
 
         if (actionId.StartsWith("launch.", StringComparison.OrdinalIgnoreCase))

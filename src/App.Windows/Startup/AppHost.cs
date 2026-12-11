@@ -69,11 +69,9 @@ public sealed class AppHost : IDisposable
 
     private ActionHandlerRegistry registry = new();
     private PrivacyCurtainActionHandler? screenHandler;
-    private VirtualCameraActionHandler? virtualCameraHandler;
     private AppLog? log;
     private IDisposable? logSubscription;
     private AppRecoveryReporter? recovery;
-    private IPrivilegedActionChannel? virtualCameraChannel;
     private ConfigDocument? config;
     private IReadOnlyList<ConfigError> lastErrors = Array.Empty<ConfigError>();
     private int lastWarningCount;
@@ -324,11 +322,6 @@ public sealed class AppHost : IDisposable
         ThrowIfDisposed();
         DisarmMicGuard();
         DismissPrivacyCurtain();
-        var vcam = Volatile.Read(ref virtualCameraHandler);
-        if (vcam is not null && vcam.HasStoppedObsVirtualCam)
-        {
-            await vcam.RestoreIfStoppedByUsAsync(cancellationToken).ConfigureAwait(false);
-        }
 
         var reporter = Volatile.Read(ref recovery);
         if (reporter is null)
@@ -475,7 +468,6 @@ public sealed class AppHost : IDisposable
         }
 
         StopRecovery();
-        RestoreAndDisposeVirtualCamera();
         DisarmMicGuard();
         if (portableMode)
         {
@@ -601,16 +593,6 @@ public sealed class AppHost : IDisposable
         if (ConfigActionCatalog.IsScreenAction(actionId))
         {
             return "screen";
-        }
-
-        if (ConfigActionCatalog.IsObsAction(actionId))
-        {
-            return "obs";
-        }
-
-        if (ConfigActionCatalog.IsVirtualCameraAction(actionId))
-        {
-            return "vcam";
         }
 
         if (ConfigActionCatalog.IsProfileActionId(actionId))
@@ -947,8 +929,6 @@ public sealed class AppHost : IDisposable
                 registry.Register(NetworkActionHandler.EthernetToggleActionId, ethernet);
             });
 
-            Volatile.Write(ref virtualCameraChannel, actionChannel);
-
             reporter.PersistedFamiliesChanged += OnReporterPersistedFamiliesChanged;
             reporter.ServiceReconciled += OnRecoveryServiceReconciled;
             dispatcher.Completed += reporter.OnCompleted;
@@ -990,8 +970,6 @@ public sealed class AppHost : IDisposable
                 {
                     DisposeClientQuietly(client);
                 }
-
-                Volatile.Write(ref virtualCameraChannel, null);
             }
 
             WriteDiagnostic("recovery did not start: " + exception.GetType().Name + ": " + exception.Message);
@@ -1002,7 +980,6 @@ public sealed class AppHost : IDisposable
     private void StopRecovery()
     {
         var reporter = Interlocked.Exchange(ref recovery, null);
-        Volatile.Write(ref virtualCameraChannel, null);
         if (reporter is null)
         {
             return;
@@ -1403,11 +1380,6 @@ public sealed class AppHost : IDisposable
             fresh.Register(NetworkActionHandler.EthernetToggleActionId, serviceRequired);
         }
 
-        var vcamHandler = EnsureVirtualCameraHandler();
-        fresh.Register(VirtualCameraActionHandler.OffActionId, vcamHandler);
-        fresh.Register(VirtualCameraActionHandler.OnActionId, vcamHandler);
-        fresh.Register(VirtualCameraActionHandler.ToggleActionId, vcamHandler);
-
         var degraded = 0;
 
         foreach (var configure in explicitSnapshot)
@@ -1504,60 +1476,6 @@ public sealed class AppHost : IDisposable
         }
         catch (Exception)
         {
-        }
-
-        try
-        {
-            handler.Dispose();
-        }
-        catch (Exception)
-        {
-        }
-    }
-
-    private VirtualCameraActionHandler EnsureVirtualCameraHandler()
-    {
-        var current = Volatile.Read(ref virtualCameraHandler);
-        if (current is not null)
-        {
-            return current;
-        }
-
-        var channel = portableMode ? null : Volatile.Read(ref virtualCameraChannel);
-        var created = new VirtualCameraActionHandler(
-            channel,
-            AppPaths.DefaultObsSettingsPath,
-            diagnostics: WriteDiagnostic);
-
-        var existing = Interlocked.CompareExchange(ref virtualCameraHandler, created, null);
-        if (existing is not null)
-        {
-            created.Dispose();
-            return existing;
-        }
-
-        return created;
-    }
-
-    private void RestoreAndDisposeVirtualCamera()
-    {
-        var handler = Interlocked.Exchange(ref virtualCameraHandler, null);
-        if (handler is null)
-        {
-            return;
-        }
-
-        try
-        {
-            if (handler.HasStoppedObsVirtualCam)
-            {
-                using var budget = new CancellationTokenSource(TimeSpan.FromSeconds(2));
-                handler.RestoreIfStoppedByUsAsync(budget.Token).AsTask().GetAwaiter().GetResult();
-            }
-        }
-        catch (Exception)
-        {
-            // Best-effort OBS Virtual Camera restore on shutdown.
         }
 
         try
