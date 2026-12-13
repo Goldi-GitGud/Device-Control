@@ -51,7 +51,7 @@ internal interface IMidiInputSource : IDisposable
     void Stop();
 }
 
-internal sealed class WinMmMidiInputSource : IMidiInputSource
+internal sealed partial class WinMmMidiInputSource : IMidiInputSource
 {
     private const int MimData = 0x3C3;
     private const uint CallbackFunction = 0x00030000;
@@ -206,8 +206,8 @@ internal sealed class WinMmMidiInputSource : IMidiInputSource
         IntPtr dwParam1,
         IntPtr dwParam2);
 
-    [DllImport("winmm.dll")]
-    private static extern uint midiInGetNumDevs();
+    [LibraryImport("winmm.dll")]
+    private static partial uint midiInGetNumDevs();
 
     [DllImport("winmm.dll")]
     private static extern int midiInOpen(
@@ -217,17 +217,17 @@ internal sealed class WinMmMidiInputSource : IMidiInputSource
         IntPtr dwInstance,
         uint fdwOpen);
 
-    [DllImport("winmm.dll")]
-    private static extern int midiInStart(IntPtr hMidiIn);
+    [LibraryImport("winmm.dll")]
+    private static partial int midiInStart(IntPtr hMidiIn);
 
-    [DllImport("winmm.dll")]
-    private static extern int midiInStop(IntPtr hMidiIn);
+    [LibraryImport("winmm.dll")]
+    private static partial int midiInStop(IntPtr hMidiIn);
 
-    [DllImport("winmm.dll")]
-    private static extern int midiInReset(IntPtr hMidiIn);
+    [LibraryImport("winmm.dll")]
+    private static partial int midiInReset(IntPtr hMidiIn);
 
-    [DllImport("winmm.dll")]
-    private static extern int midiInClose(IntPtr hMidiIn);
+    [LibraryImport("winmm.dll")]
+    private static partial int midiInClose(IntPtr hMidiIn);
 }
 
 internal sealed class WinMmMidiListener : IDisposable

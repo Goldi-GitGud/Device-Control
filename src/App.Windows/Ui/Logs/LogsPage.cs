@@ -786,9 +786,27 @@ public sealed class LogsPage : SettingsPageBase
         SetDirty(true);
     }
 
-    private async void OnRefreshButtonClicked(object? sender, EventArgs e) => await RefreshAsync();
+    private async void OnRefreshButtonClicked(object? sender, EventArgs e)
+    {
+        try
+        {
+            await RefreshAsync();
+        }
+        catch (Exception)
+        {
+        }
+    }
 
-    private async void OnExportButtonClicked(object? sender, EventArgs e) => await ExportBundleAsync();
+    private async void OnExportButtonClicked(object? sender, EventArgs e)
+    {
+        try
+        {
+            await ExportBundleAsync();
+        }
+        catch (Exception)
+        {
+        }
+    }
 
     private void OnFilterControlChanged(object? sender, EventArgs e) => ApplyActiveFilters();
 

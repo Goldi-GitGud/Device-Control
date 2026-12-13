@@ -30,7 +30,7 @@ public sealed class NullActionSoundPlayer : IActionSoundPlayer
     }
 }
 
-public sealed class WinmmActionSoundPlayer : IActionSoundPlayer
+public sealed partial class WinmmActionSoundPlayer : IActionSoundPlayer
 {
     private const uint SoundAsync = 0x0001;
     private const uint SoundNoDefault = 0x0002;
@@ -74,11 +74,11 @@ public sealed class WinmmActionSoundPlayer : IActionSoundPlayer
     private static GCHandle PinWav(byte[] wavBytes) =>
         GCHandle.Alloc(wavBytes, GCHandleType.Pinned);
 
-    internal static class NativeMethods
+    internal static partial class NativeMethods
     {
-        [DllImport("winmm.dll", EntryPoint = "PlaySoundW", CharSet = CharSet.Unicode, SetLastError = true)]
+        [LibraryImport("winmm.dll", EntryPoint = "PlaySoundW", SetLastError = true)]
         [return: MarshalAs(UnmanagedType.Bool)]
-        internal static extern bool PlaySound(IntPtr sound, IntPtr module, uint flags);
+        internal static partial bool PlaySound(IntPtr sound, IntPtr module, uint flags);
     }
 }
 

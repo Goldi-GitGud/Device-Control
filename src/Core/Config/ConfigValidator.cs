@@ -8,7 +8,7 @@ internal static class ConfigValidator
     private const string RootPath = "$";
 
     private static readonly IReadOnlySet<string> RootKeys =
-        Keys("schemaVersion", "settings", "actions", "triggers", "profiles");
+        Keys("schemaVersion", "settings", "actions", "triggers", "profiles", "autoProfiles");
 
     private static readonly IReadOnlySet<string> SettingsKeys =
         Keys("logging", "autostart", "panic", "persistence", "deviceTargets");
@@ -31,6 +31,9 @@ internal static class ConfigValidator
 
     private static readonly IReadOnlySet<string> ProfileKeys =
         Keys("id", "name", "includes");
+
+    private static readonly IReadOnlySet<string> AutoProfileKeys =
+        Keys("process", "profile", "restoreOnExit");
 
     private static readonly IReadOnlySet<string> TriggerKeys = Keys("hotkey", "action");
 
@@ -59,9 +62,15 @@ internal static class ConfigValidator
             ValidateActions(actions, declaredIds, errors);
         }
 
+        var declaredProfileIds = new HashSet<string>(StringComparer.Ordinal);
         if (rootProperties.TryGetValue("profiles", out var profiles))
         {
-            ValidateProfiles(profiles, declaredIds, errors);
+            ValidateProfiles(profiles, declaredIds, declaredProfileIds, errors);
+        }
+
+        if (rootProperties.TryGetValue("autoProfiles", out var autoProfiles))
+        {
+            ValidateAutoProfiles(autoProfiles, declaredProfileIds, errors);
         }
 
         if (rootProperties.TryGetValue("triggers", out var triggers))
@@ -238,6 +247,7 @@ internal static class ConfigValidator
     private static void ValidateProfiles(
         JsonElement element,
         HashSet<string> declaredIds,
+        HashSet<string> declaredProfileIds,
         List<ConfigError> errors)
     {
         if (element.ValueKind != JsonValueKind.Array)
@@ -256,7 +266,7 @@ internal static class ConfigValidator
         var index = 0;
         foreach (var item in element.EnumerateArray())
         {
-            ValidateProfile(item, index, seenProfileIds, declaredIds, errors);
+            ValidateProfile(item, index, seenProfileIds, declaredIds, declaredProfileIds, errors);
             index++;
         }
     }
@@ -266,6 +276,7 @@ internal static class ConfigValidator
         int index,
         Dictionary<string, int> seenProfileIds,
         HashSet<string> declaredIds,
+        HashSet<string> declaredProfileIds,
         List<ConfigError> errors)
     {
         var path = $"$.profiles[{index}]";
@@ -311,6 +322,7 @@ internal static class ConfigValidator
                 else
                 {
                     seenProfileIds.Add(id, index);
+                    declaredProfileIds.Add(id);
                 }
 
                 declaredIds.Add(id!);
@@ -396,6 +408,107 @@ internal static class ConfigValidator
 
                 targetIndex++;
             }
+        }
+    }
+
+    private static void ValidateAutoProfiles(
+        JsonElement element,
+        HashSet<string> declaredProfileIds,
+        List<ConfigError> errors)
+    {
+        if (element.ValueKind == JsonValueKind.Null)
+        {
+            return;
+        }
+
+        if (element.ValueKind != JsonValueKind.Array)
+        {
+            Add(errors, "$.autoProfiles", "expected an array");
+            return;
+        }
+
+        if (element.GetArrayLength() > ConfigAutoProfileRule.MaxRules)
+        {
+            Add(errors, "$.autoProfiles", $"must contain at most {ConfigAutoProfileRule.MaxRules} rules");
+            return;
+        }
+
+        var seenProcesses = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        var index = 0;
+        foreach (var item in element.EnumerateArray())
+        {
+            var path = $"$.autoProfiles[{index}]";
+            if (item.ValueKind != JsonValueKind.Object)
+            {
+                Add(errors, path, "expected a JSON object");
+                index++;
+                continue;
+            }
+
+            var properties = ReadObject(item, path, AutoProfileKeys, errors);
+
+            var processPath = $"{path}.process";
+            if (!properties.TryGetValue("process", out var processElement))
+            {
+                Add(errors, processPath, "is required");
+            }
+            else if (processElement.ValueKind != JsonValueKind.String)
+            {
+                Add(errors, processPath, "expected a string");
+            }
+            else
+            {
+                var rawProcess = processElement.GetString();
+                if (!ConfigAutoProfileRule.IsValidProcessName(rawProcess, out var procError))
+                {
+                    Add(errors, processPath, procError);
+                }
+                else
+                {
+                    var key = ConfigAutoProfileRule.NormalizeProcessKey(rawProcess);
+                    if (seenProcesses.TryGetValue(key, out var first))
+                    {
+                        Add(
+                            errors,
+                            processPath,
+                            $"duplicate auto-profile process '{rawProcess}' (first used at $.autoProfiles[{first}].process)");
+                    }
+                    else
+                    {
+                        seenProcesses.Add(key, index);
+                    }
+                }
+            }
+
+            var profilePath = $"{path}.profile";
+            if (!properties.TryGetValue("profile", out var profileElement))
+            {
+                Add(errors, profilePath, "is required");
+            }
+            else if (profileElement.ValueKind != JsonValueKind.String)
+            {
+                Add(errors, profilePath, "expected a string");
+            }
+            else
+            {
+                var profileId = profileElement.GetString();
+                if (string.IsNullOrWhiteSpace(profileId))
+                {
+                    Add(errors, profilePath, "must not be empty");
+                }
+                else if (!declaredProfileIds.Contains(profileId.Trim()))
+                {
+                    Add(errors, profilePath, $"profile '{profileId}' is not declared in $.profiles");
+                }
+            }
+
+            if (properties.TryGetValue("restoreOnExit", out var restoreElement)
+                && restoreElement.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+            {
+                Add(errors, $"{path}.restoreOnExit", "expected a boolean");
+            }
+
+            index++;
         }
     }
 

@@ -1,5 +1,5 @@
-using DeviceControl.Core.Audio;
 using DeviceControl.App.Windows.Actions.Mic;
+using DeviceControl.Windows.Audio;
 using Xunit;
 
 namespace DeviceControl.Integration.Windows.Mic;

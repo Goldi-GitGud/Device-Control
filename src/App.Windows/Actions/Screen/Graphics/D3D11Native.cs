@@ -2,7 +2,7 @@ using System.Runtime.InteropServices;
 
 namespace DeviceControl.App.Windows.Actions.Screen.Graphics;
 
-internal static unsafe class D3D11Native
+internal static unsafe partial class D3D11Native
 {
     internal const int DriverTypeHardware = 1;
     internal const int DriverTypeWarp = 5;
@@ -116,8 +116,8 @@ internal static unsafe class D3D11Native
         public float MaxDepth;
     }
 
-    [DllImport("d3d11.dll")]
-    internal static extern int D3D11CreateDevice(
+    [LibraryImport("d3d11.dll")]
+    internal static partial int D3D11CreateDevice(
         nint pAdapter,
         int driverType,
         nint software,
@@ -129,13 +129,13 @@ internal static unsafe class D3D11Native
         out int pFeatureLevel,
         out nint ppImmediateContext);
 
-    [DllImport("d3d11.dll")]
-    internal static extern int CreateDirect3D11DeviceFromDXGIDevice(
+    [LibraryImport("d3d11.dll")]
+    internal static partial int CreateDirect3D11DeviceFromDXGIDevice(
         nint dxgiDevice,
         out nint graphicsDevice);
 
-    [DllImport("d3d11.dll")]
-    internal static extern int CreateDirect3D11SurfaceFromDXGISurface(
+    [LibraryImport("d3d11.dll")]
+    internal static partial int CreateDirect3D11SurfaceFromDXGISurface(
         nint dxgiSurface,
         out nint graphicsSurface);
 

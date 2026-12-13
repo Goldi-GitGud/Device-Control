@@ -67,6 +67,23 @@ internal static class ConfigNormalizer
             profiles = Array.AsReadOnly(normalizedProfiles);
         }
 
+        IReadOnlyList<ConfigAutoProfileRule>? autoProfiles = null;
+        if (config.AutoProfiles is { Count: > 0 } declaredAutoProfiles)
+        {
+            var normalizedRules = new ConfigAutoProfileRule[declaredAutoProfiles.Count];
+            for (var i = 0; i < normalizedRules.Length; i++)
+            {
+                var rule = declaredAutoProfiles[i] ?? new ConfigAutoProfileRule();
+                normalizedRules[i] = rule with
+                {
+                    Process = (rule.Process ?? string.Empty).Trim().ToLowerInvariant(),
+                    Profile = (rule.Profile ?? string.Empty).Trim(),
+                };
+            }
+
+            autoProfiles = Array.AsReadOnly(normalizedRules);
+        }
+
         return config with
         {
             Settings = settings with
@@ -79,6 +96,7 @@ internal static class ConfigNormalizer
             Actions = Array.AsReadOnly(actions),
             Triggers = Array.AsReadOnly(triggers),
             Profiles = profiles,
+            AutoProfiles = autoProfiles,
         };
     }
 

@@ -6,6 +6,7 @@ using System.Runtime.Versioning;
 using DeviceControl.Core.Audio;
 using DeviceControl.Core.Models;
 using DeviceControl.Core.Status;
+using DeviceControl.Windows.Audio;
 using DeviceControl.Windows.Bluetooth;
 using DeviceControl.Windows.Devices;
 

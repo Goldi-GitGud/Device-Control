@@ -1,5 +1,6 @@
 using DeviceControl.Core.Audio;
 using DeviceControl.Core.State;
+using DeviceControl.Windows.Audio;
 
 namespace DeviceControl.Service.Windows.Recovery;
 

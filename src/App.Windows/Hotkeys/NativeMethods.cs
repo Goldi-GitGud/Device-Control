@@ -2,7 +2,7 @@ using System.Runtime.InteropServices;
 
 namespace DeviceControl.App.Windows.Hotkeys;
 
-internal static class Win32
+internal static partial class Win32
 {
     internal const int WmQuit = 0x0012;
     internal const int WmInput = 0x00FF;
@@ -78,8 +78,8 @@ internal static class Win32
     [DllImport("user32.dll", EntryPoint = "RegisterClassExW", SetLastError = true, CharSet = CharSet.Unicode)]
     internal static extern ushort RegisterClassEx(ref WndClassEx windowClass);
 
-    [DllImport("user32.dll", EntryPoint = "CreateWindowExW", SetLastError = true, CharSet = CharSet.Unicode)]
-    internal static extern IntPtr CreateWindowEx(
+    [LibraryImport("user32.dll", EntryPoint = "CreateWindowExW", StringMarshalling = StringMarshalling.Utf16, SetLastError = true)]
+    internal static partial IntPtr CreateWindowEx(
         uint exStyle,
         string className,
         string windowName,
@@ -93,60 +93,60 @@ internal static class Win32
         IntPtr instance,
         IntPtr parameter);
 
-    [DllImport("user32.dll", EntryPoint = "DefWindowProcW", SetLastError = true)]
-    internal static extern IntPtr DefWindowProc(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
+    [LibraryImport("user32.dll", EntryPoint = "DefWindowProcW", SetLastError = true)]
+    internal static partial IntPtr DefWindowProc(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
 
-    [DllImport("user32.dll", SetLastError = true)]
+    [LibraryImport("user32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
-    internal static extern bool DestroyWindow(IntPtr hWnd);
+    internal static partial bool DestroyWindow(IntPtr hWnd);
 
-    [DllImport("user32.dll")]
+    [LibraryImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
-    internal static extern bool IsWindow(IntPtr hWnd);
+    internal static partial bool IsWindow(IntPtr hWnd);
 
-    [DllImport("user32.dll")]
-    internal static extern short GetAsyncKeyState(int virtualKey);
+    [LibraryImport("user32.dll")]
+    internal static partial short GetAsyncKeyState(int virtualKey);
 
     internal static bool IsKeyPhysicallyDown(int virtualKey) =>
         (GetAsyncKeyState(virtualKey) & 0x8000) != 0;
 
-    [DllImport("user32.dll", EntryPoint = "GetMessageW", SetLastError = true)]
-    internal static extern int GetMessage(out Msg msg, IntPtr hWnd, uint filterMin, uint filterMax);
+    [LibraryImport("user32.dll", EntryPoint = "GetMessageW", SetLastError = true)]
+    internal static partial int GetMessage(out Msg msg, IntPtr hWnd, uint filterMin, uint filterMax);
 
-    [DllImport("user32.dll")]
+    [LibraryImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
-    internal static extern bool TranslateMessage(ref Msg msg);
+    internal static partial bool TranslateMessage(ref Msg msg);
 
-    [DllImport("user32.dll", EntryPoint = "DispatchMessageW")]
-    internal static extern IntPtr DispatchMessage(ref Msg msg);
+    [LibraryImport("user32.dll", EntryPoint = "DispatchMessageW")]
+    internal static partial IntPtr DispatchMessage(ref Msg msg);
 
-    [DllImport("user32.dll", EntryPoint = "PostMessageW", SetLastError = true)]
+    [LibraryImport("user32.dll", EntryPoint = "PostMessageW", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
-    internal static extern bool PostMessage(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
+    internal static partial bool PostMessage(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
 
-    [DllImport("kernel32.dll", EntryPoint = "GetModuleHandleW", SetLastError = true, CharSet = CharSet.Unicode)]
-    internal static extern IntPtr GetModuleHandle(string? moduleName);
+    [LibraryImport("kernel32.dll", EntryPoint = "GetModuleHandleW", StringMarshalling = StringMarshalling.Utf16, SetLastError = true)]
+    internal static partial IntPtr GetModuleHandle(string? moduleName);
 
-    [DllImport("user32.dll", SetLastError = true)]
+    [LibraryImport("user32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
-    internal static extern bool RegisterRawInputDevices(
+    internal static partial bool RegisterRawInputDevices(
         RawInputDevice[] devices,
         uint deviceCount,
         uint deviceSize);
 
-    [DllImport("user32.dll", SetLastError = true)]
-    internal static extern uint GetRawInputData(
+    [LibraryImport("user32.dll", SetLastError = true)]
+    internal static partial uint GetRawInputData(
         IntPtr rawInput,
         uint command,
         [Out] byte[]? data,
         ref uint size,
         uint headerSize);
 
-    [DllImport("user32.dll", SetLastError = true)]
+    [LibraryImport("user32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
-    internal static extern bool RegisterHotKey(IntPtr hWnd, int id, uint modifiers, uint virtualKey);
+    internal static partial bool RegisterHotKey(IntPtr hWnd, int id, uint modifiers, uint virtualKey);
 
-    [DllImport("user32.dll", SetLastError = true)]
+    [LibraryImport("user32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
-    internal static extern bool UnregisterHotKey(IntPtr hWnd, int id);
+    internal static partial bool UnregisterHotKey(IntPtr hWnd, int id);
 }

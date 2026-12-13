@@ -75,6 +75,8 @@ public static class AppPaths
 
     public static string SingleInstanceShutdownName => SingleInstanceName + ".Shutdown";
 
+    public static string SingleInstanceCommandPipeName => SingleInstanceName + ".Cmd";
+
     private static string LocalAppDataDirectory
     {
         get

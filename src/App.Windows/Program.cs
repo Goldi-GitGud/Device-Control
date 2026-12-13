@@ -12,6 +12,8 @@ internal static class Program
 
     internal static readonly TimeSpan RestoreWait = TimeSpan.FromSeconds(35);
 
+    internal static readonly TimeSpan RunActionWait = TimeSpan.FromSeconds(15);
+
     [STAThread]
     private static int Main(string[] args)
     {
@@ -37,6 +39,19 @@ internal static class Program
         if (options.RestoreRequested)
         {
             return RequestRestore(RestoreWait);
+        }
+
+        if (options.Error is not null && options.Error.StartsWith("--run", StringComparison.Ordinal))
+        {
+            TrayDiagnostics.Write("command line error: " + options.Error);
+            return 1;
+        }
+
+        // "--run <action>" asks a running tray instance to execute a configured action or profile.
+        // Exit codes: 0 = succeeded, 1 = failed/partial/invalid, 2 = tray not running or timed out.
+        if (options.HasRunAction)
+        {
+            return RequestRunAction(AppPaths.SingleInstanceCommandPipeName, options.RunActionId!, RunActionWait);
         }
 
         var guard = new SingleInstanceGuard();
@@ -137,6 +152,25 @@ internal static class Program
         catch (Exception exception)
         {
             TrayDiagnostics.Write("shutdown request failed: " + exception.GetType().Name + ": " + exception.Message);
+            return 1;
+        }
+    }
+
+    internal static int RequestRunAction(string pipeName, string actionId, TimeSpan timeout)
+    {
+        try
+        {
+            var outcome = AppCommandPipe
+                .SendAsync(pipeName, actionId, timeout)
+                .GetAwaiter()
+                .GetResult();
+
+            TrayDiagnostics.Write($"run action '{actionId}' from the command line: exit={outcome.ExitCode}; {outcome.Message}");
+            return outcome.ExitCode;
+        }
+        catch (Exception exception)
+        {
+            TrayDiagnostics.Write($"run action '{actionId}' failed: {exception.GetType().Name}: {exception.Message}");
             return 1;
         }
     }

@@ -47,11 +47,11 @@ public sealed class ActionFeedbackSoundTests
         var method = typeof(WinmmActionSoundPlayer.NativeMethods)
             .GetMethod(nameof(WinmmActionSoundPlayer.NativeMethods.PlaySound), BindingFlags.Static | BindingFlags.NonPublic);
         Assert.NotNull(method);
-        var import = method!.GetCustomAttribute<DllImportAttribute>();
+        var import = method!.GetCustomAttribute<LibraryImportAttribute>();
         Assert.NotNull(import);
-        Assert.Equal("winmm.dll", import!.Value);
+        Assert.Equal("winmm.dll", import!.LibraryName);
 
-        Assert.True(NativeLibrary.TryLoad(import.Value, out var library));
+        Assert.True(NativeLibrary.TryLoad(import.LibraryName, out var library));
         try
         {
             Assert.True(NativeLibrary.TryGetExport(library, import.EntryPoint!, out _));

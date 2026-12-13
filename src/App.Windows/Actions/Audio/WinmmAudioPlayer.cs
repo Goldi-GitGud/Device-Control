@@ -2,7 +2,7 @@ using System.Runtime.InteropServices;
 
 namespace DeviceControl.App.Windows.Actions.Audio;
 
-public sealed class WinmmAudioPlayer : IAudioPlayer
+public sealed partial class WinmmAudioPlayer : IAudioPlayer
 {
     private const uint SoundAsync = 0x0001;
     private const uint SoundNoDefault = 0x0002;
@@ -58,7 +58,7 @@ public sealed class WinmmAudioPlayer : IAudioPlayer
         }
     }
 
-    [DllImport("winmm.dll", EntryPoint = "PlaySoundW", CharSet = CharSet.Unicode, SetLastError = true)]
+    [LibraryImport("winmm.dll", EntryPoint = "PlaySoundW", StringMarshalling = StringMarshalling.Utf16, SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool PlaySound(string? sound, IntPtr module, uint flags);
+    private static partial bool PlaySound(string? sound, IntPtr module, uint flags);
 }

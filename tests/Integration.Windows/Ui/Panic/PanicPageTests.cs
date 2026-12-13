@@ -28,7 +28,10 @@ public sealed class PanicPageTests
             Assert.Equal(DockStyle.Fill, page.Dock);
             Assert.False(page.IsDirty);
 
-            var checkBoxes = CollectControls<CheckBox>(page);
+            var allCheckBoxes = CollectControls<CheckBox>(page);
+            var checkBoxes = allCheckBoxes
+                .Where(cb => cb.Name.StartsWith("panicCategoryCheckBox_", StringComparison.Ordinal))
+                .ToList();
             Assert.Equal(5, checkBoxes.Count);
             Assert.Equal(
                 new[]
@@ -45,6 +48,9 @@ public sealed class PanicPageTests
             {
                 Assert.False(string.IsNullOrWhiteSpace(checkBox.AccessibleDescription));
             }
+
+            var autoProfileRestoreCheckBox = Assert.Single(allCheckBoxes, cb => cb.Name == "autoProfileRestoreCheckBox");
+            Assert.True(autoProfileRestoreCheckBox.Checked);
         });
     }
 
@@ -436,6 +442,69 @@ public sealed class PanicPageTests
 
             var reloadedAfterRemove = ConfigLoader.LoadFile(configPath);
             Assert.Single(reloadedAfterRemove.Config!.GetProfiles());
+        });
+    }
+
+    [Fact]
+    public void AutoProfiles_AddSaveAndRemoveRoundTripsCleanly()
+    {
+        StaTestRunner.Run(() =>
+        {
+            using var temp = new TempUiDirectory("panic-auto-profiles");
+            var configPath = temp.PathFor("config.json");
+            var initial = new ConfigDocument
+            {
+                Profiles = new[]
+                {
+                    new ConfigProfile
+                    {
+                        Id = "profile.meeting",
+                        Name = "Meeting Privacy",
+                        Includes = new[] { ConfigProfileTarget.Mic, ConfigProfileTarget.Camera },
+                    },
+                },
+            };
+            Assert.True(ConfigWriter.Save(configPath, initial).IsSuccess);
+
+            var services = new DiskBackedSettingsHostServices(configPath);
+            using var page = new PanicPage(services);
+            using var form = new SettingsForm(
+                services,
+                new ISettingsPage[] { page },
+                confirmDiscard: (_, _) => true,
+                ownsPages: false);
+
+            form.Show();
+            Assert.False(page.IsDirty);
+
+            var processBox = FindControl<TextBox>(page, c => c.Name == "autoProfileProcessTextBox")!;
+            var restoreCheck = FindControl<CheckBox>(page, c => c.Name == "autoProfileRestoreCheckBox")!;
+            var rulesList = FindControl<ListView>(page, c => c.Name == "autoProfilesListView")!;
+
+            processBox.Text = "zoom.exe";
+            restoreCheck.Checked = false;
+            FindButton(page, "Add auto-profile rule").PerformClick();
+
+            Assert.True(page.IsDirty);
+            Assert.Single(rulesList.Items);
+            Assert.Empty(page.ValidatePage());
+            Assert.True(form.TryApply().IsSuccess);
+            Assert.False(page.IsDirty);
+
+            var reloaded = ConfigLoader.LoadFile(configPath);
+            Assert.True(reloaded.IsSuccess);
+            var savedRule = Assert.Single(reloaded.Config!.GetAutoProfiles());
+            Assert.Equal("zoom.exe", savedRule.Process);
+            Assert.Equal("profile.meeting", savedRule.Profile);
+            Assert.False(savedRule.RestoreOnExit);
+
+            rulesList.Items[0].Selected = true;
+            FindButton(page, "Remove auto-profile rule").PerformClick();
+            Assert.True(page.IsDirty);
+            Assert.True(form.TryApply().IsSuccess);
+
+            var afterRemoveText = File.ReadAllText(configPath);
+            Assert.DoesNotContain("autoProfiles", afterRemoveText, StringComparison.Ordinal);
         });
     }
 

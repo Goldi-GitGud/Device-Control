@@ -15,4 +15,9 @@ public sealed record ConfigDocument
     public IReadOnlyList<ConfigProfile>? Profiles { get; init; }
 
     public IReadOnlyList<ConfigProfile> GetProfiles() => Profiles ?? Array.Empty<ConfigProfile>();
+
+    public IReadOnlyList<ConfigAutoProfileRule>? AutoProfiles { get; init; }
+
+    public IReadOnlyList<ConfigAutoProfileRule> GetAutoProfiles() =>
+        AutoProfiles ?? Array.Empty<ConfigAutoProfileRule>();
 }

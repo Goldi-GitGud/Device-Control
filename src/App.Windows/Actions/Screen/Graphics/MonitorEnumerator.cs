@@ -9,7 +9,7 @@ internal sealed record MonitorDescriptor(
     Rectangle Bounds,
     bool IsPrimary);
 
-internal static unsafe class MonitorEnumerator
+internal static unsafe partial class MonitorEnumerator
 {
     private const uint MonitorInfoFPrimary = 0x00000001;
 
@@ -42,9 +42,9 @@ internal static unsafe class MonitorEnumerator
         MonitorEnumProc lpfnEnum,
         nint dwData);
 
-    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    [LibraryImport("user32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool GetMonitorInfoW(nint hMonitor, MonitorInfoExW* lpmi);
+    private static partial bool GetMonitorInfoW(nint hMonitor, MonitorInfoExW* lpmi);
 
     internal static IReadOnlyList<MonitorDescriptor> Enumerate()
     {

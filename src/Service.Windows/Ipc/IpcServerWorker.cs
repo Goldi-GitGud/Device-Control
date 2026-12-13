@@ -25,7 +25,7 @@ public sealed class IpcServerWorker : IServiceWorker
     private readonly SemaphoreSlim _connectionSlots;
     private readonly object _activeGate = new();
     private readonly HashSet<Task> _activeConnections = new();
-    private readonly CancellationTokenSource _stop = new();
+    private CancellationTokenSource? _stop;
     private ILogger? _logger;
     private IpcRequestRouter? _router;
     private Task? _loop;
@@ -96,10 +96,22 @@ public sealed class IpcServerWorker : IServiceWorker
             _recovery ?? (static () => RecoveryServices.Current),
             _actions ?? (static () => ActionServices.Current));
 
-        // Create the first instance synchronously: a squatted or unusable name must fail the
-        // start and be visible in the log, not surface on the first client.
-        var first = CreatePipe(firstInstance: true);
-        _loop = RunAsync(first, _stop.Token);
+        var stop = new CancellationTokenSource();
+        _stop = stop;
+        try
+        {
+            // Create the first instance synchronously: a squatted or unusable name must fail the
+            // start and be visible in the log, not surface on the first client.
+            var first = CreatePipe(firstInstance: true);
+            _loop = RunAsync(first, stop.Token);
+        }
+        catch
+        {
+            _stop = null;
+            stop.Dispose();
+            throw;
+        }
+
         return Task.CompletedTask;
     }
 
@@ -111,10 +123,13 @@ public sealed class IpcServerWorker : IServiceWorker
             return;
         }
 
-        _stop.Cancel();
+        var stop = _stop;
+        stop?.Cancel();
+        var stoppedCleanly = false;
         try
         {
             await loop.WaitAsync(cancellationToken).ConfigureAwait(false);
+            stoppedCleanly = true;
         }
         catch (OperationCanceledException)
         {
@@ -123,6 +138,11 @@ public sealed class IpcServerWorker : IServiceWorker
         finally
         {
             _loop = null;
+            _stop = null;
+            if (stoppedCleanly)
+            {
+                stop?.Dispose();
+            }
         }
     }
 

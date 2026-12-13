@@ -507,10 +507,13 @@ public sealed class ActionDispatcherTests
     {
         var time = new ManualTimeProvider();
         var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var finished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var gate = new ManualResetEventSlim(false);
         var handler = new FakeActionHandler("device-disable", (_, _) =>
         {
             started.TrySetResult();
-            Thread.Sleep(400);
+            gate.Wait(TimeSpan.FromSeconds(5));
+            finished.TrySetResult();
             return ValueTask.FromResult(ActionHandlerResult.Ok("late"));
         });
 
@@ -532,7 +535,9 @@ public sealed class ActionDispatcherTests
         Assert.Equal(ActionFailureKind.TimedOut, completed.Result.Failure);
 
         // The synchronous block outlives the timeout; its late Ok must never be published.
-        await Task.Delay(600);
+        gate.Set();
+        await finished.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await Task.Delay(25);
         completed = Assert.Single(events);
         Assert.Equal(ActionFailureKind.TimedOut, completed.Result.Failure);
     }
@@ -543,10 +548,11 @@ public sealed class ActionDispatcherTests
         var time = new ManualTimeProvider();
         var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var finished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var gate = new ManualResetEventSlim(false);
         var handler = new FakeActionHandler("device-disable", (_, _) =>
         {
             started.TrySetResult();
-            Thread.Sleep(250);
+            gate.Wait(TimeSpan.FromSeconds(5));
             finished.TrySetResult();
             return ValueTask.FromResult(ActionHandlerResult.Ok("late"));
         });
@@ -562,8 +568,9 @@ public sealed class ActionDispatcherTests
         var result = await task.WaitAsync(TimeSpan.FromSeconds(5));
         Assert.Equal(ActionFailureKind.TimedOut, result.Failure);
 
+        gate.Set();
         await finished.Task.WaitAsync(TimeSpan.FromSeconds(5));
-        await Task.Delay(200);
+        await Task.Delay(25);
 
         var completed = Assert.Single(events);
         Assert.Equal(ActionFailureKind.TimedOut, completed.Result.Failure);

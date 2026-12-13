@@ -588,13 +588,25 @@ public sealed class StatusDashboardPage : SettingsPageBase
     {
         if (sender is Button { Tag: string actionId })
         {
-            await ExecuteActionAsync(actionId);
+            try
+            {
+                await ExecuteActionAsync(actionId);
+            }
+            catch (Exception)
+            {
+            }
         }
     }
 
     private async void OnRestoreAllClicked(object? sender, EventArgs e)
     {
-        await ExecuteRestoreAllAsync();
+        try
+        {
+            await ExecuteRestoreAllAsync();
+        }
+        catch (Exception)
+        {
+        }
     }
 
     private void OnStatusTrackerChanged(ActionStatusSnapshot snapshot) =>

@@ -1,7 +1,7 @@
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 
-namespace DeviceControl.Core.Audio;
+namespace DeviceControl.Windows.Audio;
 
 [SupportedOSPlatform("windows")]
 internal static class CoreAudioInterop

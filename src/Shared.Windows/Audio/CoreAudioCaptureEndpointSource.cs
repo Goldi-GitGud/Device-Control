@@ -1,7 +1,8 @@
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
+using DeviceControl.Core.Audio;
 
-namespace DeviceControl.Core.Audio;
+namespace DeviceControl.Windows.Audio;
 
 [SupportedOSPlatform("windows")]
 public sealed class CoreAudioCaptureEndpointSource : ICaptureEndpointSource

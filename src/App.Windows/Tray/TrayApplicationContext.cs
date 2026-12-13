@@ -3,6 +3,7 @@ using System.Diagnostics;
 using DeviceControl.App.Windows.Hotkeys;
 using DeviceControl.App.Windows.Startup;
 using DeviceControl.App.Windows.Ui;
+using DeviceControl.App.Windows.Ui.Theme;
 using DeviceControl.Core.Actions;
 using DeviceControl.Core.Models;
 using DeviceControl.Core.Status;
@@ -23,14 +24,21 @@ public sealed class TrayApplicationContext : ApplicationContext
     private readonly Control marshaller;
     private readonly ToolStripMenuItem statusItem;
     private readonly ToolStripMenuItem profilesMenuItem;
+    private readonly ToolStripMenuItem timedCutMenuItem;
+    private readonly ToolStripSeparator timedCutSeparator;
+    private readonly ToolStripMenuItem cancelTimedRestoresItem;
     private readonly ToolStripMenuItem shareMirrorMenuItem;
+    private readonly ToolStripMenuItem quickBarMenuItem;
     private readonly ShutdownSequence shutdown = new();
     private readonly List<(string Title, string Message)> pendingNotifications = new();
 
     private bool showingCutIcon;
     private SettingsForm? settingsForm;
+    private QuickToggleOverlayForm? quickBarForm;
+    private Point? lastQuickBarLocation;
     private RegisteredWaitHandle? activationWait;
     private RegisteredWaitHandle? shutdownWait;
+    private AppCommandPipe.Server? commandPipe;
     private int exitRequested;
     private int shuttingDown;
 
@@ -90,9 +98,14 @@ public sealed class TrayApplicationContext : ApplicationContext
             Name = "profilesMenuItem",
             Visible = false,
         };
+        timedCutMenuItem = BuildTimedCutMenu(out timedCutSeparator, out cancelTimedRestoresItem);
         shareMirrorMenuItem = new ToolStripMenuItem("Open Share Mirror", null, (_, _) => ToggleShareMirror())
         {
             Name = "shareMirrorMenuItem",
+        };
+        quickBarMenuItem = new ToolStripMenuItem("Show Quick Bar", null, (_, _) => ToggleQuickBar())
+        {
+            Name = "quickBarMenuItem",
         };
 
         idleIcon = AppIcons.LoadIdleTrayIcon();
@@ -126,6 +139,7 @@ public sealed class TrayApplicationContext : ApplicationContext
         host.PrivacyCurtainChanged += OnPrivacyCurtainChanged;
         host.ShareMirrorChanged += OnShareMirrorChanged;
         host.PersistedStateChanged += OnPersistedStateChanged;
+        host.TimedRestoresChanged += OnTimedRestoresChanged;
         RegisterShutdownSteps();
         Application.Idle += OnFirstIdle;
     }
@@ -271,6 +285,7 @@ public sealed class TrayApplicationContext : ApplicationContext
         UpdateStatus();
         FlushStartupMessages();
         ListenForInstanceSignals();
+        StartCommandPipeServer();
 
         var snapshot = host.Snapshot();
         TrayDiagnostics.Write(
@@ -334,6 +349,26 @@ public sealed class TrayApplicationContext : ApplicationContext
         context.RequestExit();
     }
 
+    private void StartCommandPipeServer()
+    {
+        try
+        {
+            commandPipe = new AppCommandPipe.Server(
+                guard.CommandPipeName,
+                (actionId, ct) => host.RunActionAsync(actionId, "cli", ct));
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            TrayDiagnostics.Write("command pipe listener could not start: " + exception.Message);
+        }
+    }
+
+    private void StopCommandPipeServer()
+    {
+        var pipe = Interlocked.Exchange(ref commandPipe, null);
+        pipe?.Dispose();
+    }
+
     private ContextMenuStrip BuildMenu()
     {
         var menu = new ContextMenuStrip();
@@ -356,7 +391,9 @@ public sealed class TrayApplicationContext : ApplicationContext
             settings,
             restore,
             profilesMenuItem,
+            timedCutMenuItem,
             shareMirrorMenuItem,
+            quickBarMenuItem,
             reload,
             openConfig,
             restoreDefaults,
@@ -374,6 +411,12 @@ public sealed class TrayApplicationContext : ApplicationContext
         statusItem.Text = TrayStatus.Describe(snapshot);
         icon.Text = TrayStatus.Tooltip(snapshot);
         shareMirrorMenuItem.Text = host.IsShareMirrorOpen ? "Close Share Mirror" : "Open Share Mirror";
+        var quickBarOpen = quickBarForm is { IsDisposed: false, Visible: true };
+        quickBarMenuItem.Text = quickBarOpen ? "Hide Quick Bar" : "Show Quick Bar";
+        if (quickBarForm is { IsDisposed: false } activeQuickBar)
+        {
+            activeQuickBar.RefreshStatus();
+        }
 
         var anyCut = AppIcons.HasActiveCut(
             host.StatusTracker.GetSnapshot(),
@@ -386,6 +429,7 @@ public sealed class TrayApplicationContext : ApplicationContext
         }
 
         RebuildProfilesMenu();
+        UpdateTimedCutMenu();
     }
 
     private void RebuildProfilesMenu()
@@ -468,6 +512,155 @@ public sealed class TrayApplicationContext : ApplicationContext
     }
 
     private void OnPersistedStateChanged() => MarshalStatusRefresh();
+
+    private void OnTimedRestoresChanged() => MarshalStatusRefresh();
+
+    private ToolStripMenuItem BuildTimedCutMenu(
+        out ToolStripSeparator separator,
+        out ToolStripMenuItem cancelItem)
+    {
+        var root = new ToolStripMenuItem("Timed Cut")
+        {
+            Name = "timedCutMenuItem",
+        };
+
+        root.DropDownItems.Add(BuildTimedCutTarget("Mute Mic", "mic", "mic.off", "mic.on", "Mic"));
+        root.DropDownItems.Add(BuildTimedCutTarget("Disable Camera", "camera", "camera.off", "camera.on", "Camera"));
+        root.DropDownItems.Add(BuildTimedCutTarget("Privacy Curtain", "screen", "screen.on", "screen.off", "Curtain"));
+
+        separator = new ToolStripSeparator { Visible = false };
+        cancelItem = new ToolStripMenuItem("Cancel Timed Restores", null, (_, _) => host.CancelAllTimedRestores())
+        {
+            Name = "cancelTimedRestoresMenuItem",
+            Visible = false,
+        };
+
+        root.DropDownItems.Add(separator);
+        root.DropDownItems.Add(cancelItem);
+        root.DropDownOpening += (_, _) => UpdateTimedCutMenu();
+        return root;
+    }
+
+    private ToolStripMenuItem BuildTimedCutTarget(
+        string title,
+        string key,
+        string cutActionId,
+        string restoreActionId,
+        string label)
+    {
+        var parent = new ToolStripMenuItem(title);
+        foreach (var minutes in new[] { 5, 15, 30 })
+        {
+            var duration = TimeSpan.FromMinutes(minutes);
+            parent.DropDownItems.Add(new ToolStripMenuItem(
+                $"{minutes} minutes",
+                null,
+                (_, _) => BeginTimedCut(key, cutActionId, restoreActionId, label, duration)));
+        }
+
+        return parent;
+    }
+
+    private void UpdateTimedCutMenu()
+    {
+        var active = host.GetActiveTimedRestores();
+        if (active.Count == 0)
+        {
+            timedCutSeparator.Visible = false;
+            cancelTimedRestoresItem.Visible = false;
+            return;
+        }
+
+        var now = DateTimeOffset.UtcNow;
+        var summary = string.Join(", ", active.Select(entry =>
+        {
+            var mins = Math.Max(1, (int)Math.Ceiling((entry.ExpiresAt - now).TotalMinutes));
+            return $"{entry.Label} ~{mins}m";
+        }));
+        cancelTimedRestoresItem.Text = $"Cancel Timed Restores ({summary})";
+        timedCutSeparator.Visible = true;
+        cancelTimedRestoresItem.Visible = true;
+    }
+
+    private async void BeginTimedCut(
+        string key,
+        string cutActionId,
+        string restoreActionId,
+        string label,
+        TimeSpan duration)
+    {
+        try
+        {
+            if (Volatile.Read(ref shuttingDown) != 0)
+            {
+                return;
+            }
+
+            using var budget = new CancellationTokenSource(TimeSpan.FromSeconds(35));
+            await host.RunTimedCutAsync(key, cutActionId, restoreActionId, label, duration, budget.Token);
+        }
+        catch (Exception exception)
+        {
+            TrayDiagnostics.Write(
+                $"timed cut failed ({cutActionId}): {exception.GetType().Name}: {exception.Message}");
+            notifier.Show("Device Control", $"Could not start timed cut: {exception.Message}");
+        }
+    }
+
+    private void ToggleQuickBar()
+    {
+        if (Volatile.Read(ref shuttingDown) != 0)
+        {
+            return;
+        }
+
+        if (quickBarForm is { IsDisposed: false } existing)
+        {
+            lastQuickBarLocation = existing.Location;
+            existing.Close();
+            return;
+        }
+
+        var theme = UiThemeStore.LoadOrDefault(AppPaths.DefaultThemePath).Theme;
+        var form = new QuickToggleOverlayForm(
+            host.StatusTracker,
+            actionId => host.RunActionAsync(actionId, "quickbar"),
+            async () =>
+            {
+                using var budget = new CancellationTokenSource(TimeSpan.FromSeconds(35));
+                await host.RestoreAllAsync(budget.Token);
+            },
+            () => host.IsPrivacyCurtainActive,
+            theme,
+            lastQuickBarLocation);
+
+        form.FormClosed += OnQuickBarFormClosed;
+        quickBarForm = form;
+        form.Show();
+        UpdateStatus();
+    }
+
+    private void OnQuickBarFormClosed(object? sender, FormClosedEventArgs e)
+    {
+        if (sender is not QuickToggleOverlayForm closedForm)
+        {
+            return;
+        }
+
+        closedForm.FormClosed -= OnQuickBarFormClosed;
+        if (!closedForm.IsDisposed)
+        {
+            lastQuickBarLocation = closedForm.Location;
+            closedForm.Dispose();
+        }
+
+        if (ReferenceEquals(quickBarForm, closedForm))
+        {
+            quickBarForm = null;
+        }
+
+        RefreshStatusSafe();
+    }
 
     private void MarshalStatusRefresh()
     {
@@ -614,7 +807,7 @@ public sealed class TrayApplicationContext : ApplicationContext
     private static void OpenWithShell(string path)
     {
         // Tray UI only: no shell string is built and no arguments are passed.
-        Process.Start(new ProcessStartInfo
+        using var _ = Process.Start(new ProcessStartInfo
         {
             FileName = path,
             UseShellExecute = true,
@@ -634,7 +827,7 @@ public sealed class TrayApplicationContext : ApplicationContext
         {
             try
             {
-                marshaller.BeginInvoke((MethodInvoker)RefreshStatusSafe);
+                marshaller.BeginInvoke((MethodInvoker)RefreshSettingsAndQuickBarSafe);
             }
             catch (Exception ex) when (ex is InvalidOperationException or ObjectDisposedException)
             {
@@ -644,7 +837,16 @@ public sealed class TrayApplicationContext : ApplicationContext
             return;
         }
 
+        RefreshSettingsAndQuickBarSafe();
+    }
+
+    private void RefreshSettingsAndQuickBarSafe()
+    {
         RefreshStatusSafe();
+        if (Volatile.Read(ref shuttingDown) == 0 && quickBarForm is { IsDisposed: false } bar)
+        {
+            bar.ApplyTheme(UiThemeStore.LoadOrDefault(AppPaths.DefaultThemePath).Theme);
+        }
     }
 
     private void OnSettingsFormClosed(object? sender, FormClosedEventArgs e)
@@ -698,10 +900,13 @@ public sealed class TrayApplicationContext : ApplicationContext
             host.PrivacyCurtainChanged -= OnPrivacyCurtainChanged;
             host.ShareMirrorChanged -= OnShareMirrorChanged;
             host.PersistedStateChanged -= OnPersistedStateChanged;
+            host.TimedRestoresChanged -= OnTimedRestoresChanged;
         });
         shutdown.Add(() => Application.Idle -= OnFirstIdle);
+        shutdown.Add(StopCommandPipeServer);
         shutdown.Add(UnregisterInstanceSignals);
         shutdown.Add(CloseSettingsFormOnShutdown);
+        shutdown.Add(CloseQuickBarOnShutdown);
         shutdown.Add(() => icon.Visible = false);
         shutdown.Add(() => notifier.Detach());
         shutdown.Add(() => icon.Dispose());
@@ -737,6 +942,39 @@ public sealed class TrayApplicationContext : ApplicationContext
         }
 
         ForceCloseAndDisposeForm(form);
+    }
+
+    private void CloseQuickBarOnShutdown()
+    {
+        var bar = Interlocked.Exchange(ref quickBarForm, null);
+        if (bar is null)
+        {
+            return;
+        }
+
+        bar.FormClosed -= OnQuickBarFormClosed;
+        if (!bar.IsDisposed && !bar.Disposing && bar.IsHandleCreated && bar.InvokeRequired)
+        {
+            try
+            {
+                bar.Invoke((MethodInvoker)(() => bar.Dispose()));
+                return;
+            }
+            catch (Exception ex) when (ex is ObjectDisposedException or InvalidOperationException)
+            {
+            }
+        }
+
+        try
+        {
+            if (!bar.IsDisposed && !bar.Disposing)
+            {
+                bar.Dispose();
+            }
+        }
+        catch (Exception ex) when (ex is ObjectDisposedException or InvalidOperationException)
+        {
+        }
     }
 
     private static void ForceCloseAndDisposeForm(SettingsForm form)

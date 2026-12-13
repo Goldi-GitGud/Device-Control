@@ -19,6 +19,8 @@ public sealed class SingleInstanceGuard : IDisposable
         shutdownName = baseName + ".Shutdown";
     }
 
+    public string CommandPipeName => mutexName + ".Cmd";
+
     public bool IsAcquired => Volatile.Read(ref mutex) is not null;
 
     public WaitHandle? SignalHandle => Volatile.Read(ref signal);

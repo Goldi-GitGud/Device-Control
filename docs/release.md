@@ -1,10 +1,10 @@
 # Release Guide & Signing Decision
 
-This document records the **Device Control** code-signing decision (`M5-4`), user verification instructions for unsigned releases, and the `v1.0.0` release checklist (`M5-6`).
+This document records the **Device Control** code-signing decision, user verification instructions for unsigned releases, and the release checklist.
 
 ---
 
-## 1. Code-Signing Decision (`M5-4`)
+## 1. Code-Signing Decision
 
 - **Decision:** **Ship unsigned for `v1.0.0`** (Authenticode signing deferred post-v1).
 - **Recorded:** 2026-11-25 (Owner decision).
@@ -103,14 +103,14 @@ Because `v1.0.0` binaries and scripts are unsigned:
 
 ---
 
-## 3. Release Checklist (`M5-6`)
+## 3. Release Checklist
 
 > [!IMPORTANT]
-> Do **not** tag or publish a release until both `M5-1` and `M5-2b` release test gates are completed and verified by the owner with no unresolved blocking defects.
+> Do **not** tag or publish a release until both the clean-machine VM verification matrix and the crash/power-loss recovery matrix are completed with no unresolved blocking defects.
 
 1. **Verify Release Gates:**
-   - [ ] All required `M5-1` Clean-Machine VM Matrix cases pass (Windows 11 25H2 clean VM, Windows 10 2004+ / 19041+ clean VM, Standard User & Administrator checks, upgrade & clean uninstall).
-   - [ ] All `M5-2b` VM Crash & Power-Loss Matrix cases pass in a disposable VM (`AppKill`, `ServiceStop`, `ServiceKill`, `PostRebootVerify`).
+   - [ ] All required Clean-Machine VM Matrix cases pass (Windows 11 25H2 clean VM, Windows 10 2004+ / 19041+ clean VM, Standard User & Administrator checks, upgrade & clean uninstall).
+   - [ ] All VM Crash & Power-Loss Matrix cases pass in a disposable VM (`AppKill`, `ServiceStop`, `ServiceKill`, `PostRebootVerify`).
 2. **Verify Documentation & Changelog:**
    - [ ] Update [CHANGELOG.md](../CHANGELOG.md) (change `[1.0.0] - Unreleased` to the release date `YYYY-MM-DD`).
    - [ ] Confirm all markdown links across `README.md`, `CHANGELOG.md`, `docs/`, and `.github/ISSUE_TEMPLATE/bug_report.md` resolve cleanly.

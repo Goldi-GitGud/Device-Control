@@ -5,7 +5,7 @@ using System.Windows.Forms;
 
 namespace DeviceControl.App.Windows.Tray;
 
-public sealed class ShellTrayIcon : IBalloonSurface, IDisposable
+public sealed partial class ShellTrayIcon : IBalloonSurface, IDisposable
 {
     private const int WmApp = 0x8000;
     private const int WmTrayCallback = WmApp + 1;
@@ -366,7 +366,7 @@ public sealed class ShellTrayIcon : IBalloonSurface, IDisposable
         }
     }
 
-    internal static class NativeMethods
+    internal static partial class NativeMethods
     {
         [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
         internal struct NotifyIconData
@@ -401,15 +401,15 @@ public sealed class ShellTrayIcon : IBalloonSurface, IDisposable
         [return: MarshalAs(UnmanagedType.Bool)]
         internal static extern bool ShellNotifyIcon(int dwMessage, ref NotifyIconData lpData);
 
-        [DllImport("user32.dll", EntryPoint = "RegisterWindowMessageW", CharSet = CharSet.Unicode)]
-        internal static extern uint RegisterWindowMessage(string lpString);
+        [LibraryImport("user32.dll", EntryPoint = "RegisterWindowMessageW", StringMarshalling = StringMarshalling.Utf16)]
+        internal static partial uint RegisterWindowMessage(string lpString);
 
-        [DllImport("user32.dll", EntryPoint = "SetForegroundWindow")]
+        [LibraryImport("user32.dll", EntryPoint = "SetForegroundWindow")]
         [return: MarshalAs(UnmanagedType.Bool)]
-        internal static extern bool SetForegroundWindow(IntPtr hWnd);
+        internal static partial bool SetForegroundWindow(IntPtr hWnd);
 
-        [DllImport("user32.dll", EntryPoint = "PostMessageW")]
+        [LibraryImport("user32.dll", EntryPoint = "PostMessageW")]
         [return: MarshalAs(UnmanagedType.Bool)]
-        internal static extern bool PostMessage(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
+        internal static partial bool PostMessage(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
     }
 }

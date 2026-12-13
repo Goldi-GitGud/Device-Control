@@ -441,7 +441,8 @@ public sealed class AppRecoveryReporterTests
     {
         using var harness = new RecoveryHarness(_ =>
         {
-            Thread.Sleep(700);
+            using var delay = new ManualResetEventSlim(false);
+            delay.Wait(350);
             return RestoreAttempt.Restored("unmuted");
         });
         await harness.Coordinator.InitializeAsync();

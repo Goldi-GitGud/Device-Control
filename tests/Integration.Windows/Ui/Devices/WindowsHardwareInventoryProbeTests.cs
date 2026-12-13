@@ -3,6 +3,7 @@ using DeviceControl.App.Windows.Ui.Devices;
 using DeviceControl.Core.Audio;
 using DeviceControl.Core.Models;
 using DeviceControl.Core.Status;
+using DeviceControl.Windows.Audio;
 using DeviceControl.Windows.Bluetooth;
 using Xunit;
 

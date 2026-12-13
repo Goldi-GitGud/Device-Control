@@ -3,10 +3,10 @@
 ## SmartScreen, Antivirus, and UAC
 
 ### Why do Windows SmartScreen or Windows Defender / AV tools warn about Device Control?
-Locally built binaries—and unsigned release builds under the `M5-4` signing posture—do not carry a commercial Authenticode signature, so Windows SmartScreen may show *"Windows protected your PC"*. In addition, Device Control uses a global Raw Input keyboard listener, registers a `LocalSystem` Windows service, and disables/enables hardware devices, which heuristic AV engines sometimes scrutinize.
+Locally built binaries—and unsigned release builds—do not carry a commercial Authenticode signature, so Windows SmartScreen may show *"Windows protected your PC"*. In addition, Device Control uses a global Raw Input keyboard listener, registers a `LocalSystem` Windows service, and disables/enables hardware devices, which heuristic AV engines sometimes scrutinize.
 
 - **If you built from source:** Inspect the source you compiled in `Release` mode before choosing **More info → Run anyway** (or adding a local exclusion if desired).
-- **If using a release package:** Verify the download's SHA-256 checksum against the published `SHA256SUMS.txt` before running it (see `docs/release.md` once published in `M5-3` / `M5-4`).
+- **If using a release package:** Verify the download's SHA-256 checksum against the published `SHA256SUMS.txt` before running it (see [docs/release.md](release.md)).
 
 ### Why does installing, repairing, or uninstalling trigger a UAC prompt? Do hotkeys need admin rights?
 - **Normal day-to-day use requires NO administrator rights and triggers NO UAC prompts.** The tray app, Raw Input hotkeys, Mic software mute, Bluetooth radio toggle, Fullscreen Privacy Curtain (`screen.*`), `.exe`/`.ps1`/document launches, `.wav` playback, and Settings window all run as your standard user account.
@@ -31,7 +31,7 @@ Device Control **never guesses hardware state from intent** (`ActionStatusTracke
 ## Global Hotkeys & Fullscreen Games
 
 ### Do global hotkeys work inside fullscreen games? What are the limits?
-Device Control captures triggers with **Win32 Raw Input** (`RegisterRawInputDevices`), not `RegisterHotKey`. In M0-9 host testing (`Prey`), `RegisterHotKey` failed mid-game while Raw Input captured `Ctrl+Alt+K` reliably.
+Device Control captures triggers with **Win32 Raw Input** (`RegisterRawInputDevices`), not `RegisterHotKey`. In fullscreen game testing (`Prey`), `RegisterHotKey` failed mid-game while Raw Input captured `Ctrl+Alt+K` reliably.
 
 Important limits to keep in mind:
 - **Borderless vs. exclusive fullscreen vs. elevated / anti-cheat games:** Borderless windowed and standard exclusive fullscreen games typically deliver Raw Input to the tray app. However, games running **as Administrator** (UIPI/elevation mismatch) or games with strict **kernel anti-cheat / exclusive raw-input hooks** may prevent an unprivileged user-session app from receiving keys. Device Control intentionally does not use `WH_KEYBOARD_LL` hooks to avoid AV heuristic issues.
@@ -52,7 +52,13 @@ Including `wifi` or `ethernet` in `Settings → Lockdown` (`settings.panic.inclu
 2. If disabling one family cuts the machine's **only** active network adapter, the service logs `network.sole_connection_cut`, surfaces a sole-connection warning in the result, and still performs the recorded cut so Lockdown is never blocked and automatic recovery stays guaranteed.
 
 ### Can I create custom Lockdown Profiles for specific scenarios (such as Meeting Privacy)?
-Yes. Under `Settings → Lockdown`, you can add up to 32 named **Profiles** (`profile.<slug>`), each selecting any combination of **Mic**, **Camera**, **Bluetooth**, **WiFi**, **Ethernet**, and **Privacy Curtain** (for example, clicking **Add Meeting Privacy Preset** creates a profile that cuts Mic + Camera + Privacy Curtain without touching WiFi/Ethernet). Profiles can be launched directly from `Tray → Profiles` or bound to any hotkey in `Settings → Shortcuts`.
+Yes. Under `Settings → Lockdown`, you can add up to 32 named **Profiles** (`profile.<slug>`), each selecting any combination of **Mic**, **Camera**, **Bluetooth**, **WiFi**, **Ethernet**, and **Privacy Curtain** (for example, clicking **Add Meeting Privacy Preset** creates a profile that cuts Mic + Camera + Privacy Curtain without touching WiFi/Ethernet). Profiles can be launched directly from `Tray → Profiles`, bound to any hotkey in `Settings → Shortcuts`, or triggered from scripts via `DeviceControl.App.Windows.exe --run profile.<slug>`.
+
+### Can a profile launch automatically with an app, or can a cut restore on a timer?
+Yes—both features are optional and incur zero background overhead when unused:
+- **App Auto-Profiles (`Settings → Lockdown`):** Add up to 32 `autoProfiles` rules pairing a process file name (such as `zoom.exe`) with a saved profile and an optional **Restore all when app exits** checkbox. When no rules are configured, the background watcher stays completely stopped.
+- **Timed Cut (`Tray → Timed Cut`):** Mute the mic, disable the camera, or enable Privacy Curtain for `5`, `15`, or `30` minutes with automatic restoration when the timer expires (or cancel anytime from `Tray → Timed Cut → Cancel Timed Restores`; restoring manually beforehand cancels the pending timer automatically).
+- **Mini Floating Quick Bar (`Tray → Show Quick Bar`):** Hidden by default; toggles an always-on-top compact strip with live-status buttons for **Mic**, **Cam**, **BT**, **Curtain**, and **Restore**.
 
 ### Can I run Device Control in Portable Mode without installing the Windows service?
 Yes. Pass `--portable` to `DeviceControl.App.Windows.exe` or create an empty `portable.flag` file next to the executable:

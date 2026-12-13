@@ -42,7 +42,7 @@ public interface IServiceStatusProbe
     ServiceStatusSnapshot Probe();
 }
 
-public sealed class WindowsServiceStatusProbe : IServiceStatusProbe
+public sealed partial class WindowsServiceStatusProbe : IServiceStatusProbe
 {
     public const string DefaultServiceName = "DeviceControlService";
 
@@ -229,31 +229,31 @@ public sealed class WindowsServiceStatusProbe : IServiceStatusProbe
         public uint dwServiceFlags;
     }
 
-    private static class NativeMethods
+    private static partial class NativeMethods
     {
-        [DllImport("advapi32.dll", EntryPoint = "OpenSCManagerW", CharSet = CharSet.Unicode, SetLastError = true)]
-        public static extern IntPtr OpenSCManagerW(
+        [LibraryImport("advapi32.dll", EntryPoint = "OpenSCManagerW", StringMarshalling = StringMarshalling.Utf16, SetLastError = true)]
+        public static partial IntPtr OpenSCManagerW(
             string? lpMachineName,
             string? lpDatabaseName,
             uint dwDesiredAccess);
 
-        [DllImport("advapi32.dll", EntryPoint = "OpenServiceW", CharSet = CharSet.Unicode, SetLastError = true)]
-        public static extern IntPtr OpenServiceW(
+        [LibraryImport("advapi32.dll", EntryPoint = "OpenServiceW", StringMarshalling = StringMarshalling.Utf16, SetLastError = true)]
+        public static partial IntPtr OpenServiceW(
             IntPtr hSCManager,
             string lpServiceName,
             uint dwDesiredAccess);
 
-        [DllImport("advapi32.dll", EntryPoint = "QueryServiceStatusEx", SetLastError = true)]
+        [LibraryImport("advapi32.dll", EntryPoint = "QueryServiceStatusEx", SetLastError = true)]
         [return: MarshalAs(UnmanagedType.Bool)]
-        public static extern bool QueryServiceStatusEx(
+        public static partial bool QueryServiceStatusEx(
             IntPtr hService,
             int infoLevel,
             ref ServiceStatusProcess lpBuffer,
             uint cbBufSize,
             out uint pcbBytesNeeded);
 
-        [DllImport("advapi32.dll", EntryPoint = "CloseServiceHandle", SetLastError = true)]
+        [LibraryImport("advapi32.dll", EntryPoint = "CloseServiceHandle", SetLastError = true)]
         [return: MarshalAs(UnmanagedType.Bool)]
-        public static extern bool CloseServiceHandle(IntPtr hSCObject);
+        public static partial bool CloseServiceHandle(IntPtr hSCObject);
     }
 }

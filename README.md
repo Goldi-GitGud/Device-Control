@@ -87,6 +87,7 @@ Pass `-RemoveData` to also remove `%ProgramData%\DeviceControl` (logs and state)
 - **Controlled Devices & Lockdown Profiles**
   - Independent **Off**, **On**, and **Toggle** controls for **Microphone**, **Camera**, **Bluetooth**, **WiFi**, and **Ethernet**—either all matching devices or a specific chosen target per family or per shortcut action.
   - **Lockdown All** (`panic.all`) and **End Lockdown / Restore All** (`panic.restore`) plus up to 32 reusable **Named Profiles** (`profile.<slug>`, including a **Meeting Privacy** preset) runnable from hotkeys or `Tray → Profiles`.
+  - **Timed Cut & App Auto-Profiles (Opt-In):** Temporarily cut **Mute Mic**, **Disable Camera**, or **Privacy Curtain** for `5`, `15`, or `30` minutes via `Tray → Timed Cut` (auto-restoring when the timer expires or canceling automatically if restored earlier), or configure optional `Auto-Profiles` rules in `Settings → Lockdown` (`autoProfiles` in `config.json`) to trigger a chosen profile when an app like `zoom.exe` launches and restore when it closes (polling stays completely off when empty).
   - Per-family stay-off options (`Keep off on clean exit` / `Keep off after crash / reboot`, with WiFi and Ethernet defaulting to auto-restore) and guaranteed manual override via **End Lockdown / Restore All** or `--restore`.
 - **Privacy Curtain & Share Mirror**
   - **Fullscreen Privacy Curtain** (`screen.*`) covering all monitors or primary monitor only, with a user-only restore banner hidden from screen capture and recordings.
@@ -97,6 +98,7 @@ Pass `-RemoveData` to also remove `%ProgramData%\DeviceControl` (logs and state)
   - Play `.wav`, `.mp3`, `.m4a`, `.aac`, `.wma`, and `.flac` confirmation cues without overlapping prior audio.
 - **Desktop UX, Themes & Diagnostics**
   - Custom **DC Shield** tray icon, hover status tooltip, logo-branded balloon notifications switching dynamically between **teal** (idle) and **red** (active cut), and built-in **Action sound** confirmation chimes (toggleable in `Settings → Appearance`) so fullscreen games give audio feedback even when desktop balloons are hidden.
+  - Optional always-on-top **Quick Bar** (`Tray → Show Quick Bar` / `Hide Quick Bar`), hidden by default, offering a compact draggable strip with status-colored one-click buttons for **Mic**, **Cam**, **BT**, **Curtain**, and **Restore** (`×` or `Escape` to close).
   - Seven-tab WinForms Settings window (`Status`, `Shortcuts`, `Lockdown`, `Hardware`, `Logs`, `Service & Setup`, and `Appearance`) supporting `System`, `Light`, `Dark` (with native dark headers/dropdowns/title bar), and `Custom` themes in `%LocalAppData%\DeviceControl\theme.json`.
   - Read-only **Diagnostics & Self-Check** panel under `Settings → Service & Setup` (**Run Self-Check** and **Copy Report**) plus redacted local log bundle exports in `Settings → Logs`.
 
@@ -164,6 +166,7 @@ The **Service & Setup** tab includes an on-demand read-only **Diagnostics & Self
 | `--config <path>` (or `--config=<path>`) | Run the tray app against an explicit JSON configuration file instead of `%LocalAppData%\DeviceControl\config.json` (or `data\config.json` in portable mode). | `0` normal exit, `1` startup error |
 | `--portable` | Start in service-less portable mode (also activated automatically when `portable.flag` exists beside the executable), storing settings, theme, and logs in `data\` beside the executable and disabling registry logon autostart writes. Camera/WiFi/Ethernet actions require the installed service. | `0` normal exit, `1` startup error |
 | `--restore` | One-shot restore command: connects to `DeviceControlService` over IPC, triggers `restore` for all recorded mechanisms/devices, and exits without creating a tray icon. | `0` fully restored, `1` service answered with partial/failed/incomplete restore, `2` service unavailable or timed out |
+| `--run <action>` (or `--run=<action>`) | One-shot action runner: asks the already-running tray instance in the current user session over a per-user pipe (`AppCommandPipe`) to execute a built-in action, custom action, or `profile.<slug>` (for Stream Deck buttons, shortcuts, or scripts). Precedence: `--shutdown` > `--restore` > `--run`. | `0` action succeeded, `1` invalid `--run` usage or action returned `Partial`/`Failed`, `2` no running tray instance found or timed out |
 | `--shutdown` | Signals a running tray instance in the current user session to exit cleanly (performing its clean-exit restore) and waits up to 5 s. | `0` clean shutdown, `1` timed out waiting for exit, `2` no running instance found |
 
 ---
@@ -178,7 +181,7 @@ config/sample.json                Reference v1 config covering all built-in, lau
 src/
   Core/                           Cross-platform .NET Core engine: Actions, Audio, Config, Hotkeys,
                                   Ipc, Logging, Models, Panic, Recovery, State, Status (net10.0)
-  Shared.Windows/                 Shared Windows radio & SetupAPI/CfgMgr32 interop (net10.0-windows10.0.19041.0)
+  Shared.Windows/                 Shared Windows Core Audio, radio & SetupAPI/CfgMgr32 interop (net10.0-windows10.0.19041.0)
   App.Windows/                    User-session tray app: Actions, D3D11/WGC Curtain & Share Mirror, Raw Input/
                                   XInput/MIDI triggers, NamedPipe Ipc client, ShellTrayIcon, Recovery reporter,
                                   Startup, Status, 7-tab WinForms Settings UI & Self-Check

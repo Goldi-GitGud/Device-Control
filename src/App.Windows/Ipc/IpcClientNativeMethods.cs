@@ -5,13 +5,13 @@ using Microsoft.Win32.SafeHandles;
 
 namespace DeviceControl.App.Windows.Ipc;
 
-internal static class IpcClientNativeMethods
+internal static partial class IpcClientNativeMethods
 {
     private const uint SeKernelObject = 6;
     private const uint OwnerSecurityInformation = 1;
 
-    [DllImport("advapi32.dll", SetLastError = false)]
-    internal static extern uint GetSecurityInfo(
+    [LibraryImport("advapi32.dll", SetLastError = false)]
+    internal static partial uint GetSecurityInfo(
         SafeHandle handle,
         uint objectType,
         uint securityInfo,
@@ -21,8 +21,8 @@ internal static class IpcClientNativeMethods
         out IntPtr sacl,
         out IntPtr securityDescriptor);
 
-    [DllImport("kernel32.dll", SetLastError = true)]
-    internal static extern IntPtr LocalFree(IntPtr handle);
+    [LibraryImport("kernel32.dll", SetLastError = true)]
+    internal static partial IntPtr LocalFree(IntPtr handle);
 
     internal static SecurityIdentifier? ReadPipeOwnerSid(SafePipeHandle handle)
     {

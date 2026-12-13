@@ -8,7 +8,7 @@ internal interface IXInputSource
     bool TryGetButtons(int userIndex, out ushort buttons);
 }
 
-internal sealed class WindowsXInputSource : IXInputSource
+internal sealed partial class WindowsXInputSource : IXInputSource
 {
     private const int ErrorSuccess = 0;
 
@@ -81,11 +81,11 @@ internal sealed class WindowsXInputSource : IXInputSource
         public XInputGamepad Gamepad;
     }
 
-    [DllImport("xinput1_4.dll", EntryPoint = "XInputGetState")]
-    private static extern int XInputGetState14(int dwUserIndex, out XInputState state);
+    [LibraryImport("xinput1_4.dll", EntryPoint = "XInputGetState")]
+    private static partial int XInputGetState14(int dwUserIndex, out XInputState state);
 
-    [DllImport("xinput9_1_0.dll", EntryPoint = "XInputGetState")]
-    private static extern int XInputGetState910(int dwUserIndex, out XInputState state);
+    [LibraryImport("xinput9_1_0.dll", EntryPoint = "XInputGetState")]
+    private static partial int XInputGetState910(int dwUserIndex, out XInputState state);
 }
 
 internal sealed class XInputGamepadListener : IDisposable

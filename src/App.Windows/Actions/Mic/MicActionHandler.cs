@@ -1,6 +1,7 @@
 using DeviceControl.Core.Actions;
 using DeviceControl.Core.Audio;
 using DeviceControl.Core.Config;
+using DeviceControl.Windows.Audio;
 
 namespace DeviceControl.App.Windows.Actions.Mic;
 

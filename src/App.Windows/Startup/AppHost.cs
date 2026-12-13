@@ -17,11 +17,12 @@ using DeviceControl.Core.Hotkeys;
 using DeviceControl.Core.Logging;
 using DeviceControl.Core.Models;
 using DeviceControl.Core.Panic;
+using DeviceControl.Core.Recovery;
 using DeviceControl.Core.Status;
 
 namespace DeviceControl.App.Windows.Startup;
 
-public sealed class AppHost : IDisposable
+public sealed partial class AppHost : IDisposable
 {
     public const string HotkeyTrigger = "hotkey";
 
@@ -52,6 +53,8 @@ public sealed class AppHost : IDisposable
     private readonly ActionNotificationPresenter presenter;
     private readonly ActionSoundFeedbackObserver soundFeedback;
     private readonly ActionStatusTracker statusTracker = new();
+    private readonly TimedRestoreScheduler timedRestores;
+    private readonly AppProfileWatcher autoProfileWatcher;
     private readonly PanicActionHandler panicHandler;
     private readonly IActionHandler panicRestoreHandler;
     private readonly Action<string> diagnostics;
@@ -86,6 +89,8 @@ public sealed class AppHost : IDisposable
 
     public event Action? PersistedStateChanged;
 
+    public event Action? TimedRestoresChanged;
+
     public AppHost(
         string configPath,
         IHotkeyProvider hotkeys,
@@ -101,7 +106,8 @@ public sealed class AppHost : IDisposable
         AppRecoveryOptions? recoveryOptions = null,
         string? logDirectory = null,
         IActionSoundPlayer? actionSoundPlayer = null,
-        Func<bool>? isActionSoundEnabled = null)
+        Func<bool>? isActionSoundEnabled = null,
+        TimeProvider? timeProvider = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(configPath);
         ArgumentNullException.ThrowIfNull(hotkeys);
@@ -121,6 +127,10 @@ public sealed class AppHost : IDisposable
         this.portableMode = portableMode;
         this.recoveryOptions = recoveryOptions;
         this.logDirectory = logDirectory;
+        timedRestores = new TimedRestoreScheduler(timeProvider);
+        timedRestores.Expired += OnTimedRestoreExpired;
+        timedRestores.Changed += OnTimedRestoresChanged;
+        autoProfileWatcher = new AppProfileWatcher((actionId, ct) => RunActionAsync(actionId, "auto-profile", ct));
         presenter = new ActionNotificationPresenter(notifications);
         var themeSoundReader = isActionSoundEnabled is null ? new ThemeActionSoundReader() : null;
         soundFeedback = new ActionSoundFeedbackObserver(
@@ -194,6 +204,7 @@ public sealed class AppHost : IDisposable
         dispatcher.Completed += soundFeedback.OnCompleted;
         dispatcher.Completed += statusTracker.OnCompleted;
         dispatcher.Completed += TrackPortableLocalAction;
+        dispatcher.Completed += TrackTimedRestoreCancellation;
         hotkeys.Pressed += OnHotkeyPressed;
 
         Monitor.Enter(reloadGate);
@@ -317,33 +328,6 @@ public sealed class AppHost : IDisposable
         }
     }
 
-    public async ValueTask<RecoveryRestoreOutcome> RestoreAllAsync(CancellationToken cancellationToken)
-    {
-        ThrowIfDisposed();
-        DisarmMicGuard();
-        DismissPrivacyCurtain();
-
-        var reporter = Volatile.Read(ref recovery);
-        if (reporter is null)
-        {
-            if (portableMode)
-            {
-                return await RestorePortableAsync(cancellationToken).ConfigureAwait(false);
-            }
-
-            return RecoveryRestoreOutcome.Unavailable(
-                "Recovery is not enabled in this session.");
-        }
-
-        var outcome = await reporter.RestoreAllAsync(cancellationToken).ConfigureAwait(false);
-        if (outcome.CompletedFully)
-        {
-            statusTracker.RecordRestoreCompleted(completedFully: true, message: outcome.Describe());
-        }
-
-        return outcome;
-    }
-
     public Task<ActionResult> RunActionAsync(
         string actionId,
         string trigger,
@@ -355,74 +339,6 @@ public sealed class AppHost : IDisposable
 
         var request = CreateActionRequest(actionId, trigger, includeActionTimeout: true);
         return dispatcher.EnqueueAsync(request, cancellationToken);
-    }
-
-    public bool OpenShareMirror(string? monitorDeviceName = null)
-    {
-        ThrowIfDisposed();
-        var handler = Volatile.Read(ref screenHandler);
-        if (handler is null)
-        {
-            return false;
-        }
-
-        var chosenMonitor = string.IsNullOrWhiteSpace(monitorDeviceName)
-            ? ResolveDefaultShareMirrorMonitor()
-            : monitorDeviceName.Trim();
-        return handler.OpenShareMirror(chosenMonitor);
-    }
-
-    public void CloseShareMirror()
-    {
-        if (Volatile.Read(ref disposed) != 0)
-        {
-            return;
-        }
-
-        Volatile.Read(ref screenHandler)?.CloseShareMirror();
-    }
-
-    public bool ToggleShareMirror(string? monitorDeviceName = null)
-    {
-        ThrowIfDisposed();
-        var handler = Volatile.Read(ref screenHandler);
-        if (handler is null)
-        {
-            return false;
-        }
-
-        if (handler.IsShareMirrorOpen)
-        {
-            handler.CloseShareMirror();
-            return false;
-        }
-
-        var chosenMonitor = string.IsNullOrWhiteSpace(monitorDeviceName)
-            ? ResolveDefaultShareMirrorMonitor()
-            : monitorDeviceName.Trim();
-        return handler.OpenShareMirror(chosenMonitor);
-    }
-
-    public void SetShareMirrorMonitor(string? monitorDeviceName)
-    {
-        if (Volatile.Read(ref disposed) != 0)
-        {
-            return;
-        }
-
-        Volatile.Read(ref screenHandler)?.SetShareMirrorMonitor(monitorDeviceName);
-    }
-
-    private string? ResolveDefaultShareMirrorMonitor()
-    {
-        try
-        {
-            return UiThemeStore.LoadOrDefault(AppPaths.DefaultThemePath).Theme.ShareMirrorMonitorDeviceName;
-        }
-        catch (Exception)
-        {
-            return null;
-        }
     }
 
     public void Shutdown()
@@ -454,6 +370,9 @@ public sealed class AppHost : IDisposable
         }
 
         TraceShutdown("hotkeys-stopped");
+
+        DisposeTimedRestores();
+        DisposeAutoProfileWatcher();
 
         // Drain any in-flight dispatcher actions before StopRecovery unsubscribes
         // AppRecoveryReporter.OnCompleted and restores active cuts, so a racing
@@ -506,6 +425,15 @@ public sealed class AppHost : IDisposable
         try
         {
             dispatcher.Completed -= TrackPortableLocalAction;
+        }
+        catch (Exception)
+        {
+            // Same as above.
+        }
+
+        try
+        {
+            dispatcher.Completed -= TrackTimedRestoreCancellation;
         }
         catch (Exception)
         {
@@ -673,6 +601,8 @@ public sealed class AppHost : IDisposable
             Volatile.Read(ref recovery)?.SyncPersistenceFromConfig();
         }
 
+        autoProfileWatcher.UpdateRules(document.GetAutoProfiles());
+
         WriteDiagnostic(
             $"configuration applied; triggers={document.Triggers.Count}; hotkeysRunning={hotkeyStart.Running}; "
             + $"warnings={warnings.Count}; degradedHandlers={rebuild.DegradedCount}");
@@ -703,6 +633,7 @@ public sealed class AppHost : IDisposable
                 config = null;
             }
 
+            autoProfileWatcher.UpdateRules(Array.Empty<ConfigAutoProfileRule>());
             StopHotkeysQuietly();
 
             if (log is null)
@@ -880,409 +811,6 @@ public sealed class AppHost : IDisposable
         }
     }
 
-    private void StartRecovery()
-    {
-        if (portableMode || !enableRecovery || log is null || Volatile.Read(ref recovery) is not null)
-        {
-            return;
-        }
-
-        IpcClient? client = null;
-        AppRecoveryReporter? reporter = null;
-        try
-        {
-            var options = recoveryOptions ?? AppRecoveryOptions.Default;
-            var actionClientOptions = options.ClientOptions.WithPersistConnection(false);
-            client = new IpcClient(options.ClientOptions, log.Logger);
-            reporter = new AppRecoveryReporter(
-                log.Logger,
-                options,
-                notify: (title, message) => notifications.Show(title, message),
-                localUndo: mechanism => string.Equals(
-                        mechanism,
-                        AppRecoveryReporter.BluetoothMechanism,
-                        StringComparison.Ordinal)
-                    ? UndoBluetoothLocally()
-                    : UndoMicrophoneLocally(),
-                client: client,
-                persistenceProvider: () => Config?.Settings.EffectivePersistence() ?? ConfigPersistence.Default);
-
-            // Camera, network, and virtual camera actions run in session 0 through one shared
-            // on-demand channel that opens a short-lived non-persistent client per request so
-            // panic.all families run concurrently without holding idle pipe connections.
-            var actionChannel = new IpcActionChannel(actionClientOptions, log.Logger, ResolveIpcExecutionOptions);
-            var camera = new CameraActionHandler(actionChannel);
-            var wifi = new NetworkActionHandler(actionChannel);
-            var ethernet = new NetworkActionHandler(actionChannel);
-            RegisterHandlers(registry =>
-            {
-                registry.Register(CameraActionHandler.OffActionId, camera);
-                registry.Register(CameraActionHandler.OnActionId, camera);
-                registry.Register(CameraActionHandler.ToggleActionId, camera);
-
-                registry.Register(NetworkActionHandler.WifiOffActionId, wifi);
-                registry.Register(NetworkActionHandler.WifiOnActionId, wifi);
-                registry.Register(NetworkActionHandler.WifiToggleActionId, wifi);
-
-                registry.Register(NetworkActionHandler.EthernetOffActionId, ethernet);
-                registry.Register(NetworkActionHandler.EthernetOnActionId, ethernet);
-                registry.Register(NetworkActionHandler.EthernetToggleActionId, ethernet);
-            });
-
-            reporter.PersistedFamiliesChanged += OnReporterPersistedFamiliesChanged;
-            reporter.ServiceReconciled += OnRecoveryServiceReconciled;
-            dispatcher.Completed += reporter.OnCompleted;
-            Volatile.Write(ref recovery, reporter);
-            reporter.Start();
-
-            TrayDiagnostics.Write("camera handlers registered: device-disable via the service");
-            TryLog(
-                LogLevel.Information,
-                "Camera handlers registered: device-disable via the service.",
-                "handlers.camera");
-
-            TrayDiagnostics.Write("network handlers registered: device-disable via the service");
-            TryLog(
-                LogLevel.Information,
-                "Network handlers registered: device-disable via the service.",
-                "handlers.network");
-        }
-        catch (Exception exception)
-        {
-            if (Volatile.Read(ref recovery) is null)
-            {
-                if (reporter is not null)
-                {
-                    try
-                    {
-                        reporter.PersistedFamiliesChanged -= OnReporterPersistedFamiliesChanged;
-                        reporter.ServiceReconciled -= OnRecoveryServiceReconciled;
-                        dispatcher.Completed -= reporter.OnCompleted;
-                    }
-                    catch (Exception)
-                    {
-                        // Cleanup must not mask the startup failure.
-                    }
-
-                    DisposeClientQuietly(reporter);
-                }
-                else
-                {
-                    DisposeClientQuietly(client);
-                }
-            }
-
-            WriteDiagnostic("recovery did not start: " + exception.GetType().Name + ": " + exception.Message);
-            TryLog(LogLevel.Error, "Recovery did not start: " + exception.Message, "recovery");
-        }
-    }
-
-    private void StopRecovery()
-    {
-        var reporter = Interlocked.Exchange(ref recovery, null);
-        if (reporter is null)
-        {
-            return;
-        }
-
-        try
-        {
-            reporter.PersistedFamiliesChanged -= OnReporterPersistedFamiliesChanged;
-            reporter.ServiceReconciled -= OnRecoveryServiceReconciled;
-            dispatcher.Completed -= reporter.OnCompleted;
-        }
-        catch (Exception)
-        {
-            // Unsubscribing must not block shutdown.
-        }
-
-        DisarmMicGuard();
-
-        try
-        {
-            using var budget = new CancellationTokenSource(RecoveryShutdownTimeout);
-            reporter.RestoreAndStopAsync(budget.Token).AsTask().GetAwaiter().GetResult();
-        }
-        catch (Exception exception)
-        {
-            WriteDiagnostic(
-                "recovery clean exit failed: " + exception.GetType().Name + ": " + exception.Message);
-
-            // An unexpected failure must not leave a mechanism changed: the reporter may not
-            // have reached its own last-resort undo.
-            if (reporter.HasLocalChange(AppRecoveryReporter.MicMechanism))
-            {
-                UndoMicrophoneLocally();
-            }
-
-            if (reporter.HasLocalChange(AppRecoveryReporter.BluetoothMechanism))
-            {
-                UndoBluetoothLocally();
-            }
-        }
-
-        // A pipe that cannot close must not block exit.
-        DisposeClientQuietly(reporter);
-
-        TraceShutdown("recovery-stopped");
-    }
-
-    private static void DisposeClientQuietly(IAsyncDisposable? disposable)
-    {
-        if (disposable is null)
-        {
-            return;
-        }
-
-        try
-        {
-            disposable.DisposeAsync().AsTask().GetAwaiter().GetResult();
-        }
-        catch (Exception)
-        {
-            // Best-effort cleanup on partial startup failure.
-        }
-    }
-
-    private void DisarmMicGuard()
-    {
-        IActionHandler? handler;
-        lock (registryGate)
-        {
-            registry.TryResolve(MicActionHandler.OffActionId, out handler);
-        }
-
-        if (handler is MicActionHandler mic)
-        {
-            mic.DisarmGuard();
-        }
-    }
-
-    private bool UndoMicrophoneLocally() => UndoLocally(MicActionHandler.OnActionId);
-
-    private bool UndoBluetoothLocally() => UndoLocally(BluetoothActionHandler.OnActionId);
-
-    private bool UndoLocally(string actionId)
-    {
-        using var budget = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-        return UndoLocallyCoreAsync(
-                actionId,
-                "recovery",
-                catchCancellation: true,
-                budget.Token)
-            .AsTask()
-            .GetAwaiter()
-            .GetResult();
-    }
-
-    private async ValueTask<bool> UndoLocallyCoreAsync(
-        string actionId,
-        string trigger,
-        bool catchCancellation,
-        CancellationToken cancellationToken)
-    {
-        IActionHandler? handler;
-        lock (registryGate)
-        {
-            registry.TryResolve(actionId, out handler);
-        }
-
-        if (handler is null)
-        {
-            WriteDiagnostic("recovery local undo: no handler for " + actionId);
-            return false;
-        }
-
-        try
-        {
-            var result = await handler.ExecuteAsync(
-                new ActionContext
-                {
-                    ActionId = actionId,
-                    DeviceKey = DeviceKeyFor(actionId),
-                    Layer = LayerFor(actionId),
-                    Trigger = trigger,
-                },
-                cancellationToken).ConfigureAwait(false);
-
-            if (result.Status is ActionStatus.Ok or ActionStatus.Partial)
-            {
-                TryLog(
-                    LogLevel.Information,
-                    "Recovery local undo " + actionId + ": " + (result.Message ?? "done"),
-                    "recovery.local_undo");
-                return true;
-            }
-
-            TryLog(
-                LogLevel.Error,
-                "Recovery local undo " + actionId + " failed: "
-                    + (result.Message ?? "no detail"),
-                "recovery.local_undo_failed");
-            return false;
-        }
-        catch (OperationCanceledException) when (!catchCancellation)
-        {
-            throw;
-        }
-        catch (Exception exception)
-        {
-            TryLog(
-                LogLevel.Error,
-                "Recovery local undo " + actionId + " threw: " + exception.GetType().Name + ": "
-                    + exception.Message,
-                "recovery.local_undo_failed");
-            return false;
-        }
-    }
-
-    private async ValueTask<RecoveryRestoreOutcome> RestorePortableAsync(CancellationToken cancellationToken)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-
-        var snapshot = statusTracker.GetSnapshot();
-        var micNeedsRestore = Volatile.Read(ref portableMicNeedsRestore) == 1
-            || snapshot.Families.TryGetValue(ConfigDeviceKind.Microphone, out var micStatus)
-            && micStatus.State == VerifiedActionState.Off;
-        var bluetoothNeedsRestore = Volatile.Read(ref portableBluetoothNeedsRestore) == 1
-            || snapshot.Families.TryGetValue(ConfigDeviceKind.Bluetooth, out var bluetoothStatus)
-            && bluetoothStatus.State == VerifiedActionState.Off;
-
-        var restored = 0;
-        var failed = 0;
-        var remaining = 0;
-
-        if (micNeedsRestore)
-        {
-            if (await UndoLocallyCoreAsync(
-                    MicActionHandler.OnActionId,
-                    "restore",
-                    catchCancellation: false,
-                    cancellationToken).ConfigureAwait(false))
-            {
-                Interlocked.Exchange(ref portableMicNeedsRestore, 0);
-                restored++;
-            }
-            else
-            {
-                failed++;
-                remaining++;
-            }
-        }
-
-        if (bluetoothNeedsRestore)
-        {
-            if (await UndoLocallyCoreAsync(
-                    BluetoothActionHandler.OnActionId,
-                    "restore",
-                    catchCancellation: false,
-                    cancellationToken).ConfigureAwait(false))
-            {
-                Interlocked.Exchange(ref portableBluetoothNeedsRestore, 0);
-                restored++;
-            }
-            else
-            {
-                failed++;
-                remaining++;
-            }
-        }
-
-        var outcome = RecoveryRestoreOutcome.FromCounts(restored, skipped: 0, failed, remaining, refusal: null);
-        if (outcome.CompletedFully)
-        {
-            statusTracker.RecordRestoreCompleted(completedFully: true, message: outcome.Describe());
-        }
-
-        return outcome;
-    }
-
-    private void RestorePortableSessionOnShutdown()
-    {
-        var persistence = Config?.Settings.EffectivePersistence() ?? ConfigPersistence.Default;
-        var snapshot = statusTracker.GetSnapshot();
-        var micNeedsRestore = Volatile.Read(ref portableMicNeedsRestore) == 1
-            || snapshot.Families.TryGetValue(ConfigDeviceKind.Microphone, out var micStatus)
-            && micStatus.State == VerifiedActionState.Off;
-        var bluetoothNeedsRestore = Volatile.Read(ref portableBluetoothNeedsRestore) == 1
-            || snapshot.Families.TryGetValue(ConfigDeviceKind.Bluetooth, out var bluetoothStatus)
-            && bluetoothStatus.State == VerifiedActionState.Off;
-
-        if (micNeedsRestore
-            && !(persistence.Mic?.StayOffOnCleanExit ?? false)
-            && UndoMicrophoneLocally())
-        {
-            Interlocked.Exchange(ref portableMicNeedsRestore, 0);
-        }
-
-        if (bluetoothNeedsRestore
-            && !(persistence.Bluetooth?.StayOffOnCleanExit ?? false)
-            && UndoBluetoothLocally())
-        {
-            Interlocked.Exchange(ref portableBluetoothNeedsRestore, 0);
-        }
-    }
-
-    private void TrackPortableLocalAction(ActionCompleted completed)
-    {
-        if (!portableMode || completed.Result.Failure == ActionFailureKind.SuppressedByRepeatGuard)
-        {
-            return;
-        }
-
-        if (!ConfigActionCatalog.TryParseDeviceAction(completed.ActionId, out var family, out var verb))
-        {
-            return;
-        }
-
-        if (family is not (ConfigDeviceKind.Microphone or ConfigDeviceKind.Bluetooth))
-        {
-            return;
-        }
-
-        if (completed.Result.Status is not (ActionStatus.Ok or ActionStatus.Partial))
-        {
-            return;
-        }
-
-        var nextState = ResolvePortableChangeFlag(family, completed.Result, verb);
-        if (nextState is null)
-        {
-            return;
-        }
-
-        var value = nextState.Value ? 1 : 0;
-        if (family == ConfigDeviceKind.Microphone)
-        {
-            Interlocked.Exchange(ref portableMicNeedsRestore, value);
-        }
-        else
-        {
-            Interlocked.Exchange(ref portableBluetoothNeedsRestore, value);
-        }
-    }
-
-    private bool? ResolvePortableChangeFlag(ConfigDeviceKind family, ActionResult result, ConfigActionVerb verb)
-    {
-        var derived = statusTracker.GetFamily(family).State;
-        if (derived == VerifiedActionState.Off)
-        {
-            return true;
-        }
-
-        if (derived == VerifiedActionState.On)
-        {
-            return false;
-        }
-
-        return verb switch
-        {
-            ConfigActionVerb.Off => true,
-            ConfigActionVerb.On when result.Status == ActionStatus.Ok => false,
-            _ => null,
-        };
-    }
-
     private void ApplyLogging(ConfigDocument document)
     {
         if (log is null)
@@ -1341,215 +869,6 @@ public sealed class AppHost : IDisposable
         {
             return string.Equals(path, AppPaths.DefaultConfigPath, StringComparison.OrdinalIgnoreCase);
         }
-    }
-
-    private HandlerRebuild RebuildHandlers(ConfigDocument document)
-    {
-        Action<ActionHandlerRegistry>[] explicitSnapshot;
-        lock (gate)
-        {
-            explicitSnapshot = explicitRegistrations.ToArray();
-        }
-
-        var fresh = new ActionHandlerRegistry();
-        fresh.Register(PanicActionHandler.ActionId, panicHandler);
-        fresh.Register(ConfigActionCatalog.PanicRestore, panicRestoreHandler);
-        foreach (var profile in document.GetProfiles())
-        {
-            if (!string.IsNullOrWhiteSpace(profile.Id))
-            {
-                fresh.Register(
-                    profile.Id,
-                    new ProfileActionHandler(profile, ExecutePanicMemberAsync, dispatcher.Options.PanicTimeout));
-            }
-        }
-
-        if (portableMode)
-        {
-            var serviceRequired = new PortableServiceRequiredHandler();
-            fresh.Register(CameraActionHandler.OffActionId, serviceRequired);
-            fresh.Register(CameraActionHandler.OnActionId, serviceRequired);
-            fresh.Register(CameraActionHandler.ToggleActionId, serviceRequired);
-
-            fresh.Register(NetworkActionHandler.WifiOffActionId, serviceRequired);
-            fresh.Register(NetworkActionHandler.WifiOnActionId, serviceRequired);
-            fresh.Register(NetworkActionHandler.WifiToggleActionId, serviceRequired);
-
-            fresh.Register(NetworkActionHandler.EthernetOffActionId, serviceRequired);
-            fresh.Register(NetworkActionHandler.EthernetOnActionId, serviceRequired);
-            fresh.Register(NetworkActionHandler.EthernetToggleActionId, serviceRequired);
-        }
-
-        var degraded = 0;
-
-        foreach (var configure in explicitSnapshot)
-        {
-            try
-            {
-                configure(fresh);
-            }
-            catch (Exception exception)
-            {
-                // Explicit registrations are validated once already; a failure on replay
-                // must not take the reload down, but it is never silent.
-                degraded++;
-                ReportHandlerFailure("explicit registration", exception);
-            }
-        }
-
-        foreach (var provider in handlerProviders)
-        {
-            try
-            {
-                provider.RegisterHandlers(fresh, document);
-            }
-            catch (Exception exception)
-            {
-                // One broken provider must not remove the others or the fallback.
-                degraded++;
-                ReportHandlerFailure("handler provider " + provider.GetType().FullName, exception);
-            }
-        }
-
-        fresh.TryResolve(PrivacyCurtainActionHandler.OffActionId, out var resolvedOff);
-        TrackPrivacyCurtainHandler(resolvedOff as PrivacyCurtainActionHandler);
-
-        return new HandlerRebuild(fresh, degraded);
-    }
-
-    private void TrackPrivacyCurtainHandler(PrivacyCurtainActionHandler? next)
-    {
-        var previous = Volatile.Read(ref screenHandler);
-        if (ReferenceEquals(previous, next))
-        {
-            return;
-        }
-
-        if (previous is not null)
-        {
-            previous.ActiveChanged -= OnScreenHandlerActiveChanged;
-            previous.ShareMirrorChanged -= OnScreenHandlerShareMirrorChanged;
-        }
-
-        Volatile.Write(ref screenHandler, next);
-        if (next is not null)
-        {
-            next.ActiveChanged += OnScreenHandlerActiveChanged;
-            next.ShareMirrorChanged += OnScreenHandlerShareMirrorChanged;
-        }
-    }
-
-    private void DismissPrivacyCurtain()
-    {
-        var handler = Volatile.Read(ref screenHandler);
-        handler?.DismissQuietly();
-    }
-
-    private void DismissAndDisposePrivacyCurtain()
-    {
-        var handler = Interlocked.Exchange(ref screenHandler, null);
-        if (handler is null)
-        {
-            return;
-        }
-
-        try
-        {
-            handler.ActiveChanged -= OnScreenHandlerActiveChanged;
-            handler.ShareMirrorChanged -= OnScreenHandlerShareMirrorChanged;
-        }
-        catch (Exception)
-        {
-        }
-
-        try
-        {
-            handler.CloseShareMirror();
-        }
-        catch (Exception)
-        {
-        }
-
-        try
-        {
-            handler.DismissQuietly();
-        }
-        catch (Exception)
-        {
-        }
-
-        try
-        {
-            handler.Dispose();
-        }
-        catch (Exception)
-        {
-        }
-    }
-
-    private void DisposeAudioProviders()
-    {
-        foreach (var provider in handlerProviders.OfType<AudioActionHandlerProvider>())
-        {
-            try
-            {
-                provider.Dispose();
-            }
-            catch (Exception)
-            {
-            }
-        }
-    }
-
-    private IpcActionExecutionOptions ResolveIpcExecutionOptions(string actionId)
-    {
-        var persistence = (Config?.Settings.EffectivePersistence() ?? ConfigPersistence.Default).ForActionId(actionId);
-        return new IpcActionExecutionOptions(
-            TargetDevice: ResolveTargetDevice(actionId),
-            PersistOnCleanExit: persistence.StayOffOnCleanExit,
-            PersistOnReboot: persistence.StayOffAfterCrashOrReboot);
-    }
-
-    private string? ResolveTargetDevice(string actionId)
-    {
-        var currentConfig = Config;
-        if (currentConfig is null)
-        {
-            return null;
-        }
-
-        foreach (var action in currentConfig.Actions)
-        {
-            if (string.Equals(action.Id, actionId, StringComparison.Ordinal)
-                && !ConfigActionCatalog.IsAutoDeviceTarget(action.Device))
-            {
-                return action.Device!.Trim();
-            }
-        }
-
-        return currentConfig.Settings.EffectiveDeviceTargets().ForActionId(actionId);
-    }
-
-    private void OnReporterPersistedFamiliesChanged(IReadOnlyList<string> _) =>
-        PersistedStateChanged?.Invoke();
-
-    private void OnRecoveryServiceReconciled(IReadOnlyList<string> clearedMechanisms)
-    {
-        if (Volatile.Read(ref disposed) != 0)
-        {
-            return;
-        }
-
-        // Stop the mic guard before undoing locally so a re-mute that fired in the window
-        // between a service-side restore and the next heartbeat cannot immediately re-arm.
-        DisarmMicGuard();
-
-        if (clearedMechanisms.Contains(AppRecoveryReporter.MicMechanism, StringComparer.Ordinal))
-        {
-            UndoMicrophoneLocally();
-        }
-
-        statusTracker.RecordRestoreCompleted(completedFully: true, message: "Restored by the service.");
     }
 
     private void OnScreenHandlerActiveChanged(bool active) => PrivacyCurtainChanged?.Invoke(active);
@@ -1719,108 +1038,4 @@ public sealed class AppHost : IDisposable
     private readonly record struct HotkeyStartStatus(bool Running, string? FailureReason);
 
     private readonly record struct HandlerRebuild(ActionHandlerRegistry Registry, int DegradedCount);
-
-    private sealed class ThemeActionSoundReader
-    {
-        private readonly object gate = new();
-        private DateTime lastWriteUtc;
-        private bool? lastExists;
-        private bool cachedEnabled = true;
-
-        public bool IsEnabled()
-        {
-            var themePath = AppPaths.DefaultThemePath;
-            bool exists;
-            DateTime writeUtc;
-            try
-            {
-                exists = File.Exists(themePath);
-                writeUtc = exists ? File.GetLastWriteTimeUtc(themePath) : DateTime.MinValue;
-            }
-            catch (Exception ex) when (
-                ex is IOException
-                    or UnauthorizedAccessException
-                    or NotSupportedException
-                    or ArgumentException)
-            {
-                lock (gate)
-                {
-                    return cachedEnabled;
-                }
-            }
-
-            lock (gate)
-            {
-                if (lastExists == exists && lastWriteUtc == writeUtc)
-                {
-                    return cachedEnabled;
-                }
-            }
-
-            var resolved = exists
-                ? UiThemeStore.LoadOrDefault(themePath).Theme.ActionFeedbackSound
-                : true;
-
-            lock (gate)
-            {
-                lastExists = exists;
-                lastWriteUtc = writeUtc;
-                cachedEnabled = resolved;
-                return cachedEnabled;
-            }
-        }
-    }
-
-    private sealed class PanicRestoreActionHandler : IActionHandler
-    {
-        private readonly Func<CancellationToken, ValueTask<RecoveryRestoreOutcome>> restoreAll;
-
-        public PanicRestoreActionHandler(Func<CancellationToken, ValueTask<RecoveryRestoreOutcome>> restoreAll)
-        {
-            this.restoreAll = restoreAll;
-        }
-
-        public string Mechanism => "recovery-restore";
-
-        public async ValueTask<ActionHandlerResult> ExecuteAsync(
-            ActionContext context,
-            CancellationToken cancellationToken)
-        {
-            var outcome = await restoreAll(cancellationToken).ConfigureAwait(false);
-            if (outcome.CompletedFully)
-            {
-                return ActionHandlerResult.Ok($"restored {outcome.Restored}", outcome.Describe());
-            }
-
-            if (outcome.Answered && outcome.Restored > 0)
-            {
-                var items = new List<ActionItemResult>
-                {
-                    new()
-                    {
-                        ItemId = "restored",
-                        Status = ActionStatus.Ok,
-                        VerifiedState = $"{outcome.Restored} restored",
-                    },
-                };
-
-                if (outcome.Failed > 0 || outcome.Skipped > 0 || outcome.Remaining > 0 || outcome.Message is not null)
-                {
-                    items.Add(new ActionItemResult
-                    {
-                        ItemId = "remaining",
-                        Status = ActionStatus.Failed,
-                        Message = outcome.Describe(),
-                    });
-                }
-
-                return ActionHandlerResult.Partial(
-                    $"restored {outcome.Restored}, remaining {outcome.Remaining}",
-                    items,
-                    outcome.Describe());
-            }
-
-            return ActionHandlerResult.Failed(outcome.Describe());
-        }
-    }
 }
