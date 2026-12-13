@@ -12,32 +12,59 @@ public static partial class UiThemeApplier
         ResolvedPalette palette,
         bool useDarkChrome)
     {
-        comboBox.BackColor = ResolveSemanticBackColor(baseline, palette, palette.InputBackground, palette.InputBackground);
-        comboBox.ForeColor = ResolveSemanticForeColor(baseline, palette, palette.Text);
-        comboBox.FlatStyle = FlatStyle.Standard;
+        var visualChanged = SetBackColor(comboBox, ResolveSemanticBackColor(baseline, palette, palette.InputBackground, palette.InputBackground));
+        visualChanged |= SetForeColor(comboBox, ResolveSemanticForeColor(baseline, palette, palette.Text));
+        if (comboBox.FlatStyle != FlatStyle.Standard)
+        {
+            comboBox.FlatStyle = FlatStyle.Standard;
+            visualChanged = true;
+        }
 
         var state = ComboBoxThemeStates.GetOrCreateValue(comboBox);
-        state.Palette = palette;
+        if (state.Palette != palette)
+        {
+            state.Palette = palette;
+            visualChanged = true;
+        }
 
         if (comboBox.DropDownStyle == ComboBoxStyle.DropDownList)
         {
-            state.Active = true;
+            if (!state.Active)
+            {
+                state.Active = true;
+                visualChanged = true;
+            }
+
             if (!state.Hooked)
             {
                 state.Hooked = true;
                 comboBox.DrawItem += OnComboBoxDrawItem;
             }
 
-            comboBox.DrawMode = DrawMode.OwnerDrawFixed;
-            comboBox.ItemHeight = Math.Max(18, comboBox.Font.Height + 4);
+            if (comboBox.DrawMode != DrawMode.OwnerDrawFixed)
+            {
+                comboBox.DrawMode = DrawMode.OwnerDrawFixed;
+                visualChanged = true;
+            }
+
+            var targetItemHeight = Math.Max(18, comboBox.Font.Height + 4);
+            if (comboBox.ItemHeight != targetItemHeight)
+            {
+                comboBox.ItemHeight = targetItemHeight;
+                visualChanged = true;
+            }
         }
-        else
+        else if (state.Active)
         {
             state.Active = false;
+            visualChanged = true;
         }
 
         ApplyNativeChrome(comboBox, useDarkChrome);
-        comboBox.Invalidate(true);
+        if (visualChanged)
+        {
+            comboBox.Invalidate(true);
+        }
     }
 
     private static void ApplyListViewTheme(
@@ -46,16 +73,26 @@ public static partial class UiThemeApplier
         ResolvedPalette palette,
         bool useDarkChrome)
     {
-        listView.BackColor = ResolveSemanticBackColor(baseline, palette, palette.InputBackground, palette.InputBackground);
-        listView.ForeColor = ResolveSemanticForeColor(baseline, palette, palette.Text);
-        if (baseline.BorderStyle == BorderStyle.Fixed3D)
+        var visualChanged = SetBackColor(listView, ResolveSemanticBackColor(baseline, palette, palette.InputBackground, palette.InputBackground));
+        visualChanged |= SetForeColor(listView, ResolveSemanticForeColor(baseline, palette, palette.Text));
+        if (baseline.BorderStyle == BorderStyle.Fixed3D && listView.BorderStyle != BorderStyle.FixedSingle)
         {
             listView.BorderStyle = BorderStyle.FixedSingle;
+            visualChanged = true;
         }
 
         var state = ListViewThemeStates.GetOrCreateValue(listView);
-        state.Palette = palette;
-        state.Active = true;
+        if (state.Palette != palette)
+        {
+            state.Palette = palette;
+            visualChanged = true;
+        }
+
+        if (!state.Active)
+        {
+            state.Active = true;
+            visualChanged = true;
+        }
 
         if (!state.Hooked)
         {
@@ -65,9 +102,17 @@ public static partial class UiThemeApplier
             listView.DrawSubItem += OnListViewDrawSubItem;
         }
 
-        listView.OwnerDraw = true;
+        if (!listView.OwnerDraw)
+        {
+            listView.OwnerDraw = true;
+            visualChanged = true;
+        }
+
         ApplyNativeChrome(listView, useDarkChrome);
-        listView.Invalidate(true);
+        if (visualChanged)
+        {
+            listView.Invalidate(true);
+        }
     }
 
     private static void OnComboBoxDrawItem(object? sender, DrawItemEventArgs e)
@@ -233,5 +278,119 @@ public static partial class UiThemeApplier
             foreColor,
             backColor,
             TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+    }
+
+    private static void ApplyButtonTheme(
+        Button button,
+        ControlBaselineState baseline,
+        ResolvedPalette palette)
+    {
+        var visualChanged = SetBackColor(button, ResolveSemanticBackColor(baseline, palette, palette.Card, palette.Card));
+        visualChanged |= SetForeColor(button, ResolveSemanticForeColor(baseline, palette, palette.Text));
+        if (button.UseVisualStyleBackColor)
+        {
+            button.UseVisualStyleBackColor = false;
+            visualChanged = true;
+        }
+
+        if (button.FlatStyle != FlatStyle.Flat)
+        {
+            button.FlatStyle = FlatStyle.Flat;
+            visualChanged = true;
+        }
+
+        if (button.FlatAppearance.BorderSize != 1)
+        {
+            button.FlatAppearance.BorderSize = 1;
+            visualChanged = true;
+        }
+
+        if (button.FlatAppearance.BorderColor != palette.Border)
+        {
+            button.FlatAppearance.BorderColor = palette.Border;
+            visualChanged = true;
+        }
+
+        var state = ButtonThemeStates.GetOrCreateValue(button);
+        if (state.Palette != palette)
+        {
+            state.Palette = palette;
+            visualChanged = true;
+        }
+
+        if (!state.Active)
+        {
+            state.Active = true;
+            visualChanged = true;
+        }
+
+        if (!state.Hooked)
+        {
+            state.Hooked = true;
+            button.Paint += OnButtonPaint;
+        }
+
+        if (visualChanged)
+        {
+            button.Invalidate();
+        }
+    }
+
+    private static void RestoreButtonTheme(Button button, ButtonBaseline btn)
+    {
+        if (ButtonThemeStates.TryGetValue(button, out var state))
+        {
+            state.Active = false;
+        }
+
+        button.FlatStyle = btn.FlatStyle;
+        button.UseVisualStyleBackColor = btn.UseVisualStyleBackColor;
+        button.FlatAppearance.BorderSize = btn.BorderSize;
+        button.FlatAppearance.BorderColor = btn.BorderColor;
+    }
+
+    private static void OnButtonPaint(object? sender, PaintEventArgs e)
+    {
+        if (sender is not Button button
+            || button.Enabled
+            || button.FlatStyle != FlatStyle.Flat
+            || !ButtonThemeStates.TryGetValue(button, out var state)
+            || !state.Active)
+        {
+            return;
+        }
+
+        var palette = state.Palette;
+        var rect = button.ClientRectangle;
+        if (rect.Width <= 0 || rect.Height <= 0)
+        {
+            return;
+        }
+
+        using (var backBrush = new SolidBrush(button.BackColor))
+        {
+            e.Graphics.FillRectangle(backBrush, rect);
+        }
+
+        if (button.FlatAppearance.BorderSize > 0)
+        {
+            using var borderPen = new Pen(button.FlatAppearance.BorderColor);
+            e.Graphics.DrawRectangle(borderPen, 0, 0, rect.Width - 1, rect.Height - 1);
+        }
+
+        var flags = TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine;
+        if (!button.UseMnemonic)
+        {
+            flags |= TextFormatFlags.NoPrefix;
+        }
+
+        TextRenderer.DrawText(
+            e.Graphics,
+            button.Text,
+            button.Font,
+            rect,
+            palette.MutedText,
+            button.BackColor,
+            flags);
     }
 }

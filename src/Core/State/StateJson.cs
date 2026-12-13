@@ -1,28 +1,18 @@
-using System.Text.Encodings.Web;
 using System.Text.Json;
-using System.Text.Json.Serialization;
+
 namespace DeviceControl.Core.State;
 
 public static class StateJson
 {
     public static JsonSerializerOptions Options { get; } = CreateOptions();
 
-    private static JsonSerializerOptions CreateOptions() =>
-        new()
-        {
-            PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-            PropertyNameCaseInsensitive = false,
-            UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
-            // A JSON null for a collection would otherwise become a null list and turn the
-            // first foreach into a NullReferenceException far from the file.
-            RespectNullableAnnotations = true,
-            DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
-            WriteIndented = true,
-            // Device instance ids contain backslashes; relaxed escaping keeps the file close
-            // to what a person would write by hand while still producing valid JSON.
-            Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
-            NewLine = "\n",
-            ReadCommentHandling = JsonCommentHandling.Disallow,
-            AllowTrailingCommas = false,
-        };
+    private static JsonSerializerOptions CreateOptions()
+    {
+        var options = JsonDefaults.CreateStrictOptions(
+            writeIndented: true,
+            relaxedEscaping: true);
+        // Reject JSON null for collection properties before consumers iterate them.
+        options.RespectNullableAnnotations = true;
+        return options;
+    }
 }

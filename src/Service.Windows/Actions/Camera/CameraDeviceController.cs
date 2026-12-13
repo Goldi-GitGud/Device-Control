@@ -1,4 +1,3 @@
-using System.Runtime.InteropServices;
 using DeviceControl.Core.Logging;
 using DeviceControl.Windows.Devices;
 
@@ -12,14 +11,6 @@ public sealed class CameraDeviceController : ICameraDeviceController
 
     internal static readonly TimeSpan CommandTimeout = TimeSpan.FromSeconds(8);
 
-    private const string UsbVideoService = "usbvideo";
-
-    private enum CameraScanMode
-    {
-        AllCameraClass = 0,
-        UsbVideo = 1,
-    }
-
     private readonly ILogger _logger;
 
     public CameraDeviceController(ILogger logger)
@@ -29,12 +20,18 @@ public sealed class CameraDeviceController : ICameraDeviceController
 
     public IReadOnlyList<CameraDevice> Enumerate()
     {
-        var devices = new List<CameraDevice>();
-        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var enumerated = SetupApiCameraEnumerator.Enumerate(
+            onWarning: (message, eventName) => _logger.Warning(message, eventName));
 
-        // Camera is scanned unfiltered; Image contributes usbvideo devices.
-        AddClass(devices, seen, SetupApiNativeMethods.GuidDevClassCamera, CameraScanMode.AllCameraClass);
-        AddClass(devices, seen, SetupApiNativeMethods.GuidDevClassImage, CameraScanMode.UsbVideo);
+        var devices = new List<CameraDevice>(enumerated.Count);
+        foreach (var node in enumerated)
+        {
+            devices.Add(new CameraDevice
+            {
+                InstanceId = node.InstanceId,
+                Description = node.Description,
+            });
+        }
 
         devices.Sort(static (left, right) =>
             string.Compare(left.InstanceId, right.InstanceId, StringComparison.OrdinalIgnoreCase));
@@ -130,72 +127,6 @@ public sealed class CameraDeviceController : ICameraDeviceController
             }
 
             await Task.Delay(PollInterval, cancellationToken).ConfigureAwait(false);
-        }
-    }
-
-    private void AddClass(
-        List<CameraDevice> devices,
-        HashSet<string> seen,
-        Guid classGuid,
-        CameraScanMode mode)
-    {
-        using var set = SetupApiNativeMethods.SetupDiGetClassDevs(
-            ref classGuid,
-            IntPtr.Zero,
-            IntPtr.Zero,
-            SetupApiNativeMethods.DigcfPresent);
-
-        if (set.IsInvalid)
-        {
-            _logger.Warning(
-                "Camera enumeration failed for class " + classGuid + " (SetupDiGetClassDevs "
-                    + Marshal.GetLastWin32Error() + ").",
-                "camera.enumerate_failed");
-            return;
-        }
-
-        for (uint index = 0; ; index++)
-        {
-            var info = new SetupApiNativeMethods.SpDevinfoData
-            {
-                Size = (uint)Marshal.SizeOf<SetupApiNativeMethods.SpDevinfoData>(),
-            };
-
-            if (!SetupApiNativeMethods.SetupDiEnumDeviceInfo(set, index, ref info))
-            {
-                var error = Marshal.GetLastWin32Error();
-                if (error != SetupApiNativeMethods.ErrorNoMoreItems)
-                {
-                    _logger.Warning(
-                        "Camera enumeration stopped after " + index + " device(s) for class "
-                            + classGuid + " (SetupDiEnumDeviceInfo " + error + ").",
-                        "camera.enumerate_failed");
-                }
-
-                return;
-            }
-
-            var instanceId = SetupApiNativeMethods.ReadInstanceId(set, ref info);
-            if (instanceId is null || !seen.Add(instanceId))
-            {
-                continue;
-            }
-
-            var serviceName = SetupApiNativeMethods.ReadStringProperty(set, ref info, SetupApiNativeMethods.SpdrpService);
-            if (mode == CameraScanMode.UsbVideo
-                && !string.Equals(serviceName, UsbVideoService, StringComparison.OrdinalIgnoreCase))
-            {
-                seen.Remove(instanceId);
-                continue;
-            }
-
-            var description = SetupApiNativeMethods.ReadStringProperty(set, ref info, SetupApiNativeMethods.SpdrpDeviceDesc);
-
-            devices.Add(new CameraDevice
-            {
-                InstanceId = instanceId,
-                Description = description,
-            });
         }
     }
 }

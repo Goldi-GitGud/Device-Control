@@ -46,54 +46,35 @@ public sealed class LogsPage : SettingsPageBase
 
         BackColor = SystemColors.Control;
         ForeColor = SystemColors.ControlText;
+        UiFactory.EnableDoubleBuffering(this);
 
-        var rootLayout = new TableLayoutPanel
+        var rootLayout = new StackPanel
         {
             Dock = DockStyle.Fill,
-            ColumnCount = 1,
-            RowCount = 4,
+            Spacing = 6,
             Margin = new Padding(0),
             Padding = new Padding(0),
         };
-        rootLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
-        rootLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        rootLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        rootLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        rootLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
+        rootLayout.SuspendLayout();
 
         // Row 0: Logging level setting + Refresh / Export Bundle actions.
-        var headerLayout = new TableLayoutPanel
+        var headerLayout = new RowPanel
         {
-            Dock = DockStyle.Fill,
-            AutoSize = true,
-            AutoSizeMode = AutoSizeMode.GrowAndShrink,
-            ColumnCount = 2,
-            RowCount = 1,
-            Margin = new Padding(0, 0, 0, 8),
-            Padding = new Padding(0),
-        };
-        headerLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
-        headerLayout.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        headerLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-
-        var loggingSettingFlow = new FlowLayoutPanel
-        {
-            AutoSize = true,
-            AutoSizeMode = AutoSizeMode.GrowAndShrink,
-            FlowDirection = FlowDirection.LeftToRight,
-            WrapContents = true,
-            Anchor = AnchorStyles.Left,
+            Spacing = 12,
             Margin = new Padding(0),
             Padding = new Padding(0),
         };
+        headerLayout.SuspendLayout();
 
-        var logLevelLabel = new Label
+        var loggingSettingRow = new RowPanel
         {
-            Text = "Log &Level:",
-            AutoSize = true,
-            Anchor = AnchorStyles.Left,
-            Margin = new Padding(0, 6, 6, 4),
+            Spacing = 6,
+            Margin = new Padding(0),
+            Padding = new Padding(0),
         };
+        loggingSettingRow.SuspendLayout();
+
+        var logLevelLabel = UiFactory.Label("Log &Level:", useMnemonic: true);
 
         logLevelComboBox = new ComboBox
         {
@@ -101,7 +82,6 @@ public sealed class LogsPage : SettingsPageBase
             DropDownStyle = ComboBoxStyle.DropDownList,
             Width = 130,
             TabIndex = 0,
-            Margin = new Padding(0, 2, 12, 2),
         };
         foreach (var level in Enum.GetValues<ConfigLogLevel>())
         {
@@ -111,73 +91,46 @@ public sealed class LogsPage : SettingsPageBase
         logLevelComboBox.SelectedItem = ConfigLogLevel.Info;
         logLevelComboBox.SelectedIndexChanged += OnConfigLogLevelChanged;
 
-        loggingSettingFlow.Controls.Add(logLevelLabel);
-        loggingSettingFlow.Controls.Add(logLevelComboBox);
+        loggingSettingRow.Controls.Add(logLevelLabel);
+        loggingSettingRow.Controls.Add(logLevelComboBox);
 
-        var actionFlow = new FlowLayoutPanel
+        var actionRow = new RowPanel
         {
-            AutoSize = true,
-            AutoSizeMode = AutoSizeMode.GrowAndShrink,
-            FlowDirection = FlowDirection.LeftToRight,
-            WrapContents = false,
-            Anchor = AnchorStyles.Right,
+            Spacing = 8,
+            RightAlign = true,
             Margin = new Padding(0),
             Padding = new Padding(0),
         };
+        actionRow.SuspendLayout();
 
-        refreshButton = new Button
-        {
-            Text = "&Refresh",
-            AccessibleName = "Refresh logs",
-            AutoSize = true,
-            MinimumSize = new Size(88, 28),
-            TabIndex = 1,
-            Margin = new Padding(0, 0, 8, 0),
-        };
-        refreshButton.Click += OnRefreshButtonClicked;
+        refreshButton = UiFactory.Button("&Refresh", "Refresh logs", OnRefreshButtonClicked, new Size(88, 28), Padding.Empty, tabIndex: 1);
+        exportButton = UiFactory.Button("&Export Bundle...", "Export bundle", OnExportButtonClicked, new Size(120, 28), Padding.Empty, tabIndex: 2);
 
-        exportButton = new Button
+        actionRow.Controls.Add(refreshButton);
+        actionRow.Controls.Add(exportButton);
+
+        headerLayout.Controls.Add(loggingSettingRow);
+        headerLayout.Controls.Add(actionRow);
+        headerLayout.SetFillWeight(loggingSettingRow, 1f);
+
+        // Row 1: Wrapping filter strip.
+        var filterRow = new RowPanel
         {
-            Text = "&Export Bundle...",
-            AccessibleName = "Export bundle",
-            AutoSize = true,
-            MinimumSize = new Size(120, 28),
-            TabIndex = 2,
+            Wrap = true,
+            Spacing = 6,
             Margin = new Padding(0),
-        };
-        exportButton.Click += OnExportButtonClicked;
-
-        actionFlow.Controls.Add(refreshButton);
-        actionFlow.Controls.Add(exportButton);
-
-        headerLayout.Controls.Add(loggingSettingFlow, 0, 0);
-        headerLayout.Controls.Add(actionFlow, 1, 0);
-
-        // Row 1: Filter controls.
-        var filterFlow = new FlowLayoutPanel
-        {
-            Dock = DockStyle.Fill,
-            AutoSize = true,
-            AutoSizeMode = AutoSizeMode.GrowAndShrink,
-            FlowDirection = FlowDirection.LeftToRight,
-            WrapContents = true,
-            Margin = new Padding(0, 0, 0, 6),
             Padding = new Padding(0),
         };
+        filterRow.SuspendLayout();
 
-        var sourceLabel = new Label
-        {
-            Text = "Source:",
-            AutoSize = true,
-            Margin = new Padding(0, 6, 4, 4),
-        };
+        var sourceLabel = UiFactory.Label("Source:");
         sourceFilterComboBox = new ComboBox
         {
             AccessibleName = "Source filter",
             DropDownStyle = ComboBoxStyle.DropDownList,
             Width = 92,
             TabIndex = 3,
-            Margin = new Padding(0, 2, 10, 2),
+            Margin = new Padding(0, 0, 6, 0),
         };
         sourceFilterComboBox.Items.AddRange(new object[]
         {
@@ -188,19 +141,14 @@ public sealed class LogsPage : SettingsPageBase
         sourceFilterComboBox.SelectedIndex = 0;
         sourceFilterComboBox.SelectedIndexChanged += OnFilterControlChanged;
 
-        var levelFilterLabel = new Label
-        {
-            Text = "Severity:",
-            AutoSize = true,
-            Margin = new Padding(0, 6, 4, 4),
-        };
+        var levelFilterLabel = UiFactory.Label("Severity:");
         levelFilterComboBox = new ComboBox
         {
             AccessibleName = "Severity filter",
             DropDownStyle = ComboBoxStyle.DropDownList,
             Width = 112,
             TabIndex = 4,
-            Margin = new Padding(0, 2, 6, 2),
+            Margin = new Padding(0, 0, 4, 0),
         };
         levelFilterComboBox.Items.AddRange(new object[]
         {
@@ -214,140 +162,105 @@ public sealed class LogsPage : SettingsPageBase
         levelFilterComboBox.SelectedIndex = 0;
         levelFilterComboBox.SelectedIndexChanged += OnFilterControlChanged;
 
-        exactLevelCheckBox = new CheckBox
-        {
-            Text = "Exact",
-            AccessibleName = "Exact level match",
-            AutoSize = true,
-            TabIndex = 5,
-            Margin = new Padding(0, 5, 10, 2),
-        };
-        exactLevelCheckBox.CheckedChanged += OnFilterControlChanged;
+        exactLevelCheckBox = UiFactory.CheckBox(
+            "Exact",
+            "Exact level match",
+            OnFilterControlChanged,
+            new Padding(0, 0, 6, 0));
+        exactLevelCheckBox.TabIndex = 5;
 
-        var actionIdLabel = new Label
-        {
-            Text = "Action:",
-            AutoSize = true,
-            Margin = new Padding(0, 6, 4, 4),
-        };
+        var actionIdLabel = UiFactory.Label("Action:");
         actionIdFilterTextBox = new TextBox
         {
             AccessibleName = "Action ID filter",
             PlaceholderText = "Action ID",
             Width = 110,
             TabIndex = 6,
-            Margin = new Padding(0, 2, 10, 2),
+            Margin = new Padding(0, 0, 6, 0),
         };
         actionIdFilterTextBox.TextChanged += OnFilterControlChanged;
 
-        var resultLabel = new Label
-        {
-            Text = "Result:",
-            AutoSize = true,
-            Margin = new Padding(0, 6, 4, 4),
-        };
+        var resultLabel = UiFactory.Label("Result:");
         resultFilterTextBox = new TextBox
         {
             AccessibleName = "Result filter",
             PlaceholderText = "Ok / Failed",
             Width = 90,
             TabIndex = 7,
-            Margin = new Padding(0, 2, 10, 2),
+            Margin = new Padding(0, 0, 6, 0),
         };
         resultFilterTextBox.TextChanged += OnFilterControlChanged;
 
-        var searchLabel = new Label
-        {
-            Text = "Search:",
-            AutoSize = true,
-            Margin = new Padding(0, 6, 4, 4),
-        };
+        var searchLabel = UiFactory.Label("Search:");
         searchTextBox = new TextBox
         {
             AccessibleName = "Search logs",
             PlaceholderText = "Event, message, detail...",
             Width = 160,
             TabIndex = 8,
-            Margin = new Padding(0, 2, 8, 2),
+            Margin = new Padding(0, 0, 4, 0),
         };
         searchTextBox.TextChanged += OnFilterControlChanged;
 
-        clearFiltersButton = new Button
-        {
-            Text = "Clear",
-            AccessibleName = "Clear filters",
-            AutoSize = true,
-            MinimumSize = new Size(64, 24),
-            TabIndex = 9,
-            Margin = new Padding(0, 1, 0, 2),
-        };
-        clearFiltersButton.Click += OnClearFiltersClicked;
+        clearFiltersButton = UiFactory.Button("Clear", "Clear filters", OnClearFiltersClicked, new Size(64, 24), Padding.Empty, tabIndex: 9);
 
-        filterFlow.Controls.Add(sourceLabel);
-        filterFlow.Controls.Add(sourceFilterComboBox);
-        filterFlow.Controls.Add(levelFilterLabel);
-        filterFlow.Controls.Add(levelFilterComboBox);
-        filterFlow.Controls.Add(exactLevelCheckBox);
-        filterFlow.Controls.Add(actionIdLabel);
-        filterFlow.Controls.Add(actionIdFilterTextBox);
-        filterFlow.Controls.Add(resultLabel);
-        filterFlow.Controls.Add(resultFilterTextBox);
-        filterFlow.Controls.Add(searchLabel);
-        filterFlow.Controls.Add(searchTextBox);
-        filterFlow.Controls.Add(clearFiltersButton);
+        filterRow.Controls.Add(FilterPair(sourceLabel, sourceFilterComboBox));
+        filterRow.Controls.Add(FilterPair(levelFilterLabel, levelFilterComboBox));
+        filterRow.Controls.Add(exactLevelCheckBox);
+        filterRow.Controls.Add(FilterPair(actionIdLabel, actionIdFilterTextBox));
+        filterRow.Controls.Add(FilterPair(resultLabel, resultFilterTextBox));
+        filterRow.Controls.Add(FilterPair(searchLabel, searchTextBox));
+        filterRow.Controls.Add(clearFiltersButton);
+
+        static RowPanel FilterPair(Control label, Control input)
+        {
+            var pair = new RowPanel
+            {
+                Spacing = 4,
+                Margin = new Padding(0, 0, 4, 0),
+                Padding = Padding.Empty,
+            };
+            pair.Controls.Add(label);
+            pair.Controls.Add(input);
+            return pair;
+        }
 
         // Row 2: Status / export path banner label.
-        statusLabel = new Label
-        {
-            AccessibleName = "Logs status",
-            AutoSize = true,
-            Dock = DockStyle.Fill,
-            ForeColor = SystemColors.ControlText,
-            Margin = new Padding(0, 0, 0, 6),
-            Text = "No logs loaded yet.",
-        };
+        statusLabel = UiFactory.Label(
+            "No logs loaded yet.",
+            foreColor: SystemColors.ControlText,
+            accessibleName: "Logs status");
 
         // Row 3: Grid + Detail pane.
-        var viewerLayout = new TableLayoutPanel
-        {
-            Dock = DockStyle.Fill,
-            ColumnCount = 1,
-            RowCount = 2,
-            Margin = new Padding(0),
-            Padding = new Padding(0),
-        };
-        viewerLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
-        viewerLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 68F));
-        viewerLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 32F));
-
         logGrid = CreateLogGrid();
+        logGrid.MinimumSize = new Size(200, 150);
+        UiFactory.EnableDoubleBuffering(logGrid);
         logGrid.SelectionChanged += OnLogGridSelectionChanged;
 
         detailTextBox = new TextBox
         {
             AccessibleName = "Log entry detail",
-            Dock = DockStyle.Fill,
             Multiline = true,
             ReadOnly = true,
             WordWrap = true,
             ScrollBars = ScrollBars.Vertical,
             BackColor = SystemColors.Window,
             ForeColor = SystemColors.WindowText,
+            Height = 115,
             TabIndex = 11,
-            Margin = new Padding(0, 6, 0, 0),
+            Margin = new Padding(0),
         };
 
-        viewerLayout.Controls.Add(logGrid, 0, 0);
-        viewerLayout.Controls.Add(detailTextBox, 0, 1);
-
-        rootLayout.Controls.Add(headerLayout, 0, 0);
-        rootLayout.Controls.Add(filterFlow, 0, 1);
-        rootLayout.Controls.Add(statusLabel, 0, 2);
-        rootLayout.Controls.Add(viewerLayout, 0, 3);
+        rootLayout.Controls.Add(headerLayout);
+        rootLayout.Controls.Add(filterRow);
+        rootLayout.Controls.Add(statusLabel);
+        rootLayout.Controls.Add(logGrid);
+        rootLayout.Controls.Add(detailTextBox);
+        rootLayout.FillChild = logGrid;
 
         Controls.Add(rootLayout);
 
-        ResumeLayout(performLayout: true);
+        UiFactory.ResumeLayoutRecursive(this, performLayout: false);
     }
 
     public override string PageId => "logs";

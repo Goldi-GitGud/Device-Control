@@ -34,6 +34,8 @@ public sealed class SettingsForm : Form
     private bool updatingNavigation;
     private bool closeConfirmed;
     private Icon? windowIcon;
+    private Control? currentVisibleView;
+    private readonly Dictionary<Control, Size> pageLayoutSizes = new();
 
     public SettingsForm(
         ISettingsHostServices services,
@@ -170,6 +172,8 @@ public sealed class SettingsForm : Form
             TabIndex = 1,
             AccessibleName = "Settings page host",
         };
+        UiFactory.EnableDoubleBuffering(this);
+        UiFactory.EnableDoubleBuffering(pageHostPanel);
 
         contentLayout.Controls.Add(bannerPanel, 0, 0);
         contentLayout.Controls.Add(pageHostPanel, 0, 1);
@@ -177,26 +181,19 @@ public sealed class SettingsForm : Form
         bodyLayout.Controls.Add(navigationList, 0, 0);
         bodyLayout.Controls.Add(contentLayout, 1, 0);
 
-        var footerLayout = new TableLayoutPanel
+        var footerLayout = new RowPanel
         {
             Dock = DockStyle.Fill,
-            AutoSize = true,
-            AutoSizeMode = AutoSizeMode.GrowAndShrink,
-            ColumnCount = 2,
-            RowCount = 1,
+            Spacing = 8,
             Margin = new Padding(0),
             Padding = new Padding(12, 8, 12, 12),
         };
-        footerLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
-        footerLayout.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        footerLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
         dirtyStatusLabel = new Label
         {
             AutoSize = true,
-            Anchor = AnchorStyles.Left,
             TextAlign = ContentAlignment.MiddleLeft,
-            Margin = new Padding(0, 4, 12, 4),
+            Margin = new Padding(0, 0, 4, 0),
             AccessibleName = "Unsaved changes status",
         };
 
@@ -207,7 +204,7 @@ public sealed class SettingsForm : Form
             AutoSize = true,
             MinimumSize = new Size(88, 28),
             TabIndex = 2,
-            Margin = new Padding(0, 0, 8, 0),
+            Margin = new Padding(0),
         };
         saveButton.Click += OnSaveClicked;
 
@@ -219,7 +216,7 @@ public sealed class SettingsForm : Form
             MinimumSize = new Size(88, 28),
             TabIndex = 3,
             Enabled = false,
-            Margin = new Padding(0, 0, 8, 0),
+            Margin = new Padding(0),
         };
         applyButton.Click += OnApplyClicked;
 
@@ -234,22 +231,11 @@ public sealed class SettingsForm : Form
         };
         cancelButton.Click += OnCancelClicked;
 
-        var buttonFlow = new FlowLayoutPanel
-        {
-            AutoSize = true,
-            AutoSizeMode = AutoSizeMode.GrowAndShrink,
-            FlowDirection = FlowDirection.LeftToRight,
-            WrapContents = false,
-            Anchor = AnchorStyles.Right,
-            Margin = new Padding(0),
-            Padding = new Padding(0),
-        };
-        buttonFlow.Controls.Add(saveButton);
-        buttonFlow.Controls.Add(applyButton);
-        buttonFlow.Controls.Add(cancelButton);
-
-        footerLayout.Controls.Add(dirtyStatusLabel, 0, 0);
-        footerLayout.Controls.Add(buttonFlow, 1, 0);
+        footerLayout.Controls.Add(dirtyStatusLabel);
+        footerLayout.Controls.Add(saveButton);
+        footerLayout.Controls.Add(applyButton);
+        footerLayout.Controls.Add(cancelButton);
+        footerLayout.SetFillWeight(dirtyStatusLabel, 1f);
 
         rootLayout.Controls.Add(bodyLayout, 0, 0);
         rootLayout.Controls.Add(footerLayout, 0, 1);
@@ -478,6 +464,8 @@ public sealed class SettingsForm : Form
             controller.ActivePageChanged -= OnControllerActivePageChanged;
             controller.PageMaterialized -= OnControllerPageMaterialized;
 
+            currentVisibleView = null;
+            pageLayoutSizes.Clear();
             pageHostPanel.Controls.Clear();
             controller.Dispose();
 
@@ -548,11 +536,6 @@ public sealed class SettingsForm : Form
             appearancePage = ap;
             appearancePage.ThemePreviewChanged += OnThemePreviewChanged;
         }
-
-        if (themeApplied && !IsDisposed && !Disposing)
-        {
-            UiThemeApplier.Apply(page.View, activeTheme);
-        }
     }
 
     private void OnThemePreviewChanged(UiTheme theme) => ApplyTheme(theme);
@@ -593,29 +576,125 @@ public sealed class SettingsForm : Form
         var targetView = active?.View;
         if (targetView is null)
         {
-            pageHostPanel.Controls.Clear();
+            if (currentVisibleView is not null)
+            {
+                currentVisibleView.Visible = false;
+                currentVisibleView = null;
+            }
             return;
         }
 
-        if (pageHostPanel.Controls.Count == 1 && ReferenceEquals(pageHostPanel.Controls[0], targetView))
+        if (ReferenceEquals(currentVisibleView, targetView)
+            && ReferenceEquals(targetView.Parent, pageHostPanel))
         {
             return;
         }
 
-        pageHostPanel.SuspendLayout();
+        var previousView = currentVisibleView;
+        var redrawPaused = pageHostPanel.IsHandleCreated && pageHostPanel.Visible;
+        if (redrawPaused)
+        {
+            UiFactory.SetRedraw(pageHostPanel, false);
+        }
+
         try
         {
-            pageHostPanel.Controls.Clear();
-            targetView.Dock = DockStyle.Fill;
-            pageHostPanel.Controls.Add(targetView);
-            if (themeApplied)
+            var isHosted = ReferenceEquals(targetView.Parent, pageHostPanel);
+            var currentSize = pageHostPanel.ClientSize;
+            var needsTheme = themeApplied && !UiThemeApplier.IsUpToDateWithRoot(this, targetView);
+            var needsLayout = !isHosted
+                || needsTheme
+                || !pageLayoutSizes.TryGetValue(targetView, out var prevSize)
+                || prevSize != currentSize;
+
+            if (!isHosted)
             {
-                UiThemeApplier.RefreshDynamicSubtree(targetView);
+                var hostSuspended = false;
+                UiFactory.SuspendLayoutRecursive(targetView);
+                try
+                {
+                    targetView.Dock = DockStyle.Fill;
+                    targetView.Visible = false;
+                    pageHostPanel.Controls.Add(targetView);
+
+                    if (needsTheme)
+                    {
+                        UiThemeApplier.RefreshDynamicSubtree(targetView, performLayout: false);
+                    }
+
+                    pageHostPanel.SuspendLayout();
+                    hostSuspended = true;
+                    targetView.Visible = true;
+                    if (previousView is not null && !ReferenceEquals(previousView, targetView))
+                    {
+                        previousView.Visible = false;
+                    }
+                }
+                finally
+                {
+                    UiFactory.ResumeLayoutRecursive(targetView, performLayout: false);
+                    if (hostSuspended)
+                    {
+                        pageHostPanel.ResumeLayout(performLayout: true);
+                    }
+
+                    UiFactory.PerformLayoutRecursive(targetView);
+                }
+
+                pageLayoutSizes[targetView] = pageHostPanel.ClientSize;
             }
+            else if (!needsLayout)
+            {
+                UiFactory.SuspendLayoutRecursive(targetView);
+                pageHostPanel.SuspendLayout();
+                try
+                {
+                    targetView.Visible = true;
+                    if (previousView is not null && !ReferenceEquals(previousView, targetView))
+                    {
+                        previousView.Visible = false;
+                    }
+                }
+                finally
+                {
+                    pageHostPanel.ResumeLayout(performLayout: false);
+                    UiFactory.ResumeLayoutRecursive(targetView, performLayout: false);
+                }
+            }
+            else
+            {
+                if (needsTheme)
+                {
+                    UiThemeApplier.RefreshDynamicSubtree(targetView, performLayout: false);
+                }
+
+                pageHostPanel.SuspendLayout();
+                try
+                {
+                    targetView.Bounds = pageHostPanel.ClientRectangle;
+                    targetView.Visible = true;
+                    if (previousView is not null && !ReferenceEquals(previousView, targetView))
+                    {
+                        previousView.Visible = false;
+                    }
+                }
+                finally
+                {
+                    pageHostPanel.ResumeLayout(performLayout: true);
+                    UiFactory.PerformLayoutRecursive(targetView);
+                }
+
+                pageLayoutSizes[targetView] = pageHostPanel.ClientSize;
+            }
+
+            currentVisibleView = targetView;
         }
         finally
         {
-            pageHostPanel.ResumeLayout(performLayout: true);
+            if (redrawPaused)
+            {
+                UiFactory.SetRedraw(pageHostPanel, true);
+            }
         }
     }
 
@@ -627,6 +706,8 @@ public sealed class SettingsForm : Form
         {
             return;
         }
+
+        pageLayoutSizes.Clear();
 
         foreach (var page in controller.MaterializedPages)
         {

@@ -1,7 +1,3 @@
-using System.Globalization;
-using DeviceControl.App.Windows.Ui.Theme;
-using DeviceControl.Core.Actions;
-using DeviceControl.Core.Config;
 using DeviceControl.Core.Models;
 using DeviceControl.Core.Status;
 
@@ -21,179 +17,106 @@ public sealed partial class HardwarePage
         familySections = new Dictionary<ConfigDeviceKind, FamilySectionControls>(
             ActionStatusSnapshot.V1Families.Count);
 
-        SuspendLayout();
-
         AutoScaleMode = AutoScaleMode.Dpi;
         AccessibleName = "Hardware";
+        UiFactory.EnableDoubleBuffering(this);
 
-        var rootLayout = new TableLayoutPanel
+        var rootLayout = new StackPanel
         {
             Dock = DockStyle.Fill,
-            ColumnCount = 1,
-            RowCount = 4,
+            Spacing = 6,
             Margin = new Padding(0),
             Padding = new Padding(0),
         };
-        rootLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
-        rootLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        rootLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        rootLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        rootLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
+        rootLayout.SuspendLayout();
 
-        var headerLayout = new TableLayoutPanel
+        var headerText = new StackPanel
         {
-            Dock = DockStyle.Fill,
-            AutoSize = true,
-            AutoSizeMode = AutoSizeMode.GrowAndShrink,
-            ColumnCount = 2,
-            RowCount = 2,
+            Spacing = 2,
             Margin = new Padding(0),
             Padding = new Padding(0),
         };
-        headerLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
-        headerLayout.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        headerLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        headerLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        headerText.SuspendLayout();
 
-        var titleLabel = new Label
-        {
-            Text = "Hardware, Targeting & Persistence",
-            Font = sectionTitleFont,
-            ForeColor = SystemColors.ControlText,
-            AutoSize = true,
-            Anchor = AnchorStyles.Left,
-            Margin = new Padding(0, 0, 12, 2),
-            AccessibleName = "Hardware page heading",
-        };
+        var titleLabel = UiFactory.Label(
+            "Hardware, Targeting & Persistence",
+            font: sectionTitleFont,
+            foreColor: SystemColors.ControlText,
+            accessibleName: "Hardware page heading");
 
-        probeStatusLabel = new Label
-        {
-            Text = "Hardware scan pending.",
-            ForeColor = SystemColors.GrayText,
-            AutoSize = true,
-            Anchor = AnchorStyles.Left,
-            Margin = new Padding(0, 0, 12, 0),
-            AccessibleName = "Hardware scan status",
-        };
+        probeStatusLabel = UiFactory.Label(
+            "Hardware scan pending.",
+            foreColor: SystemColors.GrayText,
+            accessibleName: "Hardware scan status");
 
-        refreshButton = new Button
+        headerText.Controls.Add(titleLabel);
+        headerText.Controls.Add(probeStatusLabel);
+
+        refreshButton = UiFactory.Button(
+            "&Refresh",
+            "Refresh hardware",
+            OnRefreshClicked,
+            minSize: new Size(92, 28),
+            margin: new Padding(0),
+            tabIndex: 0);
+
+        var headerLayout = new RowPanel
         {
-            Text = "&Refresh",
-            AccessibleName = "Refresh hardware",
-            AutoSize = true,
-            MinimumSize = new Size(92, 28),
-            Anchor = AnchorStyles.Right | AnchorStyles.Top,
-            TabIndex = 0,
+            Spacing = 12,
+            VerticalCenter = false,
             Margin = new Padding(0),
+            Padding = new Padding(0),
         };
-        refreshButton.Click += OnRefreshClicked;
+        headerLayout.SuspendLayout();
+        headerLayout.Controls.Add(headerText);
+        headerLayout.Controls.Add(refreshButton);
+        headerLayout.SetFillWeight(headerText, 1f);
 
-        headerLayout.Controls.Add(titleLabel, 0, 0);
-        headerLayout.Controls.Add(probeStatusLabel, 0, 1);
-        headerLayout.Controls.Add(refreshButton, 1, 0);
-        headerLayout.SetRowSpan(refreshButton, 2);
+        noticeBannerPanel = UiFactory.NoticeBanner(
+            "Target All matching devices (auto) or pick a specific default device per family (per-action overrides can also be set in Shortcuts). " +
+            "Stay-off persistence flags keep a family off across clean exit or reboot until End Lockdown / Restore All (--restore) runs.",
+            "Hardware targeting notice banner",
+            "Hardware targeting notice",
+            out noticeBannerLabel,
+            margin: new Padding(0, 2, 0, 0));
 
-        noticeBannerLabel = new Label
+        networkPersistenceBannerPanel = UiFactory.NoticeBanner(
+            "Warning: Keeping WiFi or Ethernet off across exit or reboot can leave this PC offline after restarting. " +
+            "Use End Lockdown / Restore All or run Device Control with --restore to re-enable persisted network adapters.",
+            "Network persistence warning banner",
+            "Network persistence warning",
+            out networkPersistenceBannerLabel,
+            margin: new Padding(0),
+            visible: false);
+
+        familiesStack = new StackPanel
         {
-            Text =
-                "Target All matching devices (auto) or pick a specific default device per family (per-action overrides can also be set in Shortcuts). " +
-                "Stay-off persistence flags keep a family off across clean exit or reboot until End Lockdown / Restore All (--restore) runs.",
-            AutoSize = true,
-            Dock = DockStyle.Fill,
-            BackColor = SystemColors.Info,
-            ForeColor = SystemColors.InfoText,
-            Margin = new Padding(0),
-            AccessibleName = "Hardware targeting notice",
-        };
-
-        noticeBannerPanel = new Panel
-        {
-            Dock = DockStyle.Fill,
-            AutoSize = true,
-            AutoSizeMode = AutoSizeMode.GrowAndShrink,
-            BorderStyle = BorderStyle.FixedSingle,
-            BackColor = SystemColors.Info,
-            ForeColor = SystemColors.InfoText,
-            Margin = new Padding(0, 8, 0, 6),
-            Padding = new Padding(10, 8, 10, 8),
-            AccessibleName = "Hardware targeting notice banner",
-        };
-        noticeBannerPanel.Controls.Add(noticeBannerLabel);
-        noticeBannerPanel.SizeChanged += OnLayoutWidthChanged;
-
-        networkPersistenceBannerLabel = new Label
-        {
-            Text =
-                "Warning: Keeping WiFi or Ethernet off across exit or reboot can leave this PC offline after restarting. " +
-                "Use End Lockdown / Restore All or run Device Control with --restore to re-enable persisted network adapters.",
-            AutoSize = true,
-            Dock = DockStyle.Fill,
-            BackColor = SystemColors.Info,
-            ForeColor = SystemColors.InfoText,
-            Margin = new Padding(0),
-            AccessibleName = "Network persistence warning",
-        };
-
-        networkPersistenceBannerPanel = new Panel
-        {
-            Dock = DockStyle.Fill,
-            AutoSize = true,
-            AutoSizeMode = AutoSizeMode.GrowAndShrink,
-            BorderStyle = BorderStyle.FixedSingle,
-            BackColor = SystemColors.Info,
-            ForeColor = SystemColors.InfoText,
-            Margin = new Padding(0, 0, 0, 8),
-            Padding = new Padding(10, 8, 10, 8),
-            Visible = false,
-            AccessibleName = "Network persistence warning banner",
-        };
-        networkPersistenceBannerPanel.Controls.Add(networkPersistenceBannerLabel);
-        networkPersistenceBannerPanel.SizeChanged += OnLayoutWidthChanged;
-
-        scrollPanel = new Panel
-        {
-            Dock = DockStyle.Fill,
             AutoScroll = true,
+            Spacing = 8,
             Margin = new Padding(0),
-            Padding = new Padding(0),
+            Padding = new Padding(0, 0, 4, 0),
             TabIndex = 1,
             AccessibleName = "Hardware families list",
         };
-        scrollPanel.SizeChanged += OnLayoutWidthChanged;
+        familiesStack.SuspendLayout();
 
-        familiesStack = new TableLayoutPanel
+        foreach (var family in ActionStatusSnapshot.V1Families)
         {
-            Dock = DockStyle.Top,
-            AutoSize = true,
-            AutoSizeMode = AutoSizeMode.GrowAndShrink,
-            ColumnCount = 1,
-            RowCount = ActionStatusSnapshot.V1Families.Count,
-            Margin = new Padding(0),
-            Padding = new Padding(0, 0, 4, 0),
-        };
-        familiesStack.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
-
-        for (var i = 0; i < ActionStatusSnapshot.V1Families.Count; i++)
-        {
-            var family = ActionStatusSnapshot.V1Families[i];
-            familiesStack.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             var section = CreateFamilySection(family);
             familySections[family] = section;
-            familiesStack.Controls.Add(section.Container, 0, i);
+            familiesStack.Controls.Add(section.Container);
         }
 
-        scrollPanel.Controls.Add(familiesStack);
-
-        rootLayout.Controls.Add(headerLayout, 0, 0);
-        rootLayout.Controls.Add(noticeBannerPanel, 0, 1);
-        rootLayout.Controls.Add(networkPersistenceBannerPanel, 0, 2);
-        rootLayout.Controls.Add(scrollPanel, 0, 3);
+        rootLayout.Controls.Add(headerLayout);
+        rootLayout.Controls.Add(noticeBannerPanel);
+        rootLayout.Controls.Add(networkPersistenceBannerPanel);
+        rootLayout.Controls.Add(familiesStack);
+        rootLayout.FillChild = familiesStack;
 
         Controls.Add(rootLayout);
 
-        ResumeLayout(performLayout: true);
+        UiFactory.ResumeLayoutRecursive(this, performLayout: false);
 
-        UpdateWrapWidths();
         ApplyStatusSnapshot(this.services.StatusTracker.GetSnapshot());
         this.services.StatusTracker.Changed += OnStatusTrackerChanged;
     }
@@ -210,193 +133,124 @@ public sealed partial class HardwarePage
     {
         var displayName = FormatFamilyDisplayName(family);
 
-        var card = new TableLayoutPanel
+        var card = new StackPanel
         {
-            Dock = DockStyle.Fill,
-            AutoSize = true,
-            AutoSizeMode = AutoSizeMode.GrowAndShrink,
-            ColumnCount = 1,
-            RowCount = 4,
+            AccessibleName = $"{displayName} hardware section",
             BorderStyle = BorderStyle.FixedSingle,
             BackColor = SystemColors.Window,
             ForeColor = SystemColors.WindowText,
-            Margin = new Padding(0, 0, 0, 8),
-            Padding = new Padding(10, 8, 10, 8),
-            AccessibleName = $"{displayName} hardware section",
+            Padding = new Padding(12, 10, 12, 10),
+            Spacing = 6,
+            Margin = new Padding(0),
         };
-        card.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
-        card.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        card.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        card.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        card.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        card.SuspendLayout();
 
-        var headerRow = new TableLayoutPanel
+        var headerRow = new RowPanel
         {
-            Dock = DockStyle.Fill,
-            AutoSize = true,
-            AutoSizeMode = AutoSizeMode.GrowAndShrink,
-            ColumnCount = 2,
-            RowCount = 1,
-            Margin = new Padding(0, 0, 0, 4),
+            BackColor = SystemColors.Window,
+            Spacing = 8,
+            Margin = new Padding(0),
             Padding = new Padding(0),
         };
-        headerRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        headerRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
-        headerRow.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        headerRow.SuspendLayout();
 
-        var titleLabel = new Label
-        {
-            Text = displayName,
-            Font = sectionTitleFont,
-            ForeColor = SystemColors.WindowText,
-            AutoSize = true,
-            Anchor = AnchorStyles.Left,
-            Margin = new Padding(0, 0, 12, 0),
-        };
+        var titleLabel = UiFactory.Label(
+            displayName,
+            font: sectionTitleFont,
+            foreColor: SystemColors.WindowText);
 
-        var verifiedLabel = new Label
+        var verifiedLabel = UiFactory.Label(
+            "Verified: Unknown",
+            font: badgeFont,
+            foreColor: SystemColors.ControlDarkDark,
+            accessibleName: $"Verified status for {displayName}");
+        verifiedLabel.TextAlign = ContentAlignment.MiddleRight;
+
+        headerRow.Controls.Add(titleLabel);
+        headerRow.Controls.Add(verifiedLabel);
+        headerRow.SetFillWeight(titleLabel, 1f);
+
+        var warningPanel = UiFactory.NoticeBanner(
+            string.Empty,
+            $"Warning banner for {displayName}",
+            $"Warning for {displayName}",
+            out var warningLabel,
+            margin: new Padding(0),
+            padding: new Padding(8, 4, 8, 4),
+            visible: false);
+
+        var targetRow = new RowPanel
         {
-            Text = "Verified: Unknown",
-            Font = badgeFont,
-            ForeColor = SystemColors.ControlDarkDark,
-            AutoSize = true,
-            Anchor = AnchorStyles.Right,
-            TextAlign = ContentAlignment.MiddleRight,
+            BackColor = SystemColors.Window,
+            Spacing = 8,
             Margin = new Padding(0),
-            AccessibleName = $"Verified status for {displayName}",
-        };
-
-        headerRow.Controls.Add(titleLabel, 0, 0);
-        headerRow.Controls.Add(verifiedLabel, 1, 0);
-
-        var warningLabel = new Label
-        {
-            AutoSize = true,
-            Dock = DockStyle.Fill,
-            BackColor = SystemColors.Info,
-            ForeColor = SystemColors.InfoText,
-            Margin = new Padding(0),
-            AccessibleName = $"Warning for {displayName}",
-        };
-
-        var warningPanel = new Panel
-        {
-            Dock = DockStyle.Fill,
-            AutoSize = true,
-            AutoSizeMode = AutoSizeMode.GrowAndShrink,
-            BorderStyle = BorderStyle.FixedSingle,
-            BackColor = SystemColors.Info,
-            ForeColor = SystemColors.InfoText,
-            Margin = new Padding(0, 2, 0, 4),
-            Padding = new Padding(8, 4, 8, 4),
-            Visible = false,
-            AccessibleName = $"Warning banner for {displayName}",
-        };
-        warningPanel.Controls.Add(warningLabel);
-
-        var controlsLayout = new TableLayoutPanel
-        {
-            Dock = DockStyle.Fill,
-            AutoSize = true,
-            AutoSizeMode = AutoSizeMode.GrowAndShrink,
-            ColumnCount = 2,
-            RowCount = 2,
-            Margin = new Padding(0, 2, 0, 6),
             Padding = new Padding(0),
         };
-        controlsLayout.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        controlsLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
-        controlsLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        controlsLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        targetRow.SuspendLayout();
 
-        var targetLabel = new Label
-        {
-            Text = "Default target:",
-            ForeColor = SystemColors.WindowText,
-            AutoSize = true,
-            Anchor = AnchorStyles.Left,
-            Margin = new Padding(0, 4, 8, 4),
-        };
+        var targetLabel = UiFactory.Label(
+            "Default target:",
+            foreColor: SystemColors.WindowText);
 
         var targetComboBox = new ComboBox
         {
-            Dock = DockStyle.Fill,
             DropDownStyle = ComboBoxStyle.DropDownList,
             AccessibleName = $"Target device for {displayName}",
-            Margin = new Padding(0, 0, 0, 4),
+            MinimumSize = new Size(180, 0),
             Tag = family,
         };
         targetComboBox.SelectedIndexChanged += OnFamilyTargetChanged;
 
-        var persistenceFlow = new FlowLayoutPanel
+        targetRow.Controls.Add(targetLabel);
+        targetRow.Controls.Add(targetComboBox);
+        targetRow.SetFillWeight(targetComboBox, 1f);
+
+        var persistenceRow = new RowPanel
         {
-            Dock = DockStyle.Fill,
-            AutoSize = true,
-            AutoSizeMode = AutoSizeMode.GrowAndShrink,
-            FlowDirection = FlowDirection.LeftToRight,
-            WrapContents = true,
+            BackColor = SystemColors.Window,
+            Wrap = true,
+            Spacing = 16,
             Margin = new Padding(0),
             Padding = new Padding(0),
         };
+        persistenceRow.SuspendLayout();
 
-        var cleanExitCheckBox = new CheckBox
+        var cleanExitCheckBox = UiFactory.CheckBox(
+            "Keep off on clean exit",
+            $"Keep {displayName} off on clean exit",
+            OnFamilyPersistenceChanged,
+            tag: family,
+            foreColor: SystemColors.WindowText);
+
+        var crashRebootCheckBox = UiFactory.CheckBox(
+            "Keep off after crash / reboot",
+            $"Keep {displayName} off after crash or reboot",
+            OnFamilyPersistenceChanged,
+            tag: family,
+            foreColor: SystemColors.WindowText);
+
+        persistenceRow.Controls.Add(cleanExitCheckBox);
+        persistenceRow.Controls.Add(crashRebootCheckBox);
+
+        var devicesPanel = new StackPanel
         {
-            Text = "Keep off on clean exit",
-            ForeColor = SystemColors.WindowText,
-            AutoSize = true,
-            Margin = new Padding(0, 2, 16, 0),
-            AccessibleName = $"Keep {displayName} off on clean exit",
-            Tag = family,
-        };
-        cleanExitCheckBox.CheckedChanged += OnFamilyPersistenceChanged;
-
-        var crashRebootCheckBox = new CheckBox
-        {
-            Text = "Keep off after crash / reboot",
-            ForeColor = SystemColors.WindowText,
-            AutoSize = true,
-            Margin = new Padding(0, 2, 0, 0),
-            AccessibleName = $"Keep {displayName} off after crash or reboot",
-            Tag = family,
-        };
-        crashRebootCheckBox.CheckedChanged += OnFamilyPersistenceChanged;
-
-        persistenceFlow.Controls.Add(cleanExitCheckBox);
-        persistenceFlow.Controls.Add(crashRebootCheckBox);
-
-        controlsLayout.Controls.Add(targetLabel, 0, 0);
-        controlsLayout.Controls.Add(targetComboBox, 1, 0);
-        controlsLayout.Controls.Add(persistenceFlow, 0, 1);
-        controlsLayout.SetColumnSpan(persistenceFlow, 2);
-
-        var devicesPanel = new TableLayoutPanel
-        {
-            Dock = DockStyle.Fill,
-            AutoSize = true,
-            AutoSizeMode = AutoSizeMode.GrowAndShrink,
-            ColumnCount = 1,
-            RowCount = 1,
-            Margin = new Padding(0),
-            Padding = new Padding(0),
             AccessibleName = $"Detected devices for {displayName}",
+            BackColor = SystemColors.Window,
+            Spacing = 2,
+            Margin = new Padding(0),
+            Padding = new Padding(0),
         };
-        devicesPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
-        devicesPanel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        devicesPanel.SuspendLayout();
         devicesPanel.Controls.Add(
-            new Label
-            {
-                Text = "Waiting for initial scan...",
-                AutoSize = true,
-                ForeColor = SystemColors.GrayText,
-                Margin = new Padding(0, 2, 0, 2),
-            },
-            0,
-            0);
+            UiFactory.Label(
+                "Waiting for initial scan...",
+                foreColor: SystemColors.GrayText));
 
-        card.Controls.Add(headerRow, 0, 0);
-        card.Controls.Add(warningPanel, 0, 1);
-        card.Controls.Add(controlsLayout, 0, 2);
-        card.Controls.Add(devicesPanel, 0, 3);
+        card.Controls.Add(headerRow);
+        card.Controls.Add(warningPanel);
+        card.Controls.Add(targetRow);
+        card.Controls.Add(persistenceRow);
+        card.Controls.Add(devicesPanel);
 
         var section = new FamilySectionControls(
             card,

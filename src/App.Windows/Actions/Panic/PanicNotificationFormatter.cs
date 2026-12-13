@@ -1,4 +1,5 @@
 using System.Text;
+using DeviceControl.Core;
 using DeviceControl.Core.Actions;
 
 namespace DeviceControl.App.Windows.Actions.Panic;
@@ -57,7 +58,7 @@ public static class PanicNotificationFormatter
         }
 
         var statusLine = FormatStatusLine(result);
-        return Truncate(statusLine + "\n" + raw, maxLength);
+        return TextFormatting.Truncate(statusLine + "\n" + raw, maxLength, "...", trimEnd: true);
     }
 
     private static string FormatStatusLine(ActionResult result)
@@ -161,16 +162,5 @@ public static class PanicNotificationFormatter
         }
 
         return "failed";
-    }
-
-    private static string Truncate(string text, int maxLength)
-    {
-        if (text.Length <= maxLength)
-        {
-            return text;
-        }
-
-        const string ellipsis = "...";
-        return string.Concat(text.AsSpan(0, maxLength - ellipsis.Length).TrimEnd(), ellipsis);
     }
 }

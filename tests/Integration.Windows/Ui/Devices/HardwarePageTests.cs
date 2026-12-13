@@ -371,17 +371,17 @@ public sealed class HardwarePageTests
             probe.CompleteCall(0, snapshot);
             PumpUntil(() => !page.IsRefreshing && refreshTask.IsCompleted);
 
-            var micCard = FindControl<TableLayoutPanel>(page, c => c.AccessibleName == "Microphone hardware section")!;
-            var micDevices = FindControl<TableLayoutPanel>(page, c => c.AccessibleName == "Detected devices for Microphone")!;
+            var micCard = FindControl<Control>(page, c => c.AccessibleName == "Microphone hardware section")!;
+            var micDevices = FindControl<Control>(page, c => c.AccessibleName == "Detected devices for Microphone")!;
             var micDeviceLabel = FindControl<Label>(micDevices, l => l.Text.Contains("Studio USB Mic", StringComparison.Ordinal))!;
 
-            var camCard = FindControl<TableLayoutPanel>(page, c => c.AccessibleName == "Camera hardware section")!;
-            var camDevices = FindControl<TableLayoutPanel>(page, c => c.AccessibleName == "Detected devices for Camera")!;
+            var camCard = FindControl<Control>(page, c => c.AccessibleName == "Camera hardware section")!;
+            var camDevices = FindControl<Control>(page, c => c.AccessibleName == "Detected devices for Camera")!;
             var camDeviceLabel = FindControl<Label>(camDevices, l => l.Text.Contains("Integrated Webcam", StringComparison.Ordinal))!;
             var camWarningPanel = FindControl<Panel>(page, c => c.AccessibleName == "Warning banner for Camera")!;
             var camWarningLabel = FindControl<Label>(page, c => c.AccessibleName == "Warning for Camera")!;
 
-            var btDevices = FindControl<TableLayoutPanel>(page, c => c.AccessibleName == "Detected devices for Bluetooth")!;
+            var btDevices = FindControl<Control>(page, c => c.AccessibleName == "Detected devices for Bluetooth")!;
             var btEmptyLabel = FindControl<Label>(btDevices, l => l.Text == "No devices detected.")!;
 
             Assert.Equal(darkSurface.ToArgb(), micCard.BackColor.ToArgb());

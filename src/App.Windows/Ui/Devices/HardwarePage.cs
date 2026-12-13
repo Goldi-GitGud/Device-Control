@@ -20,12 +20,10 @@ public sealed partial class HardwarePage : SettingsPageBase
     private readonly Label networkPersistenceBannerLabel;
     private readonly Label probeStatusLabel;
     private readonly Button refreshButton;
-    private readonly Panel scrollPanel;
-    private readonly TableLayoutPanel familiesStack;
+    private readonly StackPanel familiesStack;
     private readonly Dictionary<ConfigDeviceKind, FamilySectionControls> familySections;
+    private readonly UiFactory.RefreshGate refreshGate = new();
 
-    private CancellationTokenSource? activeRefreshCts;
-    private long refreshGeneration;
     private bool isRefreshing;
     private bool hasCompletedProbe;
     private bool suppressControlEvents;
@@ -116,7 +114,7 @@ public sealed partial class HardwarePage : SettingsPageBase
     public override void OnNavigatedFrom()
     {
         var wasRefreshing = isRefreshing;
-        CancelActiveRefresh();
+        refreshGate.Cancel();
         if (!IsDisposed && !Disposing && !disposed)
         {
             isRefreshing = false;
@@ -138,8 +136,7 @@ public sealed partial class HardwarePage : SettingsPageBase
             return Task.CompletedTask;
         }
 
-        var localCts = BeginNewRefresh();
-        var generation = refreshGeneration;
+        var (localCts, _, generation) = refreshGate.Begin();
         return ExecuteRefreshAsync(localCts, generation);
     }
 
@@ -159,9 +156,6 @@ public sealed partial class HardwarePage : SettingsPageBase
             disposed = true;
             services.StatusTracker.Changed -= OnStatusTrackerChanged;
             refreshButton.Click -= OnRefreshClicked;
-            noticeBannerPanel.SizeChanged -= OnLayoutWidthChanged;
-            networkPersistenceBannerPanel.SizeChanged -= OnLayoutWidthChanged;
-            scrollPanel.SizeChanged -= OnLayoutWidthChanged;
 
             foreach (var section in familySections.Values)
             {
@@ -170,7 +164,7 @@ public sealed partial class HardwarePage : SettingsPageBase
                 section.CrashRebootCheckBox.CheckedChanged -= OnFamilyPersistenceChanged;
             }
 
-            CancelActiveRefresh();
+            refreshGate.Dispose();
             sectionTitleFont.Dispose();
             badgeFont.Dispose();
         }
@@ -238,55 +232,23 @@ public sealed partial class HardwarePage : SettingsPageBase
         }
         finally
         {
-            if (ReferenceEquals(activeRefreshCts, localCts))
-            {
-                activeRefreshCts = null;
-            }
-
-            if (generation == refreshGeneration && !IsDisposed && !Disposing && !disposed)
+            if (generation == refreshGate.CurrentGeneration && !IsDisposed && !Disposing && !disposed)
             {
                 PostToUi(() =>
                 {
-                    if (generation == refreshGeneration && !IsDisposed && !Disposing && !disposed)
+                    if (generation == refreshGate.CurrentGeneration && !IsDisposed && !Disposing && !disposed)
                     {
                         isRefreshing = false;
                     }
                 }, () => disposed);
             }
 
-            localCts.Dispose();
-        }
-    }
-
-    private CancellationTokenSource BeginNewRefresh()
-    {
-        CancelActiveRefresh();
-        refreshGeneration++;
-        var next = new CancellationTokenSource();
-        activeRefreshCts = next;
-        return next;
-    }
-
-    private void CancelActiveRefresh()
-    {
-        var existing = activeRefreshCts;
-        activeRefreshCts = null;
-        if (existing is null)
-        {
-            return;
-        }
-
-        try
-        {
-            existing.Cancel();
-        }
-        catch (ObjectDisposedException)
-        {
+            refreshGate.Release(localCts);
         }
     }
 
     private bool IsInvalidated(CancellationTokenSource localCts, long generation) =>
-        disposed || IsDisposed || Disposing || localCts.IsCancellationRequested || generation != refreshGeneration;
+        disposed || IsDisposed || Disposing || refreshGate.IsInvalidated(localCts, generation);
 
     private void SetRefreshingState(bool refreshing, string statusText)
     {
@@ -331,6 +293,7 @@ public sealed partial class HardwarePage : SettingsPageBase
             return;
         }
 
+        var isSubsequentProbe = hasCompletedProbe;
         hasCompletedProbe = true;
         isRefreshing = false;
 
@@ -339,6 +302,7 @@ public sealed partial class HardwarePage : SettingsPageBase
             : snapshot.ProbedAt.ToLocalTime().ToString("HH:mm:ss", CultureInfo.InvariantCulture);
         probeStatusLabel.Text = $"Last scanned: {probedTime}";
 
+        var changedDevicesPanels = new List<StackPanel>();
         familiesStack.SuspendLayout();
         try
         {
@@ -350,8 +314,18 @@ public sealed partial class HardwarePage : SettingsPageBase
                 }
 
                 var inventory = snapshot.GetFamily(family);
+                if (isSubsequentProbe
+                    && string.Equals(section.LastWarning, inventory.Warning, StringComparison.Ordinal)
+                    && DevicesMatch(section.LatestDevices, inventory.Devices))
+                {
+                    continue;
+                }
+
                 section.LatestDevices = inventory.Devices;
+                section.LastWarning = inventory.Warning;
                 RenderFamilyInventory(section, inventory);
+                changedDevicesPanels.Add(section.DevicesPanel);
+
                 suppressControlEvents = true;
                 try
                 {
@@ -362,12 +336,20 @@ public sealed partial class HardwarePage : SettingsPageBase
                     suppressControlEvents = false;
                 }
             }
-
-            UpdateWrapWidths();
         }
         finally
         {
-            familiesStack.ResumeLayout(performLayout: true);
+            familiesStack.ResumeLayout(performLayout: false);
+        }
+
+        foreach (var devicesPanel in changedDevicesPanels)
+        {
+            UiThemeApplier.RefreshDynamicSubtree(devicesPanel, performLayout: false);
+        }
+
+        if (changedDevicesPanels.Count > 0)
+        {
+            UiFactory.PerformLayoutRecursive(familiesStack);
         }
     }
 
@@ -394,50 +376,57 @@ public sealed partial class HardwarePage : SettingsPageBase
                 control.Dispose();
             }
 
-            section.DevicesPanel.RowStyles.Clear();
-
             if (inventory.Devices.Count == 0)
             {
-                section.DevicesPanel.RowCount = 1;
-                section.DevicesPanel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
                 section.DevicesPanel.Controls.Add(
-                    new Label
-                    {
-                        Text = "No devices detected.",
-                        AutoSize = true,
-                        ForeColor = SystemColors.GrayText,
-                        Margin = new Padding(0, 2, 0, 2),
-                    },
-                    0,
-                    0);
+                    UiFactory.Label(
+                        "No devices detected.",
+                        foreColor: SystemColors.GrayText,
+                        margin: new Padding(0, 2, 0, 2)));
                 return;
             }
 
-            section.DevicesPanel.RowCount = inventory.Devices.Count;
             for (var i = 0; i < inventory.Devices.Count; i++)
             {
                 var device = inventory.Devices[i];
-                section.DevicesPanel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+                var label = UiFactory.Label(
+                    FormatDeviceLine(device),
+                    foreColor: device.IsDisabledByHardware ? SystemColors.Highlight : SystemColors.ControlText,
+                    margin: new Padding(0, 2, 0, 2));
 
-                var line = FormatDeviceLine(device);
-                var label = new Label
-                {
-                    Text = line,
-                    AutoSize = true,
-                    ForeColor = device.IsDisabledByHardware
-                        ? SystemColors.Highlight
-                        : SystemColors.ControlText,
-                    Margin = new Padding(0, 2, 0, 2),
-                };
-
-                section.DevicesPanel.Controls.Add(label, 0, i);
+                section.DevicesPanel.Controls.Add(label);
             }
         }
         finally
         {
-            section.DevicesPanel.ResumeLayout(performLayout: true);
-            UiThemeApplier.RefreshDynamicSubtree(section.DevicesPanel);
+            section.DevicesPanel.ResumeLayout(performLayout: false);
         }
+    }
+
+    private static bool DevicesMatch(
+        IReadOnlyList<HardwareDeviceEntry> current,
+        IReadOnlyList<HardwareDeviceEntry> next)
+    {
+        if (current.Count != next.Count)
+        {
+            return false;
+        }
+
+        for (var i = 0; i < current.Count; i++)
+        {
+            var a = current[i];
+            var b = next[i];
+            if (!string.Equals(a.Id, b.Id, StringComparison.Ordinal)
+                || !string.Equals(a.Name, b.Name, StringComparison.Ordinal)
+                || !string.Equals(a.StateLabel, b.StateLabel, StringComparison.Ordinal)
+                || !string.Equals(a.Detail, b.Detail, StringComparison.Ordinal)
+                || a.IsDisabledByHardware != b.IsDisabledByHardware)
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private void OnFamilyTargetChanged(object? sender, EventArgs e)
@@ -473,8 +462,11 @@ public sealed partial class HardwarePage : SettingsPageBase
             || (familySections.TryGetValue(ConfigDeviceKind.Ethernet, out var ethernet)
                 && (ethernet.CleanExitCheckBox.Checked || ethernet.CrashRebootCheckBox.Checked));
 
-        networkPersistenceBannerPanel.Visible = hasNetworkPersistence;
-        UpdateWrapWidths();
+        if (networkPersistenceBannerPanel.Visible != hasNetworkPersistence)
+        {
+            networkPersistenceBannerPanel.Visible = hasNetworkPersistence;
+            networkPersistenceBannerPanel.Parent?.PerformLayout();
+        }
     }
 
     private async void OnRefreshClicked(object? sender, EventArgs e)
@@ -485,34 +477,6 @@ public sealed partial class HardwarePage : SettingsPageBase
         }
         catch (Exception)
         {
-        }
-    }
-
-    private void OnLayoutWidthChanged(object? sender, EventArgs e) => UpdateWrapWidths();
-
-    private void UpdateWrapWidths()
-    {
-        var bannerWidth = noticeBannerPanel.ClientSize.Width - noticeBannerPanel.Padding.Horizontal;
-        if (bannerWidth > 40)
-        {
-            noticeBannerLabel.MaximumSize = new Size(bannerWidth, 0);
-            networkPersistenceBannerLabel.MaximumSize = new Size(bannerWidth, 0);
-        }
-
-        var listWidth = scrollPanel.ClientSize.Width - SystemInformation.VerticalScrollBarWidth - 32;
-        if (listWidth > 80)
-        {
-            foreach (var section in familySections.Values)
-            {
-                section.WarningLabel.MaximumSize = new Size(listWidth - 20, 0);
-                foreach (Control child in section.DevicesPanel.Controls)
-                {
-                    if (child is Label deviceLabel)
-                    {
-                        deviceLabel.MaximumSize = new Size(listWidth, 0);
-                    }
-                }
-            }
         }
     }
 
@@ -584,14 +548,14 @@ public sealed partial class HardwarePage : SettingsPageBase
     private sealed class FamilySectionControls
     {
         public FamilySectionControls(
-            TableLayoutPanel container,
+            StackPanel container,
             Label verifiedStatusLabel,
             Panel warningPanel,
             Label warningLabel,
             ComboBox targetComboBox,
             CheckBox cleanExitCheckBox,
             CheckBox crashRebootCheckBox,
-            TableLayoutPanel devicesPanel)
+            StackPanel devicesPanel)
         {
             Container = container;
             VerifiedStatusLabel = verifiedStatusLabel;
@@ -603,7 +567,7 @@ public sealed partial class HardwarePage : SettingsPageBase
             DevicesPanel = devicesPanel;
         }
 
-        public TableLayoutPanel Container { get; }
+        public StackPanel Container { get; }
 
         public Label VerifiedStatusLabel { get; }
 
@@ -617,9 +581,11 @@ public sealed partial class HardwarePage : SettingsPageBase
 
         public CheckBox CrashRebootCheckBox { get; }
 
-        public TableLayoutPanel DevicesPanel { get; }
+        public StackPanel DevicesPanel { get; }
 
         public string? SelectedSelector { get; set; }
+
+        public string? LastWarning { get; set; }
 
         public IReadOnlyList<HardwareDeviceEntry> LatestDevices { get; set; } = Array.Empty<HardwareDeviceEntry>();
     }

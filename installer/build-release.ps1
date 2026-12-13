@@ -1,7 +1,7 @@
 # build-release.ps1 - build, test, publish, stage, and checksum a self-contained win-x64 release package.
 #
 # Run from 64-bit PowerShell (no elevation required):
-#   powershell -NoProfile -ExecutionPolicy Bypass -File installer\build-release.ps1 -Version 1.5.0
+#   powershell -NoProfile -ExecutionPolicy Bypass -File installer\build-release.ps1 -Version 1.6.0
 #
 # Output layout under <OutputDir> (defaults to <RepoRoot>\dist):
 #   DeviceControl-v<Version>-win-x64\
@@ -10,7 +10,7 @@
 
 [CmdletBinding()]
 param(
-    [string]$Version = '1.5.0',
+    [string]$Version = '1.6.0',
     [string]$OutputDir,
     [switch]$SkipTests
 )

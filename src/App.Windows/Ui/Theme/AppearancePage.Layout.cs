@@ -37,97 +37,63 @@ public sealed partial class AppearancePage
         AutoScaleMode = AutoScaleMode.Dpi;
         BackColor = SystemColors.Control;
         ForeColor = SystemColors.ControlText;
+        UiFactory.EnableDoubleBuffering(this);
 
-        var rootLayout = new TableLayoutPanel
+        var rootLayout = new StackPanel
         {
             Dock = DockStyle.Fill,
-            ColumnCount = 1,
-            RowCount = 4,
+            AutoScroll = true,
+            Spacing = 6,
             Margin = new Padding(0),
-            Padding = new Padding(0),
+            Padding = new Padding(0, 0, 4, 0),
         };
-        rootLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
-        rootLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        rootLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        rootLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
-        rootLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        rootLayout.SuspendLayout();
 
         // Row 0: Header
-        var headerPanel = new TableLayoutPanel
+        var headerPanel = new StackPanel
         {
             Name = "headerPanel",
-            Dock = DockStyle.Top,
-            AutoSize = true,
-            AutoSizeMode = AutoSizeMode.GrowAndShrink,
-            Size = Size.Empty,
-            ColumnCount = 1,
-            RowCount = 2,
-            Margin = new Padding(0, 0, 0, 6),
+            Spacing = 2,
+            Margin = new Padding(0),
             Padding = new Padding(0),
         };
-        headerPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
-        headerPanel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        headerPanel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        headerPanel.SuspendLayout();
 
-        var titleLabel = new Label
-        {
-            Text = "Appearance",
-            Font = headerFont,
-            AutoSize = true,
-            Margin = new Padding(0, 0, 0, 2),
-            AccessibleName = "Appearance",
-        };
+        var titleLabel = UiFactory.Label(
+            "Appearance",
+            font: headerFont,
+            accessibleName: "Appearance");
 
-        var subtitleLabel = new Label
-        {
-            Text = "Customize colors, dark title bar, typography, and Privacy Curtain in theme.json.",
-            ForeColor = SystemColors.GrayText,
-            AutoSize = true,
-            AutoEllipsis = true,
-            Margin = new Padding(0),
-        };
+        var subtitleLabel = UiFactory.Label(
+            "Customize colors, dark title bar, typography, and Privacy Curtain in theme.json.",
+            foreColor: SystemColors.GrayText);
+        subtitleLabel.AutoEllipsis = true;
 
-        headerPanel.Controls.Add(titleLabel, 0, 0);
-        headerPanel.Controls.Add(subtitleLabel, 0, 1);
+        headerPanel.Controls.Add(titleLabel);
+        headerPanel.Controls.Add(subtitleLabel);
 
         // Row 1: Preset, Font & Privacy Curtain controls
-        var topControlsTable = new TableLayoutPanel
+        var topControlsTable = new StackPanel
         {
             Name = "topControlsTable",
-            Dock = DockStyle.Top,
-            AutoSize = true,
-            AutoSizeMode = AutoSizeMode.GrowAndShrink,
-            Size = Size.Empty,
-            ColumnCount = 2,
-            RowCount = 3,
-            Margin = new Padding(0, 0, 0, 6),
-            Padding = new Padding(0),
-        };
-        topControlsTable.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 138F));
-        topControlsTable.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
-        topControlsTable.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        topControlsTable.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        topControlsTable.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-
-        var presetLabel = new Label
-        {
-            Text = "Theme preset:",
-            AutoSize = true,
-            Anchor = AnchorStyles.Top | AnchorStyles.Left,
-            Margin = new Padding(0, 6, 8, 6),
-        };
-
-        var presetFlow = new FlowLayoutPanel
-        {
-            Dock = DockStyle.Top,
-            AutoSize = true,
-            AutoSizeMode = AutoSizeMode.GrowAndShrink,
-            Size = Size.Empty,
-            FlowDirection = FlowDirection.LeftToRight,
-            WrapContents = false,
+            Spacing = 4,
             Margin = new Padding(0),
             Padding = new Padding(0),
         };
+        topControlsTable.SuspendLayout();
+
+        var labelColumnMin = new Size(104, 0);
+
+        var presetRow = new RowPanel
+        {
+            Spacing = 8,
+            Margin = new Padding(0),
+            Padding = new Padding(0),
+        };
+        presetRow.SuspendLayout();
+
+        var presetLabel = UiFactory.Label("Theme preset:");
+        presetLabel.MinimumSize = labelColumnMin;
 
         presetComboBox = new ComboBox
         {
@@ -135,8 +101,6 @@ public sealed partial class AppearancePage
             AccessibleName = "Theme preset",
             DropDownStyle = ComboBoxStyle.DropDownList,
             Width = 180,
-            Anchor = AnchorStyles.Left,
-            Margin = new Padding(0, 2, 10, 6),
             TabIndex = 0,
         };
         presetComboBox.Items.AddRange(new object[]
@@ -148,151 +112,66 @@ public sealed partial class AppearancePage
         });
         presetComboBox.SelectedIndexChanged += OnPresetSelectedIndexChanged;
 
-        actionSoundCheckBox = new CheckBox
-        {
-            Name = "actionSoundCheckBox",
-            Text = "Action sound",
-            AccessibleName = "Play action confirmation sound",
-            AutoSize = true,
-            Anchor = AnchorStyles.Left,
-            Margin = new Padding(2, 5, 0, 6),
-            TabIndex = 1,
-        };
-        actionSoundCheckBox.CheckedChanged += OnActionSoundCheckedChanged;
+        actionSoundCheckBox = UiFactory.CheckBox(
+            "Action sound",
+            "Play action confirmation sound",
+            OnActionSoundCheckedChanged,
+            new Padding(4, 0, 0, 0),
+            name: "actionSoundCheckBox");
+        actionSoundCheckBox.TabIndex = 1;
         toolTip.SetToolTip(
             actionSoundCheckBox,
             "Play a short chime when a hotkey or tray action runs (helpful inside fullscreen games).");
 
-        presetFlow.Controls.Add(presetComboBox);
-        presetFlow.Controls.Add(actionSoundCheckBox);
+        presetRow.Controls.Add(presetLabel);
+        presetRow.Controls.Add(presetComboBox);
+        presetRow.Controls.Add(actionSoundCheckBox);
 
-        var fontLabel = new Label
+        var fontRow = new RowPanel
         {
-            Text = "Font:",
-            AutoSize = true,
-            Anchor = AnchorStyles.Top | AnchorStyles.Left,
-            Margin = new Padding(0, 6, 8, 4),
-        };
-
-        var fontFlow = new FlowLayoutPanel
-        {
-            Dock = DockStyle.Top,
-            AutoSize = true,
-            AutoSizeMode = AutoSizeMode.GrowAndShrink,
-            Size = Size.Empty,
-            FlowDirection = FlowDirection.LeftToRight,
-            WrapContents = false,
+            Spacing = 8,
             Margin = new Padding(0),
             Padding = new Padding(0),
         };
+        fontRow.SuspendLayout();
 
-        chooseFontButton = new Button
+        var fontLabel = UiFactory.Label("Font:");
+        fontLabel.MinimumSize = labelColumnMin;
+
+        chooseFontButton = UiFactory.Button("Choose Font...", "Choose Font", OnChooseFontClicked, new Size(106, 26), Padding.Empty, tabIndex: 1, name: "chooseFontButton");
+        resetFontButton = UiFactory.Button("Reset Font", "Reset Font", OnResetFontClicked, new Size(90, 26), Padding.Empty, tabIndex: 2, name: "resetFontButton");
+        fontSummaryLabel = UiFactory.Label(string.Empty, foreColor: SystemColors.GrayText, accessibleName: "Current font");
+        fontSummaryLabel.Name = "fontSummaryLabel";
+        fontSummaryLabel.AutoEllipsis = true;
+
+        fontRow.Controls.Add(fontLabel);
+        fontRow.Controls.Add(chooseFontButton);
+        fontRow.Controls.Add(resetFontButton);
+        fontRow.Controls.Add(fontSummaryLabel);
+        fontRow.SetFillWeight(fontSummaryLabel, 1f);
+
+        var curtainButtonsRow = new RowPanel
         {
-            Name = "chooseFontButton",
-            Text = "Choose Font...",
-            AccessibleName = "Choose Font",
-            AutoSize = true,
-            MinimumSize = new Size(106, 26),
-            Margin = new Padding(0, 0, 8, 2),
-            TabIndex = 1,
-        };
-        chooseFontButton.Click += OnChooseFontClicked;
-
-        resetFontButton = new Button
-        {
-            Name = "resetFontButton",
-            Text = "Reset Font",
-            AccessibleName = "Reset Font",
-            AutoSize = true,
-            MinimumSize = new Size(90, 26),
-            Margin = new Padding(0, 0, 10, 2),
-            TabIndex = 2,
-        };
-        resetFontButton.Click += OnResetFontClicked;
-
-        fontSummaryLabel = new Label
-        {
-            Name = "fontSummaryLabel",
-            AccessibleName = "Current font",
-            AutoSize = true,
-            ForeColor = SystemColors.GrayText,
-            Anchor = AnchorStyles.Left,
-            Margin = new Padding(0, 5, 0, 2),
-        };
-
-        fontFlow.Controls.Add(chooseFontButton);
-        fontFlow.Controls.Add(resetFontButton);
-        fontFlow.Controls.Add(fontSummaryLabel);
-
-        var curtainLabel = new Label
-        {
-            Name = "curtainLabel",
-            Text = "Privacy curtain:",
-            AutoSize = true,
-            Anchor = AnchorStyles.Top | AnchorStyles.Left,
-            Margin = new Padding(0, 6, 8, 4),
-        };
-
-        var curtainControlsTable = new TableLayoutPanel
-        {
-            Name = "curtainControlsTable",
-            Dock = DockStyle.Top,
-            AutoSize = true,
-            AutoSizeMode = AutoSizeMode.GrowAndShrink,
-            Size = Size.Empty,
-            ColumnCount = 1,
-            RowCount = 2,
+            Wrap = true,
+            Spacing = 5,
             Margin = new Padding(0),
             Padding = new Padding(0),
         };
-        curtainControlsTable.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
-        curtainControlsTable.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        curtainControlsTable.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        curtainButtonsRow.SuspendLayout();
 
-        var curtainButtonsFlow = new FlowLayoutPanel
-        {
-            Dock = DockStyle.Top,
-            AutoSize = true,
-            AutoSizeMode = AutoSizeMode.GrowAndShrink,
-            Size = Size.Empty,
-            FlowDirection = FlowDirection.LeftToRight,
-            WrapContents = false,
-            Margin = new Padding(0),
-            Padding = new Padding(0),
-        };
+        var curtainLabel = UiFactory.Label("Privacy curtain:");
+        curtainLabel.Name = "curtainLabel";
+        curtainLabel.MinimumSize = labelColumnMin;
 
-        chooseCurtainImageButton = new Button
-        {
-            Name = "chooseCurtainImageButton",
-            Text = "Choose Media...",
-            AccessibleName = "Choose Privacy Curtain image",
-            AutoSize = true,
-            MinimumSize = new Size(100, 26),
-            Margin = new Padding(0, 0, 6, 2),
-            TabIndex = 3,
-        };
-        chooseCurtainImageButton.Click += OnChooseCurtainImageClicked;
-
-        clearCurtainImageButton = new Button
-        {
-            Name = "clearCurtainImageButton",
-            Text = "Black Screen",
-            AccessibleName = "Use default black screen",
-            AutoSize = true,
-            MinimumSize = new Size(90, 26),
-            Margin = new Padding(0, 0, 6, 2),
-            TabIndex = 4,
-        };
-        clearCurtainImageButton.Click += OnClearCurtainImageClicked;
+        chooseCurtainImageButton = UiFactory.Button("Choose Media...", "Choose Privacy Curtain image", OnChooseCurtainImageClicked, new Size(100, 26), Padding.Empty, tabIndex: 3, name: "chooseCurtainImageButton");
+        clearCurtainImageButton = UiFactory.Button("Black Screen", "Use default black screen", OnClearCurtainImageClicked, new Size(90, 26), Padding.Empty, tabIndex: 4, name: "clearCurtainImageButton");
 
         curtainScaleComboBox = new ComboBox
         {
             Name = "curtainScaleComboBox",
             AccessibleName = "Privacy Curtain scale mode",
             DropDownStyle = ComboBoxStyle.DropDownList,
-            Width = 78,
-            Anchor = AnchorStyles.Left,
-            Margin = new Padding(0, 1, 6, 2),
+            Width = 70,
             TabIndex = 5,
         };
         curtainScaleComboBox.Items.AddRange(new object[]
@@ -308,9 +187,7 @@ public sealed partial class AppearancePage
             Name = "curtainMonitorScopeComboBox",
             AccessibleName = "Privacy Curtain monitor scope",
             DropDownStyle = ComboBoxStyle.DropDownList,
-            Width = 104,
-            Anchor = AnchorStyles.Left,
-            Margin = new Padding(0, 1, 0, 2),
+            Width = 120,
             TabIndex = 6,
         };
         curtainMonitorScopeComboBox.Items.AddRange(new object[]
@@ -320,108 +197,97 @@ public sealed partial class AppearancePage
         });
         curtainMonitorScopeComboBox.SelectedIndexChanged += OnCurtainMonitorScopeSelectedIndexChanged;
 
-        curtainVideoSoundCheckBox = new CheckBox
-        {
-            Name = "curtainVideoSoundCheckBox",
-            Text = "Video sound",
-            AccessibleName = "Play Privacy Curtain video sound",
-            AutoSize = true,
-            Anchor = AnchorStyles.Left,
-            Margin = new Padding(8, 4, 0, 2),
-            TabIndex = 7,
-        };
-        curtainVideoSoundCheckBox.CheckedChanged += OnCurtainVideoSoundCheckedChanged;
+        curtainVideoSoundCheckBox = UiFactory.CheckBox(
+            "Video sound",
+            "Play Privacy Curtain video sound",
+            OnCurtainVideoSoundCheckedChanged,
+            new Padding(4, 0, 0, 0),
+            name: "curtainVideoSoundCheckBox");
+        curtainVideoSoundCheckBox.TabIndex = 7;
         toolTip.SetToolTip(
             curtainVideoSoundCheckBox,
             "Play audio from looping .mp4/.webm Privacy Curtain videos (muted when unchecked).");
 
-        curtainImageSummaryLabel = new Label
+        curtainButtonsRow.Controls.Add(curtainLabel);
+        curtainButtonsRow.Controls.Add(chooseCurtainImageButton);
+        curtainButtonsRow.Controls.Add(clearCurtainImageButton);
+        curtainButtonsRow.Controls.Add(curtainScaleComboBox);
+        curtainButtonsRow.Controls.Add(curtainMonitorScopeComboBox);
+        curtainButtonsRow.Controls.Add(curtainVideoSoundCheckBox);
+
+        var curtainSummarySpacer = UiFactory.Label(string.Empty);
+        curtainSummarySpacer.MinimumSize = labelColumnMin;
+
+        curtainImageSummaryLabel = UiFactory.Label(
+            string.Empty,
+            foreColor: SystemColors.GrayText,
+            accessibleName: "Current Privacy Curtain background");
+        curtainImageSummaryLabel.Name = "curtainImageSummaryLabel";
+        curtainImageSummaryLabel.AutoEllipsis = true;
+
+        var curtainSummaryRow = new RowPanel
         {
-            Name = "curtainImageSummaryLabel",
-            AccessibleName = "Current Privacy Curtain background",
-            AutoSize = true,
-            AutoEllipsis = true,
-            ForeColor = SystemColors.GrayText,
-            Anchor = AnchorStyles.Left,
-            Margin = new Padding(0, 2, 0, 2),
-        };
-
-        curtainButtonsFlow.Controls.Add(chooseCurtainImageButton);
-        curtainButtonsFlow.Controls.Add(clearCurtainImageButton);
-        curtainButtonsFlow.Controls.Add(curtainScaleComboBox);
-        curtainButtonsFlow.Controls.Add(curtainMonitorScopeComboBox);
-        curtainButtonsFlow.Controls.Add(curtainVideoSoundCheckBox);
-
-        curtainControlsTable.Controls.Add(curtainButtonsFlow, 0, 0);
-        curtainControlsTable.Controls.Add(curtainImageSummaryLabel, 0, 1);
-
-        topControlsTable.Controls.Add(presetLabel, 0, 0);
-        topControlsTable.Controls.Add(presetFlow, 1, 0);
-        topControlsTable.Controls.Add(fontLabel, 0, 1);
-        topControlsTable.Controls.Add(fontFlow, 1, 1);
-        topControlsTable.Controls.Add(curtainLabel, 0, 2);
-        topControlsTable.Controls.Add(curtainControlsTable, 1, 2);
-
-        // Row 2: Two-column body (Color editor list on left, live preview card on right)
-        var bodySplit = new TableLayoutPanel
-        {
-            Dock = DockStyle.Fill,
-            ColumnCount = 2,
-            RowCount = 1,
-            Margin = new Padding(0, 0, 0, 8),
-            Padding = new Padding(0),
-        };
-        bodySplit.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 55F));
-        bodySplit.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 45F));
-        bodySplit.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
-
-        var colorsScrollPanel = new Panel
-        {
-            Dock = DockStyle.Fill,
-            AutoScroll = true,
-            BorderStyle = BorderStyle.FixedSingle,
-            Margin = new Padding(0, 0, 10, 0),
-            Padding = new Padding(8),
-            AccessibleName = "Palette color overrides",
-        };
-
-        var colorsTable = new TableLayoutPanel
-        {
-            Dock = DockStyle.Top,
-            AutoSize = true,
-            AutoSizeMode = AutoSizeMode.GrowAndShrink,
-            Size = Size.Empty,
-            ColumnCount = 4,
-            RowCount = ColorFields.Length,
+            Spacing = 6,
             Margin = new Padding(0),
             Padding = new Padding(0),
         };
-        colorsTable.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        colorsTable.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
-        colorsTable.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 36F));
-        colorsTable.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        curtainSummaryRow.SuspendLayout();
+        curtainSummaryRow.Controls.Add(curtainSummarySpacer);
+        curtainSummaryRow.Controls.Add(curtainImageSummaryLabel);
+        curtainSummaryRow.SetFillWeight(curtainImageSummaryLabel, 1f);
 
+        topControlsTable.Controls.Add(presetRow);
+        topControlsTable.Controls.Add(fontRow);
+        topControlsTable.Controls.Add(curtainButtonsRow);
+        topControlsTable.Controls.Add(curtainSummaryRow);
+
+        // Row 2: Two-column body (Color editor list on left, live preview card on right)
+        var bodySplit = new RowPanel
+        {
+            StretchHeight = true,
+            MinimumSize = new Size(360, 205),
+            Spacing = 10,
+            Margin = new Padding(0, 2, 0, 2),
+            Padding = new Padding(0),
+        };
+        bodySplit.SuspendLayout();
+
+        var colorsScrollPanel = new StackPanel
+        {
+            AutoScroll = true,
+            BorderStyle = BorderStyle.FixedSingle,
+            Spacing = 4,
+            Margin = new Padding(0),
+            Padding = new Padding(6),
+            AccessibleName = "Palette color overrides",
+        };
+        colorsScrollPanel.SuspendLayout();
+
+        var colorLabelMin = new Size(118, 0);
         var tabIndex = 3;
         for (var i = 0; i < ColorFields.Length; i++)
         {
             var field = ColorFields[i];
-            colorsTable.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
-            var label = new Label
+            var colorRow = new RowPanel
             {
-                Text = field.Label,
-                AutoSize = true,
-                Anchor = AnchorStyles.Left,
-                Margin = new Padding(0, 6, 8, 4),
+                Spacing = 4,
+                Margin = new Padding(0),
+                Padding = new Padding(0),
             };
+            colorRow.SuspendLayout();
+
+            var label = UiFactory.Label(field.Label);
+            label.MinimumSize = colorLabelMin;
+            label.Margin = Padding.Empty;
 
             var hexBox = new TextBox
             {
                 Name = $"hexTextBox_{field.Key}",
                 AccessibleName = $"{field.Label} hex color",
-                Dock = DockStyle.Fill,
                 MaxLength = 16,
-                Margin = new Padding(0, 2, 6, 4),
+                MinimumSize = new Size(66, 0),
+                Margin = Padding.Empty,
                 TabIndex = tabIndex++,
             };
 
@@ -430,23 +296,21 @@ public sealed partial class AppearancePage
                 Name = $"swatch_{field.Key}",
                 AccessibleName = $"{field.Label} color swatch",
                 BorderStyle = BorderStyle.FixedSingle,
-                Size = new Size(28, 22),
-                Anchor = AnchorStyles.Left,
-                Margin = new Padding(0, 2, 6, 4),
+                Size = new Size(22, 22),
+                Margin = Padding.Empty,
             };
             UiThemeApplier.MarkColorUnmanaged(swatch);
 
-            var pickBtn = new Button
-            {
-                Name = $"pickButton_{field.Key}",
-                Text = "Pick...",
-                AccessibleName = $"Pick {field.Label} color",
-                AutoSize = true,
-                MinimumSize = new Size(64, 24),
-                Margin = new Padding(0, 1, 0, 4),
-                TabIndex = tabIndex++,
-                Tag = field.Key,
-            };
+            var pickBtn = UiFactory.Button(
+                "Pick...",
+                $"Pick {field.Label} color",
+                (_, _) => { },
+                minSize: new Size(62, 24),
+                margin: Padding.Empty,
+                tabIndex: tabIndex++,
+                name: $"pickButton_{field.Key}");
+            pickBtn.AutoSizeMode = AutoSizeMode.GrowAndShrink;
+            pickBtn.Tag = field.Key;
 
             var rowControls = new ColorRowControls(field, hexBox, swatch, pickBtn);
             colorRows[field.Key] = rowControls;
@@ -454,53 +318,36 @@ public sealed partial class AppearancePage
             hexBox.TextChanged += (_, _) => OnColorHexTextChanged(rowControls);
             pickBtn.Click += (_, _) => OnPickColorClicked(rowControls);
 
-            colorsTable.Controls.Add(label, 0, i);
-            colorsTable.Controls.Add(hexBox, 1, i);
-            colorsTable.Controls.Add(swatch, 2, i);
-            colorsTable.Controls.Add(pickBtn, 3, i);
+            colorRow.Controls.Add(label);
+            colorRow.Controls.Add(hexBox);
+            colorRow.Controls.Add(swatch);
+            colorRow.Controls.Add(pickBtn);
+            colorRow.SetFillWeight(hexBox, 1f);
+
+            colorsScrollPanel.Controls.Add(colorRow);
         }
 
-        colorsScrollPanel.Controls.Add(colorsTable);
-
         // Live preview card
-        var previewGroup = new GroupBox
+        var previewGroup = new SectionGroupBox
         {
             Text = "Live Preview",
-            Dock = DockStyle.Fill,
-            Padding = new Padding(6, 4, 6, 6),
+            Padding = new Padding(8, 6, 8, 8),
             Margin = new Padding(0),
             AccessibleName = "Theme live preview",
         };
+        previewGroup.SuspendLayout();
 
-        previewCardPanel = new Panel
+        previewCardPanel = new StackPanel
         {
             Name = "previewCardPanel",
             AccessibleName = "Theme preview card",
-            Dock = DockStyle.Fill,
             AutoScroll = true,
             BorderStyle = BorderStyle.FixedSingle,
+            Spacing = 4,
             Padding = new Padding(8),
             Margin = new Padding(0),
         };
-
-        var previewLayout = new TableLayoutPanel
-        {
-            Dock = DockStyle.Top,
-            AutoSize = true,
-            AutoSizeMode = AutoSizeMode.GrowAndShrink,
-            Size = Size.Empty,
-            ColumnCount = 1,
-            RowCount = 6,
-            Margin = new Padding(0),
-            Padding = new Padding(0),
-        };
-        previewLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
-        previewLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        previewLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        previewLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        previewLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        previewLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        previewLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        previewCardPanel.SuspendLayout();
 
         previewTitleLabel = new Label
         {
@@ -508,7 +355,7 @@ public sealed partial class AppearancePage
             Text = "Sample Card Heading",
             Font = headerFont,
             AutoSize = true,
-            Margin = new Padding(0, 0, 0, 2),
+            Margin = new Padding(0),
         };
 
         previewBodyLabel = new Label
@@ -516,7 +363,7 @@ public sealed partial class AppearancePage
             Name = "previewBodyLabel",
             Text = "Body text uses Text on Surface.",
             AutoSize = true,
-            Margin = new Padding(0, 0, 0, 2),
+            Margin = new Padding(0),
         };
 
         previewMutedLabel = new Label
@@ -524,7 +371,7 @@ public sealed partial class AppearancePage
             Name = "previewMutedLabel",
             Text = "Helper text uses MutedText.",
             AutoSize = true,
-            Margin = new Padding(0, 0, 0, 4),
+            Margin = new Padding(0),
         };
 
         previewWarningLabel = new Label
@@ -532,19 +379,17 @@ public sealed partial class AppearancePage
             Name = "previewWarningLabel",
             Text = "Warning banner sample",
             AutoSize = true,
+            Dock = DockStyle.Fill,
             Margin = new Padding(0),
         };
 
-        previewWarningPanel = new Panel
+        previewWarningPanel = new BannerPanel
         {
             Name = "previewWarningPanel",
-            Dock = DockStyle.Top,
-            AutoSize = true,
-            AutoSizeMode = AutoSizeMode.GrowAndShrink,
-            Size = Size.Empty,
+            AutoSize = false,
             BorderStyle = BorderStyle.FixedSingle,
             Padding = new Padding(8, 3, 8, 3),
-            Margin = new Padding(0, 0, 0, 4),
+            Margin = new Padding(0),
         };
         previewWarningPanel.Controls.Add(previewWarningLabel);
 
@@ -553,19 +398,17 @@ public sealed partial class AppearancePage
             Name = "previewErrorLabel",
             Text = "Error banner sample",
             AutoSize = true,
+            Dock = DockStyle.Fill,
             Margin = new Padding(0),
         };
 
-        previewErrorPanel = new Panel
+        previewErrorPanel = new BannerPanel
         {
             Name = "previewErrorPanel",
-            Dock = DockStyle.Top,
-            AutoSize = true,
-            AutoSizeMode = AutoSizeMode.GrowAndShrink,
-            Size = Size.Empty,
+            AutoSize = false,
             BorderStyle = BorderStyle.FixedSingle,
             Padding = new Padding(8, 3, 8, 3),
-            Margin = new Padding(0, 0, 0, 4),
+            Margin = new Padding(0),
         };
         previewErrorPanel.Controls.Add(previewErrorLabel);
 
@@ -576,101 +419,48 @@ public sealed partial class AppearancePage
             AutoSize = true,
             BorderStyle = BorderStyle.FixedSingle,
             Padding = new Padding(8, 3, 8, 3),
-            Margin = new Padding(0),
+            Margin = new Padding(0, 2, 0, 0),
         };
 
-        previewLayout.Controls.Add(previewTitleLabel, 0, 0);
-        previewLayout.Controls.Add(previewBodyLabel, 0, 1);
-        previewLayout.Controls.Add(previewMutedLabel, 0, 2);
-        previewLayout.Controls.Add(previewWarningPanel, 0, 3);
-        previewLayout.Controls.Add(previewErrorPanel, 0, 4);
-        previewLayout.Controls.Add(previewAccentBadge, 0, 5);
-        previewCardPanel.Controls.Add(previewLayout);
+        previewCardPanel.Controls.Add(previewTitleLabel);
+        previewCardPanel.Controls.Add(previewBodyLabel);
+        previewCardPanel.Controls.Add(previewMutedLabel);
+        previewCardPanel.Controls.Add(previewWarningPanel);
+        previewCardPanel.Controls.Add(previewErrorPanel);
+        previewCardPanel.Controls.Add(previewAccentBadge);
         previewGroup.Controls.Add(previewCardPanel);
 
         UiThemeApplier.MarkColorUnmanaged(previewCardPanel, includeChildren: true);
         UiThemeApplier.MarkFontUnmanaged(previewCardPanel, includeChildren: true);
 
-        bodySplit.Controls.Add(colorsScrollPanel, 0, 0);
-        bodySplit.Controls.Add(previewGroup, 1, 0);
+        bodySplit.Controls.Add(colorsScrollPanel);
+        bodySplit.Controls.Add(previewGroup);
+        bodySplit.SetFillWeight(colorsScrollPanel, 0.60f);
+        bodySplit.SetFillWeight(previewGroup, 0.40f);
 
         // Row 3: theme.json actions and status
-        var footerPanel = new TableLayoutPanel
+        var footerPanel = new StackPanel
         {
             Name = "footerPanel",
-            Dock = DockStyle.Top,
-            AutoSize = true,
-            AutoSizeMode = AutoSizeMode.GrowAndShrink,
-            Size = Size.Empty,
-            ColumnCount = 1,
-            RowCount = 3,
+            Spacing = 3,
             Margin = new Padding(0),
             Padding = new Padding(0),
         };
-        footerPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
-        footerPanel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        footerPanel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        footerPanel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        footerPanel.SuspendLayout();
 
-        var actionsFlow = new FlowLayoutPanel
+        var actionsRow = new RowPanel
         {
-            Dock = DockStyle.Top,
-            AutoSize = true,
-            AutoSizeMode = AutoSizeMode.GrowAndShrink,
-            Size = Size.Empty,
-            FlowDirection = FlowDirection.LeftToRight,
-            WrapContents = false,
-            Margin = new Padding(0, 0, 0, 2),
+            Wrap = true,
+            Spacing = 6,
+            Margin = new Padding(0),
             Padding = new Padding(0),
         };
+        actionsRow.SuspendLayout();
 
-        resetToSystemButton = new Button
-        {
-            Name = "resetToSystemButton",
-            Text = "Reset to System",
-            AccessibleName = "Reset to System",
-            AutoSize = true,
-            MinimumSize = new Size(112, 26),
-            Margin = new Padding(0, 0, 6, 4),
-            TabIndex = tabIndex++,
-        };
-        resetToSystemButton.Click += OnResetToSystemClicked;
-
-        openThemeFileButton = new Button
-        {
-            Name = "openThemeFileButton",
-            Text = "Open theme.json",
-            AccessibleName = "Open theme.json",
-            AutoSize = true,
-            MinimumSize = new Size(112, 26),
-            Margin = new Padding(0, 0, 6, 4),
-            TabIndex = tabIndex++,
-        };
-        openThemeFileButton.Click += OnOpenThemeFileClicked;
-
-        reloadThemeFileButton = new Button
-        {
-            Name = "reloadThemeFileButton",
-            Text = "Reload theme.json",
-            AccessibleName = "Reload theme.json",
-            AutoSize = true,
-            MinimumSize = new Size(120, 26),
-            Margin = new Padding(0, 0, 6, 4),
-            TabIndex = tabIndex++,
-        };
-        reloadThemeFileButton.Click += OnReloadThemeFileClicked;
-
-        shareMirrorButton = new Button
-        {
-            Name = "shareMirrorButton",
-            Text = "Share Mirror",
-            AccessibleName = "Toggle Share Mirror window",
-            AutoSize = true,
-            MinimumSize = new Size(96, 26),
-            Margin = new Padding(0, 0, 6, 4),
-            TabIndex = tabIndex++,
-        };
-        shareMirrorButton.Click += OnShareMirrorClicked;
+        resetToSystemButton = UiFactory.Button("Reset to System", "Reset to System", OnResetToSystemClicked, new Size(112, 26), Padding.Empty, tabIndex: tabIndex++, name: "resetToSystemButton");
+        openThemeFileButton = UiFactory.Button("Open theme.json", "Open theme.json", OnOpenThemeFileClicked, new Size(112, 26), Padding.Empty, tabIndex: tabIndex++, name: "openThemeFileButton");
+        reloadThemeFileButton = UiFactory.Button("Reload theme.json", "Reload theme.json", OnReloadThemeFileClicked, new Size(120, 26), Padding.Empty, tabIndex: tabIndex++, name: "reloadThemeFileButton");
+        shareMirrorButton = UiFactory.Button("Share Mirror", "Toggle Share Mirror window", OnShareMirrorClicked, new Size(96, 26), Padding.Empty, tabIndex: tabIndex++, name: "shareMirrorButton");
         toolTip.SetToolTip(
             shareMirrorButton,
             "Share this mirror window in Discord, Zoom, Teams, or Meet so Privacy Curtain covers only what viewers see.");
@@ -681,9 +471,7 @@ public sealed partial class AppearancePage
             AccessibleName = "Share Mirror monitor",
             DropDownStyle = ComboBoxStyle.DropDownList,
             DisplayMember = nameof(ShareMirrorMonitorChoice.Label),
-            Width = 132,
-            Anchor = AnchorStyles.Left,
-            Margin = new Padding(0, 1, 0, 4),
+            Width = 176,
             TabIndex = tabIndex++,
         };
         shareMirrorMonitorComboBox.SelectedIndexChanged += OnShareMirrorMonitorSelectedIndexChanged;
@@ -691,11 +479,11 @@ public sealed partial class AppearancePage
             shareMirrorMonitorComboBox,
             "Choose which display the Share Mirror window captures.");
 
-        actionsFlow.Controls.Add(resetToSystemButton);
-        actionsFlow.Controls.Add(openThemeFileButton);
-        actionsFlow.Controls.Add(reloadThemeFileButton);
-        actionsFlow.Controls.Add(shareMirrorButton);
-        actionsFlow.Controls.Add(shareMirrorMonitorComboBox);
+        actionsRow.Controls.Add(resetToSystemButton);
+        actionsRow.Controls.Add(openThemeFileButton);
+        actionsRow.Controls.Add(reloadThemeFileButton);
+        actionsRow.Controls.Add(shareMirrorButton);
+        actionsRow.Controls.Add(shareMirrorMonitorComboBox);
 
         themePathLabel = new Label
         {
@@ -705,9 +493,8 @@ public sealed partial class AppearancePage
             ForeColor = SystemColors.GrayText,
             AutoSize = false,
             AutoEllipsis = true,
-            Height = 20,
-            Anchor = AnchorStyles.Left | AnchorStyles.Right,
-            Margin = new Padding(0, 0, 0, 2),
+            Height = 18,
+            Margin = new Padding(0),
         };
 
         statusLabel = new Label
@@ -718,23 +505,23 @@ public sealed partial class AppearancePage
             ForeColor = SystemColors.GrayText,
             AutoSize = false,
             AutoEllipsis = true,
-            Height = 20,
-            Anchor = AnchorStyles.Left | AnchorStyles.Right,
+            Height = 18,
             Margin = new Padding(0),
         };
 
-        footerPanel.Controls.Add(actionsFlow, 0, 0);
-        footerPanel.Controls.Add(themePathLabel, 0, 1);
-        footerPanel.Controls.Add(statusLabel, 0, 2);
+        footerPanel.Controls.Add(actionsRow);
+        footerPanel.Controls.Add(themePathLabel);
+        footerPanel.Controls.Add(statusLabel);
 
-        rootLayout.Controls.Add(headerPanel, 0, 0);
-        rootLayout.Controls.Add(topControlsTable, 0, 1);
-        rootLayout.Controls.Add(bodySplit, 0, 2);
-        rootLayout.Controls.Add(footerPanel, 0, 3);
+        rootLayout.Controls.Add(headerPanel);
+        rootLayout.Controls.Add(topControlsTable);
+        rootLayout.Controls.Add(bodySplit);
+        rootLayout.Controls.Add(footerPanel);
+        rootLayout.FillChild = bodySplit;
 
         Controls.Add(rootLayout);
 
-        ResumeLayout(performLayout: true);
+        UiFactory.ResumeLayoutRecursive(this, performLayout: false);
 
         this.services.ShareMirrorChanged += OnHostShareMirrorChanged;
         ExecuteLoad(() => SyncControlsFromTheme(CurrentTheme));

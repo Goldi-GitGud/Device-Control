@@ -17,23 +17,12 @@ public static class IpcJson
         MaxDepth = IpcProtocol.MaxJsonDepth,
     };
 
-    private static JsonSerializerOptions CreateOptions() =>
-        new()
-        {
-            PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-            PropertyNameCaseInsensitive = false,
-            UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
-            // A duplicated member is an ambiguity, not a convenience: which of the two
-            // "operation" values did the sender mean? Reject it instead of trusting the last.
-            AllowDuplicateProperties = false,
-            DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
-            WriteIndented = false,
-            ReadCommentHandling = JsonCommentHandling.Disallow,
-            AllowTrailingCommas = false,
-            MaxDepth = IpcProtocol.MaxJsonDepth,
-            Converters =
-            {
-                new JsonStringEnumConverter(JsonNamingPolicy.CamelCase, allowIntegerValues: false),
-            },
-        };
+    private static JsonSerializerOptions CreateOptions()
+    {
+        var options = JsonDefaults.CreateStrictOptions(camelCaseEnums: true);
+        // Reject duplicated members instead of silently trusting the last value.
+        options.AllowDuplicateProperties = false;
+        options.MaxDepth = IpcProtocol.MaxJsonDepth;
+        return options;
+    }
 }

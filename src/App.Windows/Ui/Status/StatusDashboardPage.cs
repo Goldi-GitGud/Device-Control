@@ -37,6 +37,7 @@ public sealed class StatusDashboardPage : SettingsPageBase
         AutoScaleMode = AutoScaleMode.Dpi;
         BackColor = SystemColors.Control;
         ForeColor = SystemColors.ControlText;
+        UiFactory.EnableDoubleBuffering(this);
 
         titleFont = new Font(Font, FontStyle.Bold);
         familyNameFont = new Font(Font.FontFamily, Font.Size + 0.5F, FontStyle.Bold);
@@ -44,105 +45,77 @@ public sealed class StatusDashboardPage : SettingsPageBase
 
         SuspendLayout();
 
-        var rootLayout = new TableLayoutPanel
+        var rootLayout = new StackPanel
         {
             Dock = DockStyle.Fill,
-            ColumnCount = 1,
-            RowCount = 3,
+            Spacing = 6,
             Margin = new Padding(0),
             Padding = new Padding(0),
         };
-        rootLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
-        rootLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        rootLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
-        rootLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        rootLayout.SuspendLayout();
 
-        var headerLayout = new TableLayoutPanel
+        var headerLayout = new StackPanel
         {
-            Dock = DockStyle.Fill,
-            AutoSize = true,
-            AutoSizeMode = AutoSizeMode.GrowAndShrink,
-            ColumnCount = 1,
-            RowCount = 4,
-            Margin = new Padding(0, 0, 0, 8),
-            Padding = new Padding(0),
-        };
-        headerLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
-        headerLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        headerLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        headerLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        headerLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-
-        var titleLabel = new Label
-        {
-            Text = "Device Status",
-            Font = titleFont,
-            AutoSize = true,
+            Spacing = 4,
             Margin = new Padding(0, 0, 0, 2),
-            AccessibleName = "Device Status",
+            Padding = new Padding(0),
         };
+        headerLayout.SuspendLayout();
 
-        var subtitleLabel = new Label
-        {
-            Text = "Displays verified device states from post-action readback. Families start as Unknown until an action runs in this session.",
-            ForeColor = SystemColors.GrayText,
-            AutoSize = true,
-            Margin = new Padding(0, 0, 0, 8),
-        };
+        var titleLabel = UiFactory.Label(
+            "Device Status",
+            font: titleFont,
+            margin: new Padding(0, 0, 0, 2),
+            accessibleName: "Device Status");
 
-        var globalActionsFlow = new FlowLayoutPanel
+        var subtitleLabel = UiFactory.Label(
+            "Displays verified device states from post-action readback. Families start as Unknown until an action runs in this session.",
+            foreColor: SystemColors.GrayText,
+            margin: new Padding(0, 0, 0, 4));
+
+        var globalActionsRow = new RowPanel
         {
-            Dock = DockStyle.Fill,
-            AutoSize = true,
-            AutoSizeMode = AutoSizeMode.GrowAndShrink,
-            FlowDirection = FlowDirection.LeftToRight,
-            WrapContents = true,
+            Spacing = 8,
             Margin = new Padding(0),
             Padding = new Padding(0),
         };
+        globalActionsRow.SuspendLayout();
 
         var tabIndex = 0;
 
-        panicAllButton = new Button
-        {
-            Name = "panicAllButton",
-            Text = "Lockdown All",
-            AccessibleName = "Lockdown All",
-            AutoSize = true,
-            MinimumSize = new Size(96, 28),
-            TabIndex = tabIndex++,
-            Margin = new Padding(0, 0, 8, 4),
-            Tag = ConfigActionCatalog.PanicAll,
-        };
-        panicAllButton.Click += OnActionButtonClicked;
+        panicAllButton = UiFactory.Button(
+            "Lockdown All",
+            "Lockdown All",
+            OnActionButtonClicked,
+            new Size(96, 28),
+            new Padding(0),
+            tabIndex: tabIndex++,
+            name: "panicAllButton");
+        panicAllButton.Tag = ConfigActionCatalog.PanicAll;
         actionButtons.Add(panicAllButton);
 
-        restoreAllButton = new Button
-        {
-            Name = "restoreAllButton",
-            Text = "End Lockdown / Restore All",
-            AccessibleName = "End Lockdown / Restore All",
-            AutoSize = true,
-            MinimumSize = new Size(148, 28),
-            TabIndex = tabIndex++,
-            Margin = new Padding(0, 0, 12, 4),
-        };
-        restoreAllButton.Click += OnRestoreAllClicked;
+        restoreAllButton = UiFactory.Button(
+            "End Lockdown / Restore All",
+            "End Lockdown / Restore All",
+            OnRestoreAllClicked,
+            new Size(148, 28),
+            new Padding(0),
+            tabIndex: tabIndex++,
+            name: "restoreAllButton");
         actionButtons.Add(restoreAllButton);
 
-        lastPanicLabel = new Label
-        {
-            Name = "lastPanicLabel",
-            AccessibleName = "Last lockdown summary",
-            AutoSize = true,
-            ForeColor = SystemColors.GrayText,
-            Margin = new Padding(0, 6, 0, 4),
-            Visible = false,
-        };
+        lastPanicLabel = UiFactory.Label(
+            string.Empty,
+            foreColor: SystemColors.GrayText,
+            margin: new Padding(4, 0, 0, 0),
+            accessibleName: "Last lockdown summary");
+        lastPanicLabel.Name = "lastPanicLabel";
+        lastPanicLabel.Visible = false;
 
-        globalActionsFlow.Controls.Add(panicAllButton);
-        globalActionsFlow.Controls.Add(restoreAllButton);
-        globalActionsFlow.Controls.Add(lastPanicLabel);
+        globalActionsRow.Controls.Add(panicAllButton);
+        globalActionsRow.Controls.Add(restoreAllButton);
+        globalActionsRow.Controls.Add(lastPanicLabel);
+        globalActionsRow.SetFillWeight(lastPanicLabel, 1f);
 
         var portableModeBanner = new Label
         {
@@ -152,55 +125,34 @@ public sealed class StatusDashboardPage : SettingsPageBase
                 "Portable mode is active (no Windows service). Settings, themes, and logs are saved in the data\\ folder beside the executable. " +
                 "Microphone mute, Bluetooth toggle, Privacy Curtain, and local profiles work normally; cameras, WiFi, and Ethernet require the installed Windows service.",
             AutoSize = true,
-            MaximumSize = new Size(620, 0),
             BorderStyle = BorderStyle.FixedSingle,
             Padding = new Padding(8, 6, 8, 6),
-            Margin = new Padding(0, 6, 0, 2),
+            Margin = new Padding(0, 4, 0, 2),
             Visible = services.IsPortableMode,
         };
         UiThemeApplier.UpdateSemanticColors(portableModeBanner, SystemColors.Info, SystemColors.InfoText);
-        headerLayout.SizeChanged += (_, _) =>
-        {
-            var available = Math.Max(320, headerLayout.ClientSize.Width - portableModeBanner.Margin.Horizontal);
-            portableModeBanner.MaximumSize = new Size(available, 0);
-        };
 
-        headerLayout.Controls.Add(titleLabel, 0, 0);
-        headerLayout.Controls.Add(subtitleLabel, 0, 1);
-        headerLayout.Controls.Add(globalActionsFlow, 0, 2);
-        headerLayout.Controls.Add(portableModeBanner, 0, 3);
+        headerLayout.Controls.Add(titleLabel);
+        headerLayout.Controls.Add(subtitleLabel);
+        headerLayout.Controls.Add(globalActionsRow);
+        headerLayout.Controls.Add(portableModeBanner);
 
-        var cardsScrollHost = new Panel
+        var cardsScrollHost = new StackPanel
         {
-            Dock = DockStyle.Fill,
             AutoScroll = true,
-            Margin = new Padding(0),
-            Padding = new Padding(0),
-            AccessibleName = "Device family status list",
-        };
-
-        var cardsTable = new TableLayoutPanel
-        {
-            Dock = DockStyle.Top,
-            AutoSize = true,
-            AutoSizeMode = AutoSizeMode.GrowAndShrink,
-            ColumnCount = 1,
-            RowCount = ActionStatusSnapshot.V1Families.Count,
+            Spacing = 6,
             Margin = new Padding(0),
             Padding = new Padding(0, 0, 4, 0),
+            AccessibleName = "Device family status list",
         };
-        cardsTable.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+        cardsScrollHost.SuspendLayout();
 
-        for (var i = 0; i < ActionStatusSnapshot.V1Families.Count; i++)
+        foreach (var family in ActionStatusSnapshot.V1Families)
         {
-            var family = ActionStatusSnapshot.V1Families[i];
-            cardsTable.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             var rowControls = CreateFamilyRow(family, ref tabIndex);
             familyRows[family] = rowControls;
-            cardsTable.Controls.Add(rowControls.CardPanel, 0, i);
+            cardsScrollHost.Controls.Add(rowControls.CardPanel);
         }
-
-        cardsScrollHost.Controls.Add(cardsTable);
 
         statusStripLabel = new ToolStripStatusLabel
         {
@@ -215,19 +167,19 @@ public sealed class StatusDashboardPage : SettingsPageBase
         {
             Name = "statusStrip",
             AccessibleName = "Status strip",
-            Dock = DockStyle.Fill,
             SizingGrip = false,
-            Margin = new Padding(0, 8, 0, 0),
+            Margin = new Padding(0, 2, 0, 0),
         };
         statusStrip.Items.Add(statusStripLabel);
 
-        rootLayout.Controls.Add(headerLayout, 0, 0);
-        rootLayout.Controls.Add(cardsScrollHost, 0, 1);
-        rootLayout.Controls.Add(statusStrip, 0, 2);
+        rootLayout.Controls.Add(headerLayout);
+        rootLayout.Controls.Add(cardsScrollHost);
+        rootLayout.Controls.Add(statusStrip);
+        rootLayout.FillChild = cardsScrollHost;
 
         Controls.Add(rootLayout);
 
-        ResumeLayout(performLayout: true);
+        UiFactory.ResumeLayoutRecursive(this, performLayout: false);
 
         this.services.StatusTracker.Changed += OnStatusTrackerChanged;
         RenderSnapshot(this.services.StatusTracker.GetSnapshot());
@@ -388,166 +340,116 @@ public sealed class StatusDashboardPage : SettingsPageBase
 
     private FamilyRowControls CreateFamilyRow(ConfigDeviceKind family, ref int tabIndex)
     {
-        var cardPanel = new Panel
+        var cardPanel = new RowPanel
         {
             Name = $"familyCard_{family}",
             AccessibleName = $"{FormatFamilyDisplayName(family)} status",
-            Dock = DockStyle.Fill,
-            AutoSize = true,
-            AutoSizeMode = AutoSizeMode.GrowAndShrink,
             BorderStyle = BorderStyle.FixedSingle,
             BackColor = SystemColors.Window,
             ForeColor = SystemColors.WindowText,
-            Padding = new Padding(10, 8, 10, 8),
-            Margin = new Padding(0, 0, 0, 8),
-        };
-
-        var rowLayout = new TableLayoutPanel
-        {
-            Dock = DockStyle.Fill,
-            AutoSize = true,
-            AutoSizeMode = AutoSizeMode.GrowAndShrink,
-            ColumnCount = 2,
-            RowCount = 1,
-            Margin = new Padding(0),
-            Padding = new Padding(0),
-            BackColor = SystemColors.Window,
-        };
-        rowLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
-        rowLayout.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        rowLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-
-        var infoLayout = new TableLayoutPanel
-        {
-            Dock = DockStyle.Fill,
-            AutoSize = true,
-            AutoSizeMode = AutoSizeMode.GrowAndShrink,
-            ColumnCount = 1,
-            RowCount = 3,
-            Margin = new Padding(0),
-            Padding = new Padding(0),
-            BackColor = SystemColors.Window,
-        };
-        infoLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
-        infoLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        infoLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        infoLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-
-        var headerFlow = new FlowLayoutPanel
-        {
-            Dock = DockStyle.Fill,
-            AutoSize = true,
-            AutoSizeMode = AutoSizeMode.GrowAndShrink,
-            FlowDirection = FlowDirection.LeftToRight,
-            WrapContents = true,
-            Margin = new Padding(0, 0, 0, 4),
-            Padding = new Padding(0),
-            BackColor = SystemColors.Window,
-        };
-
-        var familyLabel = new Label
-        {
-            Name = $"familyLabel_{family}",
-            Text = FormatFamilyDisplayName(family),
-            Font = familyNameFont,
-            AutoSize = true,
-            Margin = new Padding(0, 2, 8, 0),
-        };
-
-        var stateBadge = new Label
-        {
-            Name = $"stateBadge_{family}",
-            AccessibleName = $"{family} verified state",
-            Font = badgeFont,
-            AutoSize = true,
-            BorderStyle = BorderStyle.FixedSingle,
-            Padding = new Padding(6, 2, 6, 2),
-            Margin = new Padding(0, 0, 8, 0),
-            TextAlign = ContentAlignment.MiddleCenter,
-        };
-
-        var mechanismLabel = new Label
-        {
-            Name = $"mechanismLabel_{family}",
-            AccessibleName = $"{family} mechanism",
-            AutoSize = true,
-            ForeColor = SystemColors.GrayText,
-            Margin = new Padding(0, 3, 0, 0),
-        };
-
-        headerFlow.Controls.Add(familyLabel);
-        headerFlow.Controls.Add(stateBadge);
-        headerFlow.Controls.Add(mechanismLabel);
-
-        var resultLabel = new Label
-        {
-            Name = $"resultLabel_{family}",
-            AccessibleName = $"{family} last result",
-            AutoSize = true,
-            Dock = DockStyle.Fill,
-            Margin = new Padding(0, 0, 0, 2),
-        };
-
-        var metaFlow = new FlowLayoutPanel
-        {
-            Dock = DockStyle.Fill,
-            AutoSize = true,
-            AutoSizeMode = AutoSizeMode.GrowAndShrink,
-            FlowDirection = FlowDirection.LeftToRight,
-            WrapContents = true,
-            Margin = new Padding(0),
-            Padding = new Padding(0),
-            BackColor = SystemColors.Window,
-        };
-
-        var updatedAtLabel = new Label
-        {
-            Name = $"updatedAtLabel_{family}",
-            AccessibleName = $"{family} updated at",
-            AutoSize = true,
-            ForeColor = SystemColors.GrayText,
-            Margin = new Padding(0, 0, 14, 0),
-        };
-
-        var durationLabel = new Label
-        {
-            Name = $"durationLabel_{family}",
-            AccessibleName = $"{family} duration",
-            AutoSize = true,
-            ForeColor = SystemColors.GrayText,
+            Padding = new Padding(12, 8, 12, 8),
+            Spacing = 12,
             Margin = new Padding(0),
         };
+        cardPanel.SuspendLayout();
 
-        metaFlow.Controls.Add(updatedAtLabel);
-        metaFlow.Controls.Add(durationLabel);
-
-        infoLayout.Controls.Add(headerFlow, 0, 0);
-        infoLayout.Controls.Add(resultLabel, 0, 1);
-        infoLayout.Controls.Add(metaFlow, 0, 2);
-
-        var buttonFlow = new FlowLayoutPanel
+        var leftStack = new StackPanel
         {
-            AutoSize = true,
-            AutoSizeMode = AutoSizeMode.GrowAndShrink,
-            FlowDirection = FlowDirection.LeftToRight,
-            WrapContents = false,
-            Anchor = AnchorStyles.Top | AnchorStyles.Right,
-            Margin = new Padding(8, 0, 0, 0),
-            Padding = new Padding(0),
             BackColor = SystemColors.Window,
+            Spacing = 3,
+            Margin = new Padding(0),
+            Padding = new Padding(0),
         };
+        leftStack.SuspendLayout();
 
-        var offButton = CreateDeviceActionButton(family, ConfigActionVerb.Off, "Off", ref tabIndex, new Padding(0, 0, 6, 0));
-        var onButton = CreateDeviceActionButton(family, ConfigActionVerb.On, "On", ref tabIndex, new Padding(0, 0, 6, 0));
-        var toggleButton = CreateDeviceActionButton(family, ConfigActionVerb.Toggle, "Toggle", ref tabIndex, new Padding(0));
+        var headerRow = new RowPanel
+        {
+            BackColor = SystemColors.Window,
+            Wrap = true,
+            Spacing = 8,
+            Margin = new Padding(0),
+            Padding = new Padding(0),
+        };
+        headerRow.SuspendLayout();
 
-        buttonFlow.Controls.Add(offButton);
-        buttonFlow.Controls.Add(onButton);
-        buttonFlow.Controls.Add(toggleButton);
+        var familyLabel = UiFactory.Label(
+            FormatFamilyDisplayName(family),
+            font: familyNameFont);
+        familyLabel.Name = $"familyLabel_{family}";
 
-        rowLayout.Controls.Add(infoLayout, 0, 0);
-        rowLayout.Controls.Add(buttonFlow, 1, 0);
-        cardPanel.Controls.Add(rowLayout);
+        var stateBadge = UiFactory.Label(
+            string.Empty,
+            font: badgeFont,
+            accessibleName: $"{family} verified state");
+        stateBadge.Name = $"stateBadge_{family}";
+        stateBadge.BorderStyle = BorderStyle.FixedSingle;
+        stateBadge.Padding = new Padding(6, 2, 6, 2);
+        stateBadge.TextAlign = ContentAlignment.MiddleCenter;
+
+        var mechanismLabel = UiFactory.Label(
+            string.Empty,
+            foreColor: SystemColors.GrayText,
+            accessibleName: $"{family} mechanism");
+        mechanismLabel.Name = $"mechanismLabel_{family}";
+
+        headerRow.Controls.Add(familyLabel);
+        headerRow.Controls.Add(stateBadge);
+        headerRow.Controls.Add(mechanismLabel);
+
+        var resultLabel = UiFactory.Label(
+            string.Empty,
+            accessibleName: $"{family} last result");
+        resultLabel.Name = $"resultLabel_{family}";
+
+        var metaRow = new RowPanel
+        {
+            BackColor = SystemColors.Window,
+            Wrap = true,
+            Spacing = 14,
+            Margin = new Padding(0),
+            Padding = new Padding(0),
+        };
+        metaRow.SuspendLayout();
+
+        var updatedAtLabel = UiFactory.Label(
+            string.Empty,
+            foreColor: SystemColors.GrayText,
+            accessibleName: $"{family} updated at");
+        updatedAtLabel.Name = $"updatedAtLabel_{family}";
+
+        var durationLabel = UiFactory.Label(
+            string.Empty,
+            foreColor: SystemColors.GrayText,
+            accessibleName: $"{family} duration");
+        durationLabel.Name = $"durationLabel_{family}";
+
+        metaRow.Controls.Add(updatedAtLabel);
+        metaRow.Controls.Add(durationLabel);
+
+        leftStack.Controls.Add(headerRow);
+        leftStack.Controls.Add(resultLabel);
+        leftStack.Controls.Add(metaRow);
+
+        var buttonRow = new RowPanel
+        {
+            BackColor = SystemColors.Window,
+            Spacing = 6,
+            Margin = new Padding(0),
+            Padding = new Padding(0),
+        };
+        buttonRow.SuspendLayout();
+
+        var offButton = CreateDeviceActionButton(family, ConfigActionVerb.Off, "Off", ref tabIndex, Padding.Empty);
+        var onButton = CreateDeviceActionButton(family, ConfigActionVerb.On, "On", ref tabIndex, Padding.Empty);
+        var toggleButton = CreateDeviceActionButton(family, ConfigActionVerb.Toggle, "Toggle", ref tabIndex, Padding.Empty);
+
+        buttonRow.Controls.Add(offButton);
+        buttonRow.Controls.Add(onButton);
+        buttonRow.Controls.Add(toggleButton);
+
+        cardPanel.Controls.Add(leftStack);
+        cardPanel.Controls.Add(buttonRow);
+        cardPanel.SetFillWeight(leftStack, 1f);
 
         return new FamilyRowControls(
             cardPanel,
@@ -656,7 +558,11 @@ public sealed class StatusDashboardPage : SettingsPageBase
         }
         finally
         {
-            ResumeLayout(performLayout: true);
+            ResumeLayout(performLayout: false);
+            if (Parent is not null)
+            {
+                UiFactory.PerformLayoutRecursive(this);
+            }
         }
     }
 

@@ -370,9 +370,9 @@ public sealed class AppearancePageTests
             hostForm.PerformLayout();
             page.PerformLayout();
 
-            var headerPanel = FindControl<TableLayoutPanel>(page, "headerPanel");
-            var topControlsTable = FindControl<TableLayoutPanel>(page, "topControlsTable");
-            var footerPanel = FindControl<TableLayoutPanel>(page, "footerPanel");
+            var headerPanel = FindControl<Control>(page, "headerPanel");
+            var topControlsTable = FindControl<Control>(page, "topControlsTable");
+            var footerPanel = FindControl<Control>(page, "footerPanel");
             var curtainLabel = FindControl<Label>(page, "curtainLabel");
             var chooseCurtainButton = FindControl<Button>(page, "chooseCurtainImageButton");
             var previewCard = FindControl<Panel>(page, "previewCardPanel");

@@ -50,18 +50,15 @@ public sealed partial class PanicPage : SettingsPageBase
 
     private readonly ISettingsHostServices services;
     private readonly Dictionary<ConfigPanicCategory, CheckBox> categoryCheckBoxes = new();
-    private readonly List<Label> wrappingLabels = new();
     private readonly HashSet<ConfigPanicCategory> loadedCategories = new();
     private readonly List<ConfigProfile> loadedProfiles = new();
     private readonly List<ConfigProfile> profiles = new();
     private readonly HashSet<string> existingActionIds = new(StringComparer.Ordinal);
     private readonly Font headingFont;
 
-    private readonly Label introLabel;
+    private readonly StackPanel rootLayout;
     private readonly Panel connectivityWarningBanner;
-    private readonly Label connectivityWarningLabel;
     private readonly Panel emptySelectionBanner;
-    private readonly Label emptySelectionLabel;
     private readonly Button resetDefaultsButton;
 
     private ListView profilesListView = null!;
@@ -86,121 +83,64 @@ public sealed partial class PanicPage : SettingsPageBase
         ArgumentNullException.ThrowIfNull(services);
 
         this.services = services;
-        AutoScroll = true;
         headingFont = new Font(Font, FontStyle.Bold);
+        UiFactory.EnableDoubleBuffering(this);
 
         SuspendLayout();
 
-        var rootLayout = new TableLayoutPanel
+        rootLayout = new StackPanel
         {
-            Dock = DockStyle.Top,
-            AutoSize = true,
-            AutoSizeMode = AutoSizeMode.GrowAndShrink,
-            Size = Size.Empty,
-            ColumnCount = 1,
-            RowCount = 8,
-            Margin = new Padding(0),
-            Padding = new Padding(0),
-        };
-        rootLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
-
-        var titleLabel = new Label
-        {
-            Text = "Lockdown Membership",
-            Font = headingFont,
-            AutoSize = true,
-            Margin = new Padding(0, 0, 0, 4),
-            AccessibleName = "Lockdown section heading",
-        };
-        rootLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        rootLayout.Controls.Add(titleLabel, 0, 0);
-
-        introLabel = new Label
-        {
-            Text = "Select the device families turned off when Lockdown runs. Recorded devices are restored by End Lockdown / Restore All, when the app exits cleanly, or automatically by the LocalSystem service after a crash or reboot.",
-            AutoSize = true,
-            Margin = new Padding(0, 0, 0, 10),
-            AccessibleName = "Lockdown section description",
-        };
-        wrappingLabels.Add(introLabel);
-        rootLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        rootLayout.Controls.Add(introLabel, 0, 1);
-
-        connectivityWarningLabel = new Label
-        {
-            Text = "Warning: Including WiFi or Ethernet will cut active network connectivity when Lockdown runs. Use End Lockdown / Restore All or exit the app cleanly so the LocalSystem service restores your network adapters.",
-            AutoSize = true,
             Dock = DockStyle.Fill,
+            AutoScroll = true,
+            Spacing = 10,
             Margin = new Padding(0),
-            BackColor = SystemColors.Info,
-            ForeColor = SystemColors.InfoText,
-            AccessibleName = "Connectivity warning message",
+            Padding = new Padding(0, 0, 4, 0),
         };
+        rootLayout.SuspendLayout();
+
+        var titleLabel = UiFactory.Label(
+            "Lockdown Membership",
+            font: headingFont,
+            margin: new Padding(0, 0, 0, 2),
+            accessibleName: "Lockdown section heading");
+        rootLayout.Controls.Add(titleLabel);
+
+        var introLabel = UiFactory.Label(
+            "Select the device families turned off when Lockdown runs. Recorded devices are restored by End Lockdown / Restore All, when the app exits cleanly, or automatically by the LocalSystem service after a crash or reboot.",
+            margin: new Padding(0),
+            accessibleName: "Lockdown section description");
+        rootLayout.Controls.Add(introLabel);
+
         connectivityWarningBanner = CreateBannerPanel(
             name: "connectivityWarningBanner",
             accessibleName: "Connectivity warning banner",
-            label: connectivityWarningLabel);
-        rootLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        rootLayout.Controls.Add(connectivityWarningBanner, 0, 2);
+            text: "Warning: Including WiFi or Ethernet will cut active network connectivity when Lockdown runs. Use End Lockdown / Restore All or exit the app cleanly so the LocalSystem service restores your network adapters.",
+            labelAccessibleName: "Connectivity warning message");
+        rootLayout.Controls.Add(connectivityWarningBanner);
 
-        emptySelectionLabel = new Label
-        {
-            Text = "Note: No device families are selected. This configuration is valid, and Lockdown will have no enabled categories to turn off.",
-            AutoSize = true,
-            Dock = DockStyle.Fill,
-            Margin = new Padding(0),
-            BackColor = SystemColors.Info,
-            ForeColor = SystemColors.InfoText,
-            AccessibleName = "Empty lockdown selection message",
-        };
         emptySelectionBanner = CreateBannerPanel(
             name: "emptySelectionBanner",
             accessibleName: "Empty lockdown selection note",
-            label: emptySelectionLabel);
-        rootLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        rootLayout.Controls.Add(emptySelectionBanner, 0, 3);
+            text: "Note: No device families are selected. This configuration is valid, and Lockdown will have no enabled categories to turn off.",
+            labelAccessibleName: "Empty lockdown selection message");
+        rootLayout.Controls.Add(emptySelectionBanner);
 
-        var familiesGroup = BuildCategoriesGroup();
-        rootLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        rootLayout.Controls.Add(familiesGroup, 0, 4);
+        rootLayout.Controls.Add(BuildCategoriesGroup());
 
-        resetDefaultsButton = new Button
-        {
-            Name = "resetDefaultsButton",
-            Text = "&Reset to Defaults",
-            AccessibleName = "Reset to Defaults",
-            AutoSize = true,
-            MinimumSize = new Size(136, 28),
-            TabIndex = CategoryDefinitions.Length,
-            Margin = new Padding(0, 8, 0, 0),
-        };
-        resetDefaultsButton.Click += OnResetDefaultsClicked;
+        resetDefaultsButton = UiFactory.Button(
+            "&Reset to Defaults",
+            "Reset to Defaults",
+            OnResetDefaultsClicked,
+            minSize: new Size(136, 28),
+            margin: new Padding(0),
+            tabIndex: CategoryDefinitions.Length,
+            name: "resetDefaultsButton");
+        rootLayout.Controls.Add(resetDefaultsButton);
 
-        var actionsFlow = new FlowLayoutPanel
-        {
-            Dock = DockStyle.Top,
-            AutoSize = true,
-            AutoSizeMode = AutoSizeMode.GrowAndShrink,
-            Size = Size.Empty,
-            FlowDirection = FlowDirection.LeftToRight,
-            WrapContents = true,
-            Margin = new Padding(0),
-            Padding = new Padding(0),
-        };
-        actionsFlow.Controls.Add(resetDefaultsButton);
-        rootLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        rootLayout.Controls.Add(actionsFlow, 0, 5);
-
-        var profilesGroup = BuildProfilesGroup();
-        rootLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        rootLayout.Controls.Add(profilesGroup, 0, 6);
-
-        var autoProfilesGroup = BuildAutoProfilesGroup();
-        rootLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        rootLayout.Controls.Add(autoProfilesGroup, 0, 7);
+        rootLayout.Controls.Add(BuildProfilesGroup());
+        rootLayout.Controls.Add(BuildAutoProfilesGroup());
 
         Controls.Add(rootLayout);
-        SizeChanged += OnPageSizeChanged;
 
         ApplyDefaultsWithoutDirty();
         RefreshAutoProfileChoices();
@@ -208,8 +148,7 @@ public sealed partial class PanicPage : SettingsPageBase
         UpdateProfileValidationLabel(null);
         UpdateAutoProfileButtons();
         UpdateAutoProfileStatusLabel(null);
-        UpdateWrapWidths();
-        ResumeLayout(performLayout: true);
+        UiFactory.ResumeLayoutRecursive(this, performLayout: false);
     }
 
     public override string PageId => "panic";
@@ -375,7 +314,6 @@ public sealed partial class PanicPage : SettingsPageBase
             profileRunCts?.Dispose();
             profileRunCts = null;
 
-            SizeChanged -= OnPageSizeChanged;
             resetDefaultsButton.Click -= OnResetDefaultsClicked;
 
             foreach (var checkBox in categoryCheckBoxes.Values)
@@ -468,13 +406,11 @@ public sealed partial class PanicPage : SettingsPageBase
         UpdateDirtyState();
     }
 
-    private void OnPageSizeChanged(object? sender, EventArgs e) => UpdateWrapWidths();
-
     private void UpdateInlineBanners()
     {
         var wifiChecked = categoryCheckBoxes[ConfigPanicCategory.Wifi].Checked;
         var ethernetChecked = categoryCheckBoxes[ConfigPanicCategory.Ethernet].Checked;
-        connectivityWarningBanner.Visible = wifiChecked || ethernetChecked;
+        var showConnectivity = wifiChecked || ethernetChecked;
 
         var anyChecked = false;
         foreach (var checkBox in categoryCheckBoxes.Values)
@@ -486,7 +422,14 @@ public sealed partial class PanicPage : SettingsPageBase
             }
         }
 
-        emptySelectionBanner.Visible = !anyChecked;
+        var showEmpty = !anyChecked;
+        var changed = connectivityWarningBanner.Visible != showConnectivity || emptySelectionBanner.Visible != showEmpty;
+        connectivityWarningBanner.Visible = showConnectivity;
+        emptySelectionBanner.Visible = showEmpty;
+        if (changed && IsHandleCreated)
+        {
+            rootLayout.PerformLayout();
+        }
     }
 
     private void UpdateDirtyState()
@@ -527,22 +470,6 @@ public sealed partial class PanicPage : SettingsPageBase
         }
 
         return false;
-    }
-
-    private void UpdateWrapWidths()
-    {
-        var clientWidth = ClientSize.Width > 0 ? ClientSize.Width : 520;
-        var baseWidth = Math.Max(220, clientWidth - Padding.Horizontal - SystemInformation.VerticalScrollBarWidth - 8);
-
-        foreach (var label in wrappingLabels)
-        {
-            var indent = label.Margin.Left > 0 ? label.Margin.Left + 28 : 0;
-            label.MaximumSize = new Size(Math.Max(160, baseWidth - indent), 0);
-        }
-
-        var bannerLabelWidth = Math.Max(160, baseWidth - 24);
-        connectivityWarningLabel.MaximumSize = new Size(bannerLabelWidth, 0);
-        emptySelectionLabel.MaximumSize = new Size(bannerLabelWidth, 0);
     }
 
     private sealed record CategoryDefinition(

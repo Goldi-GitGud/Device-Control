@@ -54,33 +54,26 @@ public sealed class HotkeyCaptureBox : UserControl
         SuspendLayout();
 
         AutoScaleMode = AutoScaleMode.Dpi;
-        AutoSize = true;
-        AutoSizeMode = AutoSizeMode.GrowAndShrink;
         Margin = new Padding(0);
         Padding = new Padding(0);
+        MinimumSize = new Size(180, 26);
 
-        var layout = new TableLayoutPanel
+        var layout = new RowPanel
         {
             Dock = DockStyle.Fill,
-            AutoSize = true,
-            AutoSizeMode = AutoSizeMode.GrowAndShrink,
-            ColumnCount = 2,
-            RowCount = 1,
+            Spacing = 6,
             Margin = new Padding(0),
             Padding = new Padding(0),
         };
-        layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
-        layout.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        layout.SuspendLayout();
 
         textBox = new CaptureTextBox(this)
         {
-            Dock = DockStyle.Fill,
-            MinimumSize = new Size(160, 0),
+            MinimumSize = new Size(96, 0),
             PlaceholderText = "Type or record (Ctrl+Alt+M, F13, MouseX1, GamepadLBRB, MidiNote60)",
             AccessibleName = "Hotkey input",
             TabIndex = 0,
-            Margin = new Padding(0, 0, 6, 0),
+            Margin = new Padding(0),
         };
         textBox.TextChanged += OnInnerTextChanged;
         textBox.Leave += OnInnerControlLeave;
@@ -90,18 +83,32 @@ public sealed class HotkeyCaptureBox : UserControl
             Text = "Record",
             AccessibleName = "Record hotkey",
             AutoSize = true,
-            MinimumSize = new Size(76, 26),
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            MinimumSize = new Size(68, 26),
             TabIndex = 1,
             Margin = new Padding(0),
         };
         recordButton.Click += OnRecordButtonClicked;
         recordButton.Leave += OnInnerControlLeave;
 
-        layout.Controls.Add(textBox, 0, 0);
-        layout.Controls.Add(recordButton, 1, 0);
+        layout.Controls.Add(textBox);
+        layout.Controls.Add(recordButton);
+        layout.SetFillWeight(textBox, 1f);
         Controls.Add(layout);
 
+        Height = 26;
+        layout.ResumeLayout(performLayout: false);
         ResumeLayout(performLayout: true);
+    }
+
+    public override Size GetPreferredSize(Size proposedSize)
+    {
+        var recPref = recordButton.GetPreferredSize(Size.Empty);
+        var btnW = Math.Max(recordButton.MinimumSize.Width, recPref.Width);
+        var btnH = Math.Max(recordButton.MinimumSize.Height, recPref.Height);
+        var h = Math.Max(btnH, textBox.PreferredHeight);
+        var minW = Math.Max(180, textBox.MinimumSize.Width + 6 + btnW);
+        return new Size(proposedSize.Width > 0 ? Math.Max(minW, proposedSize.Width) : minW, h);
     }
 
     [Browsable(false)]

@@ -27,6 +27,8 @@ public static partial class UiThemeApplier
     {
         if (sender is Control control && NativeThemeStates.TryGetValue(control, out var state))
         {
+            state.AppliedHwnd = IntPtr.Zero;
+            state.AppliedDarkChrome = null;
             ApplyNativeChromeCore(control, state.UseDarkChrome);
         }
     }
@@ -46,9 +48,21 @@ public static partial class UiThemeApplier
                 return;
             }
 
+            if (NativeThemeStates.TryGetValue(control, out var state)
+                && state.AppliedHwnd == hwnd
+                && state.AppliedDarkChrome == useDarkChrome)
+            {
+                return;
+            }
+
             if (control is ComboBox)
             {
                 _ = SetWindowTheme(hwnd, useDarkChrome ? "DarkMode_CFD" : null, null);
+                if (state is not null)
+                {
+                    state.AppliedHwnd = hwnd;
+                    state.AppliedDarkChrome = useDarkChrome;
+                }
                 return;
             }
 
@@ -62,6 +76,12 @@ public static partial class UiThemeApplier
                     _ = SetWindowTheme(headerHwnd, useDarkChrome ? "DarkMode_ItemsView" : null, null);
                     _ = InvalidateRect(headerHwnd, IntPtr.Zero, true);
                 }
+            }
+
+            if (state is not null)
+            {
+                state.AppliedHwnd = hwnd;
+                state.AppliedDarkChrome = useDarkChrome;
             }
         }
         catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException or InvalidOperationException)

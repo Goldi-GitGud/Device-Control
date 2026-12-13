@@ -21,6 +21,8 @@ public static partial class UiThemeApplier
     private static readonly ConditionalWeakTable<Control, NativeThemeState> NativeThemeStates = new();
     private static readonly ConditionalWeakTable<ListView, OwnerDrawThemeState> ListViewThemeStates = new();
     private static readonly ConditionalWeakTable<ComboBox, OwnerDrawThemeState> ComboBoxThemeStates = new();
+    private static readonly ConditionalWeakTable<Button, OwnerDrawThemeState> ButtonThemeStates = new();
+    private static readonly ConditionalWeakTable<Control, StrongBox<long>> SubtreeAppliedSequences = new();
     private static long applySequence;
 
     public static void Apply(Control root, UiTheme theme)
@@ -56,7 +58,10 @@ public static partial class UiThemeApplier
             skipFont: FontUnmanagedControls.TryGetValue(root, out _));
     }
 
-    public static void RefreshDynamicSubtree(Control subtreeRoot)
+    public static void RefreshDynamicSubtree(Control subtreeRoot) =>
+        RefreshDynamicSubtree(subtreeRoot, performLayout: true);
+
+    internal static void RefreshDynamicSubtree(Control subtreeRoot, bool performLayout)
     {
         ArgumentNullException.ThrowIfNull(subtreeRoot);
 
@@ -78,7 +83,24 @@ public static partial class UiThemeApplier
             rootState: rootState,
             theme: rootState.CurrentTheme,
             skipColor: IsColorUnmanaged(subtreeRoot, root),
-            skipFont: IsFontUnmanaged(subtreeRoot, root));
+            skipFont: IsFontUnmanaged(subtreeRoot, root),
+            performLayout: performLayout);
+    }
+
+    internal static bool IsUpToDateWithRoot(Control root, Control subtreeRoot)
+    {
+        if (subtreeRoot.IsDisposed || subtreeRoot.Disposing)
+        {
+            return true;
+        }
+
+        if (!RootStates.TryGetValue(root, out var rootState))
+        {
+            return false;
+        }
+
+        return SubtreeAppliedSequences.TryGetValue(subtreeRoot, out var applied)
+            && applied.Value == rootState.Sequence;
     }
 
     public static void UpdateSemanticColors(Control control, Color systemBackColor, Color systemForeColor)
@@ -143,7 +165,8 @@ public static partial class UiThemeApplier
         RootThemeState rootState,
         UiTheme theme,
         bool skipColor,
-        bool skipFont)
+        bool skipFont,
+        bool performLayout = true)
     {
         var rootBaseline = BaselineStates.GetValue(root, static c => CaptureBaseline(c));
         var isSystem = theme.Preset == UiThemePreset.System;
@@ -162,7 +185,13 @@ public static partial class UiThemeApplier
             ? Math.Clamp(theme.FontSize.Value, UiThemeColors.MinFontSize, UiThemeColors.MaxFontSize)
             : rootBaseline.FontSize;
 
-        target.SuspendLayout();
+        var pauseRedraw = target.IsHandleCreated && target.Visible;
+        if (pauseRedraw)
+        {
+            UiFactory.SetRedraw(target, false);
+        }
+
+        UiFactory.SuspendLayoutRecursive(target);
         try
         {
             ApplyControlRecursive(
@@ -178,10 +207,19 @@ public static partial class UiThemeApplier
                 targetBaseFontSize,
                 skipColor: skipColor,
                 skipFont: skipFont);
+
+            if (!isRoot)
+            {
+                SubtreeAppliedSequences.GetOrCreateValue(target).Value = rootState.Sequence;
+            }
         }
         finally
         {
-            target.ResumeLayout(performLayout: true);
+            UiFactory.ResumeLayoutRecursive(target, performLayout);
+            if (pauseRedraw)
+            {
+                UiFactory.SetRedraw(target, true);
+            }
         }
     }
 
@@ -319,6 +357,11 @@ public static partial class UiThemeApplier
             {
                 ApplyPaletteColors(control, baseline, palette, useDarkChrome);
             }
+        }
+
+        if (!isRoot && control is UserControl)
+        {
+            SubtreeAppliedSequences.GetOrCreateValue(control).Value = rootState.Sequence;
         }
 
         foreach (Control child in control.Controls)
@@ -570,94 +613,122 @@ public static partial class UiThemeApplier
         }
     }
 
+    private static bool SetBackColor(Control control, Color color)
+    {
+        var changed = control.BackColor != color;
+        control.BackColor = color;
+        return changed;
+    }
+
+    private static bool SetForeColor(Control control, Color color)
+    {
+        var changed = control.ForeColor != color;
+        control.ForeColor = color;
+        return changed;
+    }
+
     private static void RestoreSystemColors(Control control, ControlBaselineState baseline)
     {
-        control.BackColor = baseline.BackColor;
-        control.ForeColor = baseline.ForeColor;
+        _ = SetBackColor(control, baseline.BackColor);
+        _ = SetForeColor(control, baseline.ForeColor);
 
         switch (control)
         {
             case Button button when baseline.ButtonState is { } btn:
-                button.FlatStyle = btn.FlatStyle;
-                button.UseVisualStyleBackColor = btn.UseVisualStyleBackColor;
-                button.FlatAppearance.BorderSize = btn.BorderSize;
-                button.FlatAppearance.BorderColor = btn.BorderColor;
+                RestoreButtonTheme(button, btn);
                 break;
 
             case ComboBox comboBox when baseline.ComboState is { } comboState:
-                if (ComboBoxThemeStates.TryGetValue(comboBox, out var comboThemeState))
+                var comboChanged = false;
+                if (ComboBoxThemeStates.TryGetValue(comboBox, out var comboThemeState) && comboThemeState.Active)
                 {
                     comboThemeState.Active = false;
+                    comboChanged = true;
                 }
 
-                comboBox.FlatStyle = comboState.FlatStyle;
-                comboBox.DrawMode = comboState.DrawMode;
-                if (comboState.ItemHeight > 0)
+                if (comboBox.FlatStyle != comboState.FlatStyle)
+                {
+                    comboBox.FlatStyle = comboState.FlatStyle;
+                    comboChanged = true;
+                }
+
+                if (comboBox.DrawMode != comboState.DrawMode)
+                {
+                    comboBox.DrawMode = comboState.DrawMode;
+                    comboChanged = true;
+                }
+
+                if (comboState.ItemHeight > 0 && comboBox.ItemHeight != comboState.ItemHeight)
                 {
                     comboBox.ItemHeight = comboState.ItemHeight;
+                    comboChanged = true;
                 }
 
                 ApplyNativeChrome(comboBox, useDarkChrome: false);
-                comboBox.Invalidate(true);
-                break;
-
-            case TextBoxBase textBox when baseline.BorderStyle.HasValue:
-                textBox.BorderStyle = baseline.BorderStyle.Value;
-                ApplyNativeChrome(textBox, useDarkChrome: false);
+                if (comboChanged)
+                {
+                    comboBox.Invalidate(true);
+                }
                 break;
 
             case TextBoxBase textBox:
+                if (baseline.BorderStyle.HasValue && textBox.BorderStyle != baseline.BorderStyle.Value)
+                {
+                    textBox.BorderStyle = baseline.BorderStyle.Value;
+                }
                 ApplyNativeChrome(textBox, useDarkChrome: false);
                 break;
 
-            case ListBox listBox when baseline.BorderStyle.HasValue:
-                listBox.BorderStyle = baseline.BorderStyle.Value;
-                ApplyNativeChrome(listBox, useDarkChrome: false);
-                break;
-
             case ListBox listBox:
+                if (baseline.BorderStyle.HasValue && listBox.BorderStyle != baseline.BorderStyle.Value)
+                {
+                    listBox.BorderStyle = baseline.BorderStyle.Value;
+                }
                 ApplyNativeChrome(listBox, useDarkChrome: false);
                 break;
 
             case ListView listView:
-                if (ListViewThemeStates.TryGetValue(listView, out var listThemeState))
+                var listChanged = false;
+                if (ListViewThemeStates.TryGetValue(listView, out var listThemeState) && listThemeState.Active)
                 {
                     listThemeState.Active = false;
+                    listChanged = true;
                 }
 
-                listView.OwnerDraw = baseline.ListViewOwnerDraw;
-                if (baseline.BorderStyle.HasValue)
+                if (listView.OwnerDraw != baseline.ListViewOwnerDraw)
+                {
+                    listView.OwnerDraw = baseline.ListViewOwnerDraw;
+                    listChanged = true;
+                }
+
+                if (baseline.BorderStyle.HasValue && listView.BorderStyle != baseline.BorderStyle.Value)
                 {
                     listView.BorderStyle = baseline.BorderStyle.Value;
+                    listChanged = true;
                 }
 
                 ApplyNativeChrome(listView, useDarkChrome: false);
-                listView.Invalidate(true);
+                if (listChanged)
+                {
+                    listView.Invalidate(true);
+                }
                 break;
 
-            case DataGridView grid when baseline.GridState is { } gridState:
-                grid.BorderStyle = gridState.BorderStyle;
-                grid.BackgroundColor = gridState.BackgroundColor;
-                grid.GridColor = gridState.GridColor;
-                grid.EnableHeadersVisualStyles = gridState.EnableHeadersVisualStyles;
-                grid.DefaultCellStyle.BackColor = gridState.DefaultCellBackColor;
-                grid.DefaultCellStyle.ForeColor = gridState.DefaultCellForeColor;
-                grid.DefaultCellStyle.SelectionBackColor = gridState.DefaultSelectionBackColor;
-                grid.DefaultCellStyle.SelectionForeColor = gridState.DefaultSelectionForeColor;
-                grid.ColumnHeadersDefaultCellStyle.BackColor = gridState.ColumnHeaderBackColor;
-                grid.ColumnHeadersDefaultCellStyle.ForeColor = gridState.ColumnHeaderForeColor;
-                grid.ColumnHeadersDefaultCellStyle.SelectionBackColor = gridState.ColumnHeaderSelectionBackColor;
-                grid.ColumnHeadersDefaultCellStyle.SelectionForeColor = gridState.ColumnHeaderSelectionForeColor;
-                grid.RowHeadersDefaultCellStyle.BackColor = gridState.RowHeaderBackColor;
-                grid.RowHeadersDefaultCellStyle.ForeColor = gridState.RowHeaderForeColor;
-                grid.RowHeadersDefaultCellStyle.SelectionBackColor = gridState.RowHeaderSelectionBackColor;
-                grid.RowHeadersDefaultCellStyle.SelectionForeColor = gridState.RowHeaderSelectionForeColor;
-                grid.ColumnHeadersBorderStyle = gridState.ColumnHeadersBorderStyle;
-                grid.RowHeadersBorderStyle = gridState.RowHeadersBorderStyle;
+            case DataGridView grid when baseline.GridState is { } gs:
+                grid.BorderStyle = gs.BorderStyle;
+                grid.BackgroundColor = gs.BackgroundColor;
+                grid.GridColor = gs.GridColor;
+                grid.EnableHeadersVisualStyles = gs.EnableHeadersVisualStyles;
+                ApplyCellStyle(grid.DefaultCellStyle, gs.DefaultCellBackColor, gs.DefaultCellForeColor, gs.DefaultSelectionBackColor, gs.DefaultSelectionForeColor);
+                ApplyCellStyle(grid.ColumnHeadersDefaultCellStyle, gs.ColumnHeaderBackColor, gs.ColumnHeaderForeColor, gs.ColumnHeaderSelectionBackColor, gs.ColumnHeaderSelectionForeColor);
+                ApplyCellStyle(grid.RowHeadersDefaultCellStyle, gs.RowHeaderBackColor, gs.RowHeaderForeColor, gs.RowHeaderSelectionBackColor, gs.RowHeaderSelectionForeColor);
+                grid.ColumnHeadersBorderStyle = gs.ColumnHeadersBorderStyle;
+                grid.RowHeadersBorderStyle = gs.RowHeadersBorderStyle;
                 ApplyNativeChrome(grid, useDarkChrome: false);
                 break;
 
-            case Panel or UserControl or ScrollBar:
+            case ScrollBar:
+            case ScrollableControl { AutoScroll: true }:
                 ApplyNativeChrome(control, useDarkChrome: false);
                 break;
 
@@ -680,47 +751,40 @@ public static partial class UiThemeApplier
         switch (control)
         {
             case Form or GroupBox:
-                control.BackColor = ResolveSemanticBackColor(baseline, palette, palette.Background, palette.Surface);
-                control.ForeColor = ResolveSemanticForeColor(baseline, palette, palette.Text);
+                _ = SetBackColor(control, ResolveSemanticBackColor(baseline, palette, palette.Background, palette.Surface));
+                _ = SetForeColor(control, ResolveSemanticForeColor(baseline, palette, palette.Text));
                 break;
 
-            case UserControl or TableLayoutPanel or FlowLayoutPanel or Panel or ScrollBar:
-                if (control is ScrollBar scrollBar)
-                {
-                    ApplyNativeChrome(scrollBar, useDarkChrome);
-                    break;
-                }
+            case ScrollBar scrollBar:
+                ApplyNativeChrome(scrollBar, useDarkChrome);
+                break;
 
-                control.BackColor = ResolveSemanticBackColor(baseline, palette, palette.Background, palette.Surface);
-                control.ForeColor = ResolveSemanticForeColor(baseline, palette, palette.Text);
-                if (control is Panel or UserControl)
+            case UserControl or TableLayoutPanel or FlowLayoutPanel or Panel:
+                _ = SetBackColor(control, ResolveSemanticBackColor(baseline, palette, palette.Background, palette.Surface));
+                _ = SetForeColor(control, ResolveSemanticForeColor(baseline, palette, palette.Text));
+                if (control is ScrollableControl { AutoScroll: true })
                 {
                     ApplyNativeChrome(control, useDarkChrome);
                 }
                 break;
 
-            case Label:
-                control.BackColor = ResolveSemanticBackColor(
+            case Label or CheckBox or RadioButton:
+                _ = SetBackColor(control, ResolveSemanticBackColor(
                     baseline,
                     palette,
                     control.Parent?.BackColor ?? palette.Background,
-                    palette.Surface);
-                control.ForeColor = ResolveSemanticForeColor(baseline, palette, palette.Text);
+                    palette.Surface));
+                _ = SetForeColor(control, ResolveSemanticForeColor(baseline, palette, palette.Text));
                 break;
 
             case Button button:
-                button.BackColor = ResolveSemanticBackColor(baseline, palette, palette.Card, palette.Card);
-                button.ForeColor = ResolveSemanticForeColor(baseline, palette, palette.Text);
-                button.UseVisualStyleBackColor = false;
-                button.FlatStyle = FlatStyle.Flat;
-                button.FlatAppearance.BorderSize = 1;
-                button.FlatAppearance.BorderColor = palette.Border;
+                ApplyButtonTheme(button, baseline, palette);
                 break;
 
             case TextBoxBase textBox:
-                textBox.BackColor = ResolveSemanticBackColor(baseline, palette, palette.InputBackground, palette.InputBackground);
-                textBox.ForeColor = ResolveSemanticForeColor(baseline, palette, palette.Text);
-                if (baseline.BorderStyle == BorderStyle.Fixed3D)
+                _ = SetBackColor(textBox, ResolveSemanticBackColor(baseline, palette, palette.InputBackground, palette.InputBackground));
+                _ = SetForeColor(textBox, ResolveSemanticForeColor(baseline, palette, palette.Text));
+                if (baseline.BorderStyle == BorderStyle.Fixed3D && textBox.BorderStyle != BorderStyle.FixedSingle)
                 {
                     textBox.BorderStyle = BorderStyle.FixedSingle;
                 }
@@ -731,19 +795,10 @@ public static partial class UiThemeApplier
                 ApplyComboBoxTheme(comboBox, baseline, palette, useDarkChrome);
                 break;
 
-            case CheckBox or RadioButton:
-                control.BackColor = ResolveSemanticBackColor(
-                    baseline,
-                    palette,
-                    control.Parent?.BackColor ?? palette.Background,
-                    palette.Surface);
-                control.ForeColor = ResolveSemanticForeColor(baseline, palette, palette.Text);
-                break;
-
             case ListBox listBox:
-                listBox.BackColor = ResolveSemanticBackColor(baseline, palette, palette.InputBackground, palette.InputBackground);
-                listBox.ForeColor = ResolveSemanticForeColor(baseline, palette, palette.Text);
-                if (baseline.BorderStyle == BorderStyle.Fixed3D)
+                _ = SetBackColor(listBox, ResolveSemanticBackColor(baseline, palette, palette.InputBackground, palette.InputBackground));
+                _ = SetForeColor(listBox, ResolveSemanticForeColor(baseline, palette, palette.Text));
+                if (baseline.BorderStyle == BorderStyle.Fixed3D && listBox.BorderStyle != BorderStyle.FixedSingle)
                 {
                     listBox.BorderStyle = BorderStyle.FixedSingle;
                 }
@@ -755,26 +810,17 @@ public static partial class UiThemeApplier
                 break;
 
             case DataGridView grid:
-                grid.BackColor = palette.Surface;
-                grid.ForeColor = palette.Text;
+                _ = SetBackColor(grid, palette.Surface);
+                _ = SetForeColor(grid, palette.Text);
                 grid.BackgroundColor = palette.Surface;
                 grid.GridColor = palette.Border;
                 grid.EnableHeadersVisualStyles = false;
-                grid.DefaultCellStyle.BackColor = palette.InputBackground;
-                grid.DefaultCellStyle.ForeColor = palette.Text;
-                grid.DefaultCellStyle.SelectionBackColor = palette.Accent;
-                grid.DefaultCellStyle.SelectionForeColor = palette.AccentText;
-                grid.ColumnHeadersDefaultCellStyle.BackColor = palette.Card;
-                grid.ColumnHeadersDefaultCellStyle.ForeColor = palette.Text;
-                grid.ColumnHeadersDefaultCellStyle.SelectionBackColor = palette.Card;
-                grid.ColumnHeadersDefaultCellStyle.SelectionForeColor = palette.Text;
-                grid.RowHeadersDefaultCellStyle.BackColor = palette.Card;
-                grid.RowHeadersDefaultCellStyle.ForeColor = palette.Text;
-                grid.RowHeadersDefaultCellStyle.SelectionBackColor = palette.Card;
-                grid.RowHeadersDefaultCellStyle.SelectionForeColor = palette.Text;
+                ApplyCellStyle(grid.DefaultCellStyle, palette.InputBackground, palette.Text, palette.Accent, palette.AccentText);
+                ApplyCellStyle(grid.ColumnHeadersDefaultCellStyle, palette.Card, palette.Text, palette.Card, palette.Text);
+                ApplyCellStyle(grid.RowHeadersDefaultCellStyle, palette.Card, palette.Text, palette.Card, palette.Text);
                 grid.ColumnHeadersBorderStyle = DataGridViewHeaderBorderStyle.Single;
                 grid.RowHeadersBorderStyle = DataGridViewHeaderBorderStyle.Single;
-                if (baseline.BorderStyle == BorderStyle.Fixed3D)
+                if (baseline.BorderStyle == BorderStyle.Fixed3D && grid.BorderStyle != BorderStyle.FixedSingle)
                 {
                     grid.BorderStyle = BorderStyle.FixedSingle;
                 }
@@ -782,8 +828,8 @@ public static partial class UiThemeApplier
                 break;
 
             case StatusStrip strip:
-                strip.BackColor = palette.Card;
-                strip.ForeColor = palette.Text;
+                _ = SetBackColor(strip, palette.Card);
+                _ = SetForeColor(strip, palette.Text);
                 foreach (ToolStripItem item in strip.Items)
                 {
                     item.BackColor = palette.Card;
@@ -792,10 +838,23 @@ public static partial class UiThemeApplier
                 break;
 
             default:
-                control.BackColor = ResolveSemanticBackColor(baseline, palette, palette.Background, palette.Surface);
-                control.ForeColor = ResolveSemanticForeColor(baseline, palette, palette.Text);
+                _ = SetBackColor(control, ResolveSemanticBackColor(baseline, palette, palette.Background, palette.Surface));
+                _ = SetForeColor(control, ResolveSemanticForeColor(baseline, palette, palette.Text));
                 break;
         }
+    }
+
+    private static void ApplyCellStyle(
+        DataGridViewCellStyle style,
+        Color backColor,
+        Color foreColor,
+        Color selectionBackColor,
+        Color selectionForeColor)
+    {
+        style.BackColor = backColor;
+        style.ForeColor = foreColor;
+        style.SelectionBackColor = selectionBackColor;
+        style.SelectionForeColor = selectionForeColor;
     }
 
     private static Color ResolveSemanticBackColor(
@@ -1062,6 +1121,8 @@ public static partial class UiThemeApplier
     {
         public bool UseDarkChrome { get; set; }
         public bool Hooked { get; set; }
+        public nint AppliedHwnd { get; set; }
+        public bool? AppliedDarkChrome { get; set; }
     }
 
     private sealed class OwnerDrawThemeState

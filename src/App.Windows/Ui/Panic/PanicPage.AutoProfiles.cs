@@ -19,113 +19,80 @@ public sealed partial class PanicPage
 
     private GroupBox BuildAutoProfilesGroup()
     {
-        var group = new GroupBox
+        var group = new SectionGroupBox
         {
             Name = "autoProfilesGroup",
             Text = "Auto-Profiles (Optional)",
             AccessibleName = "Auto-Profiles",
-            Dock = DockStyle.Top,
-            AutoSize = true,
-            AutoSizeMode = AutoSizeMode.GrowAndShrink,
-            Margin = new Padding(0, 14, 0, 0),
+            Margin = new Padding(0, 4, 0, 0),
             Padding = new Padding(12, 8, 12, 10),
         };
+        group.SuspendLayout();
 
-        var layout = new TableLayoutPanel
+        var layout = new StackPanel
         {
-            Dock = DockStyle.Top,
-            AutoSize = true,
-            AutoSizeMode = AutoSizeMode.GrowAndShrink,
-            Size = Size.Empty,
-            ColumnCount = 1,
-            RowCount = 4,
+            Spacing = 6,
             Margin = new Padding(0),
             Padding = new Padding(0),
         };
-        layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
-        for (var i = 0; i < 4; i++)
-        {
-            layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        }
+        layout.SuspendLayout();
 
-        var intro = new Label
-        {
-            Text = "Optional: trigger a Lockdown Profile when a listed process starts (for example zoom.exe). When empty, background app watching stays completely off.",
-            AutoSize = true,
-            ForeColor = SystemColors.GrayText,
-            Margin = new Padding(0, 0, 0, 6),
-        };
-        wrappingLabels.Add(intro);
+        var intro = UiFactory.Label(
+            "Optional: trigger a Lockdown Profile when a listed process starts (for example zoom.exe). When empty, background app watching stays completely off.",
+            foreColor: SystemColors.GrayText);
 
         autoProfilesListView = new ListView
         {
             Name = "autoProfilesListView",
             AccessibleName = "Auto-profile rules list",
-            Dock = DockStyle.Top,
             View = System.Windows.Forms.View.Details,
             FullRowSelect = true,
             HideSelection = false,
             MultiSelect = false,
             GridLines = true,
             HeaderStyle = ColumnHeaderStyle.Nonclickable,
-            Height = 84,
-            Margin = new Padding(0, 0, 0, 6),
+            Height = 96,
+            Margin = new Padding(0),
         };
+        UiFactory.EnableDoubleBuffering(autoProfilesListView);
         autoProfilesListView.Columns.Add("Process", 160);
         autoProfilesListView.Columns.Add("Profile", 170);
         autoProfilesListView.Columns.Add("Restore on exit", 120);
         autoProfilesListView.SelectedIndexChanged += OnAutoProfileSelectionChanged;
 
-        var editorGrid = new TableLayoutPanel
+        var fieldsRow = new RowPanel
         {
-            Dock = DockStyle.Top,
-            AutoSize = true,
-            AutoSizeMode = AutoSizeMode.GrowAndShrink,
-            Size = Size.Empty,
-            ColumnCount = 4,
-            RowCount = 2,
-            Margin = new Padding(0, 0, 0, 6),
+            Spacing = 8,
+            Margin = new Padding(0),
             Padding = new Padding(0),
         };
-        editorGrid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        editorGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50F));
-        editorGrid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        editorGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50F));
-        editorGrid.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        editorGrid.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        fieldsRow.SuspendLayout();
 
-        var processLabel = new Label
-        {
-            Text = "Process:",
-            AutoSize = true,
-            Anchor = AnchorStyles.Left,
-            Margin = new Padding(0, 4, 6, 4),
-        };
+        var processLabel = UiFactory.Label("Process:", margin: Padding.Empty);
         autoProfileProcessTextBox = new TextBox
         {
             Name = "autoProfileProcessTextBox",
             AccessibleName = "Auto-profile process name",
-            Dock = DockStyle.Fill,
             MaxLength = ConfigAutoProfileRule.MaxProcessLength,
             PlaceholderText = "e.g. zoom.exe",
-            Margin = new Padding(0, 2, 10, 4),
+            Margin = new Padding(0, 0, 6, 0),
         };
 
-        var profileLabel = new Label
-        {
-            Text = "Profile:",
-            AutoSize = true,
-            Anchor = AnchorStyles.Left,
-            Margin = new Padding(0, 4, 6, 4),
-        };
+        var profileLabel = UiFactory.Label("Profile:", margin: Padding.Empty);
         autoProfileComboBox = new ComboBox
         {
             Name = "autoProfileComboBox",
             AccessibleName = "Auto-profile target profile",
-            Dock = DockStyle.Fill,
             DropDownStyle = ComboBoxStyle.DropDownList,
-            Margin = new Padding(0, 2, 0, 4),
+            Margin = Padding.Empty,
         };
+
+        fieldsRow.Controls.Add(processLabel);
+        fieldsRow.Controls.Add(autoProfileProcessTextBox);
+        fieldsRow.Controls.Add(profileLabel);
+        fieldsRow.Controls.Add(autoProfileComboBox);
+        fieldsRow.SetFillWeight(autoProfileProcessTextBox, 0.5f);
+        fieldsRow.SetFillWeight(autoProfileComboBox, 0.5f);
 
         autoProfileRestoreCheckBox = new CheckBox
         {
@@ -134,65 +101,36 @@ public sealed partial class PanicPage
             AccessibleName = "Restore all when app exits",
             AutoSize = true,
             Checked = true,
-            Margin = new Padding(0, 4, 8, 2),
+            Margin = new Padding(0, 0, 8, 0),
         };
 
-        var buttonsFlow = new FlowLayoutPanel
+        var actionsRow = new RowPanel
         {
-            Dock = DockStyle.Fill,
-            AutoSize = true,
-            AutoSizeMode = AutoSizeMode.GrowAndShrink,
-            FlowDirection = FlowDirection.LeftToRight,
-            WrapContents = true,
+            Wrap = true,
+            Spacing = 8,
             Margin = new Padding(0),
             Padding = new Padding(0),
         };
-        addAutoProfileButton = new Button
-        {
-            Name = "addAutoProfileButton",
-            Text = "Add Rule",
-            AccessibleName = "Add auto-profile rule",
-            AutoSize = true,
-            MinimumSize = new Size(80, 26),
-            Margin = new Padding(0, 0, 6, 0),
-        };
-        addAutoProfileButton.Click += OnAddAutoProfileClicked;
+        actionsRow.SuspendLayout();
+        addAutoProfileButton = UiFactory.Button("Add Rule", "Add auto-profile rule", OnAddAutoProfileClicked, new Size(80, 26), Padding.Empty, name: "addAutoProfileButton");
+        removeAutoProfileButton = UiFactory.Button("Remove Rule", "Remove auto-profile rule", OnRemoveAutoProfileClicked, new Size(92, 26), Padding.Empty, name: "removeAutoProfileButton");
 
-        removeAutoProfileButton = new Button
-        {
-            Name = "removeAutoProfileButton",
-            Text = "Remove Rule",
-            AccessibleName = "Remove auto-profile rule",
-            AutoSize = true,
-            MinimumSize = new Size(92, 26),
-            Margin = new Padding(0),
-        };
-        removeAutoProfileButton.Click += OnRemoveAutoProfileClicked;
+        actionsRow.Controls.Add(autoProfileRestoreCheckBox);
+        actionsRow.Controls.Add(addAutoProfileButton);
+        actionsRow.Controls.Add(removeAutoProfileButton);
+        actionsRow.SetFillWeight(autoProfileRestoreCheckBox, 1f);
 
-        buttonsFlow.Controls.Add(addAutoProfileButton);
-        buttonsFlow.Controls.Add(removeAutoProfileButton);
+        autoProfileStatusLabel = UiFactory.Label(
+            string.Empty,
+            foreColor: SystemColors.GrayText,
+            accessibleName: "Auto-profile status");
+        autoProfileStatusLabel.Name = "autoProfileStatusLabel";
 
-        editorGrid.Controls.Add(processLabel, 0, 0);
-        editorGrid.Controls.Add(autoProfileProcessTextBox, 1, 0);
-        editorGrid.Controls.Add(profileLabel, 2, 0);
-        editorGrid.Controls.Add(autoProfileComboBox, 3, 0);
-        editorGrid.Controls.Add(autoProfileRestoreCheckBox, 1, 1);
-        editorGrid.Controls.Add(buttonsFlow, 3, 1);
-
-        autoProfileStatusLabel = new Label
-        {
-            Name = "autoProfileStatusLabel",
-            AccessibleName = "Auto-profile status",
-            AutoSize = true,
-            ForeColor = SystemColors.GrayText,
-            Margin = new Padding(0),
-        };
-        wrappingLabels.Add(autoProfileStatusLabel);
-
-        layout.Controls.Add(intro, 0, 0);
-        layout.Controls.Add(autoProfilesListView, 0, 1);
-        layout.Controls.Add(editorGrid, 0, 2);
-        layout.Controls.Add(autoProfileStatusLabel, 0, 3);
+        layout.Controls.Add(intro);
+        layout.Controls.Add(autoProfilesListView);
+        layout.Controls.Add(fieldsRow);
+        layout.Controls.Add(actionsRow);
+        layout.Controls.Add(autoProfileStatusLabel);
 
         group.Controls.Add(layout);
         return group;

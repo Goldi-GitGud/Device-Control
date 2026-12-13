@@ -2,6 +2,11 @@ using DeviceControl.Core.Models;
 
 namespace DeviceControl.Core.Config;
 
+public sealed record ConfigError(string Path, string Message)
+{
+    public override string ToString() => $"{Path}: {Message}";
+}
+
 public sealed class ConfigLoadResult
 {
     private ConfigLoadResult(ConfigDocument? config, IReadOnlyList<ConfigError> errors)
@@ -21,4 +26,22 @@ public sealed class ConfigLoadResult
 
     internal static ConfigLoadResult Failure(IReadOnlyList<ConfigError> errors) =>
         new(null, errors);
+}
+
+public sealed class ConfigSaveResult
+{
+    private ConfigSaveResult(bool isSuccess, IReadOnlyList<ConfigError> errors)
+    {
+        IsSuccess = isSuccess;
+        Errors = errors;
+    }
+
+    public bool IsSuccess { get; }
+
+    public IReadOnlyList<ConfigError> Errors { get; }
+
+    internal static ConfigSaveResult Ok() => new(true, Array.Empty<ConfigError>());
+
+    internal static ConfigSaveResult Failure(IReadOnlyList<ConfigError> errors) =>
+        new(false, errors);
 }

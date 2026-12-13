@@ -1,11 +1,8 @@
 using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
-using System.Runtime.InteropServices;
 using DeviceControl.Core.Logging;
 using DeviceControl.Windows.Devices;
-using Microsoft.Win32;
-using Microsoft.Win32.SafeHandles;
 
 namespace DeviceControl.Service.Windows.Actions.Network;
 
@@ -31,74 +28,26 @@ public sealed class NetworkAdapterController : INetworkAdapterController
     public IReadOnlyList<NetworkAdapter> Enumerate()
     {
         var interfacesById = QueryInterfacesByGuid();
-        var devices = new List<NetworkAdapter>();
-        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var enumerated = SetupApiNetworkEnumerator.EnumeratePhysicalAdapters(
+            onWarning: (message, eventName) => _logger.Warning(message, eventName));
 
-        var classGuid = SetupApiNativeMethods.GuidDevClassNet;
-        using var set = SetupApiNativeMethods.SetupDiGetClassDevs(
-            ref classGuid,
-            IntPtr.Zero,
-            IntPtr.Zero,
-            SetupApiNativeMethods.DigcfPresent);
-
-        if (set.IsInvalid)
+        var devices = new List<NetworkAdapter>(enumerated.Count);
+        foreach (var item in enumerated)
         {
-            _logger.Warning(
-                "Network adapter enumeration failed (SetupDiGetClassDevs "
-                    + Marshal.GetLastWin32Error() + ").",
-                "network.enumerate_failed");
-            return devices;
-        }
+            var family = item.Family == SharedNetworkFamily.Wifi
+                ? NetworkAdapterFamily.Wifi
+                : NetworkAdapterFamily.Ethernet;
 
-        for (uint index = 0; ; index++)
-        {
-            var info = new SetupApiNativeMethods.SpDevinfoData
-            {
-                Size = (uint)Marshal.SizeOf<SetupApiNativeMethods.SpDevinfoData>(),
-            };
-
-            if (!SetupApiNativeMethods.SetupDiEnumDeviceInfo(set, index, ref info))
-            {
-                var error = Marshal.GetLastWin32Error();
-                if (error != SetupApiNativeMethods.ErrorNoMoreItems)
-                {
-                    _logger.Warning(
-                        "Network adapter enumeration stopped after " + index
-                            + " device(s) (SetupDiEnumDeviceInfo " + error + ").",
-                        "network.enumerate_failed");
-                }
-
-                break;
-            }
-
-            var instanceId = SetupApiNativeMethods.ReadInstanceId(set, ref info);
-            if (instanceId is null || !seen.Add(instanceId))
-            {
-                continue;
-            }
-
-            if (!TryReadDriverMetadata(
-                    set,
-                    ref info,
-                    out var family,
-                    out var netCfgInstanceId))
-            {
-                continue;
-            }
-
-            var isActive = netCfgInstanceId is Guid cfgGuid
+            var isActive = item.NetCfgInstanceId is Guid cfgGuid
                 && interfacesById.TryGetValue(cfgGuid, out var nic)
                 && IsInterfaceActive(nic);
 
-            var description = SetupApiNativeMethods.ReadStringProperty(set, ref info, SetupApiNativeMethods.SpdrpFriendlyName)
-                ?? SetupApiNativeMethods.ReadStringProperty(set, ref info, SetupApiNativeMethods.SpdrpDeviceDesc);
-
             devices.Add(new NetworkAdapter
             {
-                InstanceId = instanceId,
-                Description = description,
+                InstanceId = item.InstanceId,
+                Description = item.FriendlyName ?? item.Description,
                 Family = family,
-                NetCfgInstanceId = netCfgInstanceId,
+                NetCfgInstanceId = item.NetCfgInstanceId,
                 IsActive = isActive,
             });
         }
@@ -401,83 +350,6 @@ public sealed class NetworkAdapterController : INetworkAdapterController
         }
 
         return map;
-    }
-
-    private bool TryReadDriverMetadata(
-        SetupApiNativeMethods.SafeDeviceInfoSetHandle set,
-        ref SetupApiNativeMethods.SpDevinfoData info,
-        out NetworkAdapterFamily family,
-        out Guid? netCfgInstanceId)
-    {
-        family = default;
-        netCfgInstanceId = null;
-
-        var hKey = SetupApiNativeMethods.SetupDiOpenDevRegKey(
-            set,
-            ref info,
-            SetupApiNativeMethods.DicsFlagGlobal,
-            0,
-            SetupApiNativeMethods.DiregDrv,
-            SetupApiNativeMethods.KeyRead);
-
-        if (hKey == IntPtr.Zero || hKey == SetupApiNativeMethods.InvalidHandleValue)
-        {
-            return false;
-        }
-
-        using var safeHandle = new SafeRegistryHandle(hKey, ownsHandle: true);
-        using var driverKey = RegistryKey.FromHandle(safeHandle);
-
-        if (!TryReadInt32(driverKey, "Characteristics", out var characteristics)
-            || (characteristics & SetupApiNativeMethods.NcfPhysical) == 0)
-        {
-            return false;
-        }
-
-        if (!TryReadInt32(driverKey, "*IfType", out var ifType))
-        {
-            return false;
-        }
-
-        switch (ifType)
-        {
-            case SetupApiNativeMethods.IfTypeWifi:
-                family = NetworkAdapterFamily.Wifi;
-                break;
-            case SetupApiNativeMethods.IfTypeEthernet:
-                family = NetworkAdapterFamily.Ethernet;
-                break;
-            default:
-                return false;
-        }
-
-        if (driverKey.GetValue("NetCfgInstanceId") is string rawGuid
-            && Guid.TryParse(rawGuid, out var parsedGuid))
-        {
-            netCfgInstanceId = parsedGuid;
-        }
-
-        return true;
-    }
-
-    private static bool TryReadInt32(RegistryKey key, string valueName, out int result)
-    {
-        var raw = key.GetValue(valueName);
-        switch (raw)
-        {
-            case int intValue:
-                result = intValue;
-                return true;
-            case long longValue:
-                result = unchecked((int)longValue);
-                return true;
-            case string stringValue when int.TryParse(stringValue.Trim(), out var parsed):
-                result = parsed;
-                return true;
-            default:
-                result = 0;
-                return false;
-        }
     }
 
     private static bool IsUsableUnicastAddress(IPAddress address)

@@ -92,8 +92,8 @@ public sealed class SettingsFormTests
 
             var hostPanel = FindControl<Panel>(form, c => c.AccessibleName == "Settings page host");
             Assert.NotNull(hostPanel);
-            Assert.Single(hostPanel!.Controls);
-            Assert.Same(pageA.View, hostPanel.Controls[0]);
+            var visiblePage = Assert.Single(hostPanel!.Controls.Cast<Control>(), c => c.Visible);
+            Assert.Same(pageA.View, visiblePage);
         });
     }
 
@@ -117,9 +117,18 @@ public sealed class SettingsFormTests
 
             Assert.True(form.SelectPage("logs"));
             Assert.Same(pageB, form.Controller.ActivePage);
-            Assert.Single(hostPanel.Controls);
-            Assert.Same(pageB.View, hostPanel.Controls[0]);
+
+            form.Show();
+            var visiblePage = Assert.Single(hostPanel.Controls.Cast<Control>(), c => c.Visible);
+            Assert.Same(pageB.View, visiblePage);
+            Assert.False(pageA.View.Visible);
             Assert.False(pageA.IsDisposed);
+
+            Assert.True(form.SelectPage("general"));
+            var visibleAgain = Assert.Single(hostPanel.Controls.Cast<Control>(), c => c.Visible);
+            Assert.Same(pageA.View, visibleAgain);
+            Assert.False(pageB.View.Visible);
+            Assert.True(form.SelectPage("logs"));
 
             pageA.AutostartChecked = true;
 

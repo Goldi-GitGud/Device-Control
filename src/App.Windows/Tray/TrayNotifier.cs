@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Windows.Forms;
+using DeviceControl.Core;
 
 namespace DeviceControl.App.Windows.Tray;
 
@@ -162,7 +163,7 @@ public sealed class TrayNotifier : INotificationSink
 
         try
         {
-            target.Show(Truncate(title, MaxTitleLength), Truncate(message, MaxMessageLength));
+            target.Show(TextFormatting.Truncate(title, MaxTitleLength), TextFormatting.Truncate(message, MaxMessageLength));
             WriteDiagnostic("balloon issued: " + title + " / " + message);
         }
         catch (Exception exception) when (exception is InvalidOperationException or ObjectDisposedException or ArgumentException)
@@ -216,7 +217,4 @@ public sealed class TrayNotifier : INotificationSink
             // Diagnostics must never break notification.
         }
     }
-
-    private static string Truncate(string text, int maxLength) =>
-        text.Length <= maxLength ? text : text[..(maxLength - 1)] + "…";
 }

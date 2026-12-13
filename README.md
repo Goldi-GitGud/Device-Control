@@ -15,15 +15,15 @@ Windows 10 (2004+) / Windows 11 x64 · Full service install or Portable mode · 
 
 ### Option A: Download a Release *(recommended)*
 
-Download the latest release archive (such as `DeviceControl-v1.0.0-win-x64.zip`) and `SHA256SUMS.txt` from [GitHub Releases](https://github.com/Goldi-GitGud/Device-Control/releases):
+Download the latest release archive (such as `DeviceControl-v1.6.0-win-x64.zip`) and `SHA256SUMS.txt` from [GitHub Releases](https://github.com/Goldi-GitGud/Device-Control/releases):
 
 1. Verify the archive checksum against `SHA256SUMS.txt` (see [docs/release.md](docs/release.md)):
    ```powershell
-   Get-FileHash .\DeviceControl-v1.0.0-win-x64.zip -Algorithm SHA256
+   Get-FileHash .\DeviceControl-v1.6.0-win-x64.zip -Algorithm SHA256
    ```
 2. Optional after verifying the hash: clear the internet Mark-of-the-Web tag so Windows SmartScreen does not block the extracted app on first launch:
    ```powershell
-   Unblock-File .\DeviceControl-v1.0.0-win-x64.zip
+   Unblock-File .\DeviceControl-v1.6.0-win-x64.zip
    ```
 3. Extract the archive and run the installer from the extracted folder in an elevated 64-bit PowerShell prompt:
    ```powershell

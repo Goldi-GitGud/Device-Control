@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Drawing;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
+using DeviceControl.Core;
 
 namespace DeviceControl.App.Windows.Tray;
 
@@ -190,9 +191,9 @@ public sealed partial class ShellTrayIcon : IBalloonSurface, IDisposable
             hWnd = windowHandle,
             uID = iconId,
             uFlags = flags,
-            szTip = tooltip is null ? string.Empty : Truncate(tooltip, MaxTipLength),
-            szInfoTitle = Truncate(effectiveTitle, TrayNotifier.MaxTitleLength),
-            szInfo = Truncate(message ?? string.Empty, TrayNotifier.MaxMessageLength),
+            szTip = tooltip is null ? string.Empty : TextFormatting.Truncate(tooltip, MaxTipLength),
+            szInfoTitle = TextFormatting.Truncate(effectiveTitle, TrayNotifier.MaxTitleLength),
+            szInfo = TextFormatting.Truncate(message ?? string.Empty, TrayNotifier.MaxMessageLength),
             uTimeoutOrVersion = TrayNotifier.BalloonTimeoutMilliseconds,
         };
 
@@ -285,7 +286,7 @@ public sealed partial class ShellTrayIcon : IBalloonSurface, IDisposable
             uFlags = flags,
             uCallbackMessage = WmTrayCallback,
             hIcon = icon?.Handle ?? IntPtr.Zero,
-            szTip = Truncate(text, MaxTipLength),
+            szTip = TextFormatting.Truncate(text, MaxTipLength),
         };
 
     private void HandleWindowMessage(ref Message m)
@@ -334,9 +335,6 @@ public sealed partial class ShellTrayIcon : IBalloonSurface, IDisposable
         menu.Show(Cursor.Position);
         NativeMethods.PostMessage(window.Handle, 0, IntPtr.Zero, IntPtr.Zero);
     }
-
-    private static string Truncate(string value, int maxLength) =>
-        value.Length <= maxLength ? value : value[..(maxLength - 1)] + "…";
 
     private sealed class CallbackWindow : NativeWindow
     {

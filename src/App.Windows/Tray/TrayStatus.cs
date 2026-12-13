@@ -1,3 +1,5 @@
+using DeviceControl.Core;
+
 namespace DeviceControl.App.Windows.Tray;
 
 public readonly record struct TrayStatusSnapshot(
@@ -100,13 +102,13 @@ public static class TrayStatus
             if (hasPersisted && hasActiveSummary)
             {
                 var combined = $"{prefix}{summary} | Stay off: {FormatShortPersistedFamilies(snapshot.PersistedFamilies!)}";
-                return Truncate(combined, TooltipMaxLength);
+                return TextFormatting.Truncate(combined, TooltipMaxLength);
             }
 
             if (hasPersisted)
             {
                 var persistedText = $"{prefix}Persisted OFF: {FormatPersistedFamilies(snapshot.PersistedFamilies!)}";
-                return Truncate(persistedText, TooltipMaxLength);
+                return TextFormatting.Truncate(persistedText, TooltipMaxLength);
             }
 
             if (!string.IsNullOrWhiteSpace(summary))
@@ -114,11 +116,11 @@ public static class TrayStatus
                 var tooltip = snapshot.TriggerCount > 0
                     ? $"{prefix}Hotkeys ({snapshot.TriggerCount}) | {summary}"
                     : $"{prefix}{summary}";
-                return Truncate(tooltip, TooltipMaxLength);
+                return TextFormatting.Truncate(tooltip, TooltipMaxLength);
             }
         }
 
-        return Truncate(Describe(snapshot), TooltipMaxLength);
+        return TextFormatting.Truncate(Describe(snapshot), TooltipMaxLength);
     }
 
     private static string FormatPersistedFamilies(IReadOnlyList<string> families) =>
@@ -142,7 +144,4 @@ public static class TrayStatus
             "ethernet" => "Eth",
             _ => f,
         }));
-
-    private static string Truncate(string text, int maxLength) =>
-        text.Length <= maxLength ? text : text[..(maxLength - 1)] + "…";
 }

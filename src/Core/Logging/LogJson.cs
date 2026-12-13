@@ -15,18 +15,8 @@ public static class LogJson
             Options);
     }
 
-    private static JsonSerializerOptions CreateOptions()
-    {
-        var options = new JsonSerializerOptions
-        {
-            PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-            DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
-            WriteIndented = false,
-        };
-
-        options.Converters.Add(new LogLevelJsonConverter());
-        return options;
-    }
+    private static JsonSerializerOptions CreateOptions() =>
+        JsonDefaults.CreateCamelCaseOptions(writeIndented: false, new LogLevelJsonConverter());
 
     private sealed class LogLevelJsonConverter : JsonConverter<LogLevel>
     {

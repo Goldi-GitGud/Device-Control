@@ -83,6 +83,10 @@ public sealed partial class RecoveryCoordinator : IDeviceChangeRecorder, IDispos
                 ApplyDocumentSummaryLocked(load.Document, cleanExitRecorded: false);
                 _stateInstanceId = load.Document.AppInstanceId;
                 _refusal = load.IsUsable ? null : load.Message;
+                if (_refusal is not null)
+                {
+                    SignalWakeLocked();
+                }
             }
 
             if (load.Status is StateLoadStatus.UnsupportedVersion or StateLoadStatus.Unreadable)
@@ -801,20 +805,7 @@ public sealed partial class RecoveryCoordinator : IDeviceChangeRecorder, IDispos
 
             _watchedProcessExited = true;
             _exitedProcessId = processId;
-        }
-
-        try
-        {
-            if (_wakeSignal.CurrentCount == 0)
-            {
-                _wakeSignal.Release();
-            }
-        }
-        catch (SemaphoreFullException)
-        {
-        }
-        catch (ObjectDisposedException)
-        {
+            SignalWakeLocked();
         }
     }
 
@@ -871,6 +862,19 @@ public sealed partial class RecoveryCoordinator : IDeviceChangeRecorder, IDispos
         _actionablePendingCount = Math.Max(0, total - actionPersistedCount);
         _persistedCount = badgePersistedCount;
         _persistedFamilies = badgePersistedFamilies;
+
+        if (_actionablePendingCount > 0)
+        {
+            SignalWakeLocked();
+        }
+    }
+
+    private void SignalWakeLocked()
+    {
+        if (!_disposed && _wakeSignal.CurrentCount == 0)
+        {
+            _wakeSignal.Release();
+        }
     }
 
     private static int CountEntries(StateDocument document) =>

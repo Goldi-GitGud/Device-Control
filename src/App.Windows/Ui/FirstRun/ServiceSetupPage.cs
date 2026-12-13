@@ -17,14 +17,14 @@ public sealed partial class ServiceSetupPage : SettingsPageBase
     private readonly Func<string, string, bool> confirmUninstall;
     private readonly Action<string> copyToClipboard;
 
-    private readonly TableLayoutPanel rootLayout;
+    private readonly StackPanel rootLayout;
     private readonly CheckBox autostartCheckBox;
     private readonly Label statusIndicatorLabel;
     private readonly Label statusDetailLabel;
     private readonly Button refreshButton;
     private readonly Button repairButton;
     private readonly Button uninstallButton;
-    private readonly Panel firstRunPanel;
+    private readonly StackPanel firstRunPanel;
     private readonly TextBox installCommandTextBox;
     private readonly Button copyInstallCommandButton;
     private readonly Label actionFeedbackLabel;
@@ -32,7 +32,6 @@ public sealed partial class ServiceSetupPage : SettingsPageBase
     private readonly Button copySelfCheckButton;
     private readonly Label selfCheckSummaryLabel;
     private readonly TextBox selfCheckResultsTextBox;
-    private readonly List<Label> wrappingLabels = new();
     private readonly object refreshSync = new();
     private readonly object selfCheckSync = new();
 
@@ -135,7 +134,6 @@ public sealed partial class ServiceSetupPage : SettingsPageBase
                 selfCheckToDispose.Dispose();
             }
 
-            SizeChanged -= OnPageSizeChanged;
             autostartCheckBox.CheckedChanged -= OnAutostartCheckedChanged;
             refreshButton.Click -= OnRefreshClicked;
             repairButton.Click -= OnRepairClicked;
@@ -292,8 +290,14 @@ public sealed partial class ServiceSetupPage : SettingsPageBase
         repairButton.Enabled = canManageStaged;
         uninstallButton.Enabled = canManageStaged;
 
-        firstRunPanel.Visible = !snapshot.ScriptsStaged;
-        UpdateWrapWidths();
+        if (firstRunPanel.Visible != !snapshot.ScriptsStaged)
+        {
+            firstRunPanel.Visible = !snapshot.ScriptsStaged;
+            if (IsHandleCreated)
+            {
+                UiFactory.PerformLayoutRecursive(rootLayout);
+            }
+        }
     }
 
     private static (string Label, Color BackColor, Color ForeColor) GetStatusAppearance(ServiceInstallState state) =>
@@ -595,7 +599,10 @@ public sealed partial class ServiceSetupPage : SettingsPageBase
             isError ? SystemColors.Highlight : SystemColors.Info,
             isError ? SystemColors.HighlightText : SystemColors.InfoText);
         actionFeedbackLabel.Visible = !string.IsNullOrWhiteSpace(message);
-        UpdateWrapWidths();
+        if (IsHandleCreated)
+        {
+            UiFactory.PerformLayoutRecursive(rootLayout);
+        }
     }
 
     private bool DefaultConfirmUninstall(string title, string message) =>

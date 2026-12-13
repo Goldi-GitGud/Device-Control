@@ -195,6 +195,33 @@ public sealed partial class RecoveryCoordinator
                 return;
             }
 
+            bool canParkIndefinitely;
+            lock (_viewGate)
+            {
+                canParkIndefinitely = _initialized
+                    && _actionablePendingCount == 0
+                    && _refusal is null
+                    && !_watchedProcessExited;
+            }
+
+            if (canParkIndefinitely)
+            {
+                try
+                {
+                    await _wakeSignal.WaitAsync(cancellationToken).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                {
+                    return;
+                }
+                catch (ObjectDisposedException)
+                {
+                    return;
+                }
+
+                continue;
+            }
+
             using var waitCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             Task? delayTask = null;
             Task? wakeTask = null;

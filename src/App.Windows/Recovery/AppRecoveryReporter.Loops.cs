@@ -32,12 +32,8 @@ public sealed partial class AppRecoveryReporter
     {
         try
         {
-            var payload = JsonSerializer.SerializeToElement(
-                new IpcHeartbeatPayload { AppInstanceId = AppInstanceId },
-                IpcJson.Options);
-
             var result = await client
-                .RequestAsync(IpcOperations.Heartbeat, payload, cancellationToken)
+                .RequestAsync(IpcOperations.Heartbeat, heartbeatPayload, cancellationToken)
                 .ConfigureAwait(false);
 
             if (!result.IsSuccess)

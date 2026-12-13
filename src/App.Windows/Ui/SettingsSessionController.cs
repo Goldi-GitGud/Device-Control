@@ -36,43 +36,15 @@ public sealed class SettingsSessionController : IDisposable
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(pages);
 
-        var seenIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var validated = new List<ISettingsPage>(pages.Count);
-
-        foreach (var page in pages)
-        {
-            if (page is null)
-            {
-                throw new ArgumentException("Pages collection cannot contain null entries.", nameof(pages));
-            }
-
-            if (string.IsNullOrWhiteSpace(page.PageId))
-            {
-                throw new ArgumentException("Every settings page must specify a non-empty PageId.", nameof(pages));
-            }
-
-            if (!seenIds.Add(page.PageId))
-            {
-                throw new ArgumentException(
-                    $"Duplicate settings page id '{page.PageId}'.",
-                    nameof(pages));
-            }
-
-            validated.Add(page);
-        }
-
-        var ordered = validated
-            .OrderBy(page => page.SortOrder)
-            .ThenBy(page => page.Title, StringComparer.OrdinalIgnoreCase)
-            .ThenBy(page => page.PageId, StringComparer.OrdinalIgnoreCase)
-            .Select(page => new PageSlot(
-                new SettingsPageRegistration(page.PageId, page.Title, page.SortOrder, () => page),
-                page))
-            .ToArray();
-
         this.services = services;
-        slots = Array.AsReadOnly(ordered);
-        pageRegistrations = Array.AsReadOnly(ordered.Select(slot => slot.Registration).ToArray());
+        (slots, pageRegistrations) = InitializeSlots(
+            pages,
+            page => page.PageId,
+            page => page.SortOrder,
+            page => page.Title,
+            page => new PageSlot(
+                new SettingsPageRegistration(page.PageId, page.Title, page.SortOrder, () => page),
+                page));
 
         foreach (var slot in slots)
         {
@@ -85,41 +57,56 @@ public sealed class SettingsSessionController : IDisposable
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(registrations);
 
+        this.services = services;
+        (slots, pageRegistrations) = InitializeSlots(
+            registrations,
+            reg => reg.PageId,
+            reg => reg.SortOrder,
+            reg => reg.Title,
+            reg => new PageSlot(reg, page: null));
+    }
+
+    private static (IReadOnlyList<PageSlot> Slots, IReadOnlyList<SettingsPageRegistration> Registrations) InitializeSlots<T>(
+        IReadOnlyList<T> items,
+        Func<T, string> getPageId,
+        Func<T, int> getSortOrder,
+        Func<T, string> getTitle,
+        Func<T, PageSlot> createSlot) where T : class
+    {
         var seenIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var validated = new List<SettingsPageRegistration>(registrations.Count);
+        var validated = new List<T>(items.Count);
 
-        foreach (var registration in registrations)
+        foreach (var item in items)
         {
-            if (registration is null)
+            if (item is null)
             {
-                throw new ArgumentException("Pages collection cannot contain null entries.", nameof(registrations));
+                throw new ArgumentException("Pages collection cannot contain null entries.", nameof(items));
             }
 
-            if (string.IsNullOrWhiteSpace(registration.PageId))
+            var pageId = getPageId(item);
+            if (string.IsNullOrWhiteSpace(pageId))
             {
-                throw new ArgumentException("Every settings page must specify a non-empty PageId.", nameof(registrations));
+                throw new ArgumentException("Every settings page must specify a non-empty PageId.", nameof(items));
             }
 
-            if (!seenIds.Add(registration.PageId))
+            if (!seenIds.Add(pageId))
             {
-                throw new ArgumentException(
-                    $"Duplicate settings page id '{registration.PageId}'.",
-                    nameof(registrations));
+                throw new ArgumentException($"Duplicate settings page id '{pageId}'.", nameof(items));
             }
 
-            validated.Add(registration);
+            validated.Add(item);
         }
 
         var ordered = validated
-            .OrderBy(reg => reg.SortOrder)
-            .ThenBy(reg => reg.Title, StringComparer.OrdinalIgnoreCase)
-            .ThenBy(reg => reg.PageId, StringComparer.OrdinalIgnoreCase)
-            .Select(reg => new PageSlot(reg, page: null))
+            .OrderBy(getSortOrder)
+            .ThenBy(getTitle, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(getPageId, StringComparer.OrdinalIgnoreCase)
+            .Select(createSlot)
             .ToArray();
 
-        this.services = services;
-        slots = Array.AsReadOnly(ordered);
-        pageRegistrations = Array.AsReadOnly(ordered.Select(slot => slot.Registration).ToArray());
+        return (
+            Array.AsReadOnly(ordered),
+            Array.AsReadOnly(ordered.Select(slot => slot.Registration).ToArray()));
     }
 
     public IReadOnlyList<SettingsPageRegistration> PageRegistrations => pageRegistrations;

@@ -1,7 +1,5 @@
 using System.Collections.ObjectModel;
-using System.ComponentModel;
 using System.Net.NetworkInformation;
-using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using DeviceControl.Core.Audio;
 using DeviceControl.Core.Models;
@@ -15,14 +13,13 @@ namespace DeviceControl.App.Windows.Ui.Devices;
 [SupportedOSPlatform("windows")]
 public sealed class WindowsHardwareInventoryProbe : IHardwareInventoryProbe
 {
-    private const string UsbVideoService = "usbvideo";
-
     private readonly Func<CancellationToken, HardwareFamilyInventory> microphoneProbe;
     private readonly Func<CancellationToken, HardwareFamilyInventory> cameraProbe;
     private readonly Func<CancellationToken, Task<HardwareFamilyInventory>> bluetoothProbe;
     private readonly Func<CancellationToken, HardwareFamilyInventory> wifiProbe;
     private readonly Func<CancellationToken, HardwareFamilyInventory> ethernetProbe;
     private readonly Func<DateTimeOffset> utcNow;
+    private readonly bool useSharedPhysicalNetworkProbe;
 
     public WindowsHardwareInventoryProbe()
         : this(
@@ -31,7 +28,8 @@ public sealed class WindowsHardwareInventoryProbe : IHardwareInventoryProbe
             ProbeBluetoothCoreAsync,
             ProbeWifiCore,
             ProbeEthernetCore,
-            static () => DateTimeOffset.UtcNow)
+            static () => DateTimeOffset.UtcNow,
+            useSharedPhysicalNetworkProbe: true)
     {
     }
 
@@ -42,6 +40,25 @@ public sealed class WindowsHardwareInventoryProbe : IHardwareInventoryProbe
         Func<CancellationToken, HardwareFamilyInventory> wifiProbe,
         Func<CancellationToken, HardwareFamilyInventory> ethernetProbe,
         Func<DateTimeOffset>? utcNow = null)
+        : this(
+            microphoneProbe,
+            cameraProbe,
+            bluetoothProbe,
+            wifiProbe,
+            ethernetProbe,
+            utcNow,
+            useSharedPhysicalNetworkProbe: false)
+    {
+    }
+
+    private WindowsHardwareInventoryProbe(
+        Func<CancellationToken, HardwareFamilyInventory> microphoneProbe,
+        Func<CancellationToken, HardwareFamilyInventory> cameraProbe,
+        Func<CancellationToken, Task<HardwareFamilyInventory>> bluetoothProbe,
+        Func<CancellationToken, HardwareFamilyInventory> wifiProbe,
+        Func<CancellationToken, HardwareFamilyInventory> ethernetProbe,
+        Func<DateTimeOffset>? utcNow,
+        bool useSharedPhysicalNetworkProbe)
     {
         this.microphoneProbe = microphoneProbe ?? throw new ArgumentNullException(nameof(microphoneProbe));
         this.cameraProbe = cameraProbe ?? throw new ArgumentNullException(nameof(cameraProbe));
@@ -49,6 +66,7 @@ public sealed class WindowsHardwareInventoryProbe : IHardwareInventoryProbe
         this.wifiProbe = wifiProbe ?? throw new ArgumentNullException(nameof(wifiProbe));
         this.ethernetProbe = ethernetProbe ?? throw new ArgumentNullException(nameof(ethernetProbe));
         this.utcNow = utcNow ?? (static () => DateTimeOffset.UtcNow);
+        this.useSharedPhysicalNetworkProbe = useSharedPhysicalNetworkProbe;
     }
 
     public async Task<HardwareInventorySnapshot> ProbeAsync(CancellationToken cancellationToken)
@@ -64,20 +82,40 @@ public sealed class WindowsHardwareInventoryProbe : IHardwareInventoryProbe
         var bluetoothTask = Task.Run(
             () => RunIsolatedAsync(ConfigDeviceKind.Bluetooth, bluetoothProbe, cancellationToken),
             cancellationToken);
-        var wifiTask = Task.Run(
-            () => RunIsolated(ConfigDeviceKind.Wifi, wifiProbe, cancellationToken),
-            cancellationToken);
-        var ethernetTask = Task.Run(
-            () => RunIsolated(ConfigDeviceKind.Ethernet, ethernetProbe, cancellationToken),
-            cancellationToken);
 
-        await Task.WhenAll(
-                microphoneTask,
-                cameraTask,
-                bluetoothTask,
-                wifiTask,
-                ethernetTask)
-            .ConfigureAwait(false);
+        HardwareFamilyInventory wifiInventory;
+        HardwareFamilyInventory ethernetInventory;
+        if (useSharedPhysicalNetworkProbe)
+        {
+            var networkTask = Task.Run(
+                () => ProbePhysicalNetworksSafe(cancellationToken),
+                cancellationToken);
+
+            await Task.WhenAll(microphoneTask, cameraTask, bluetoothTask, networkTask)
+                .ConfigureAwait(false);
+
+            (wifiInventory, ethernetInventory) = await networkTask.ConfigureAwait(false);
+        }
+        else
+        {
+            var wifiTask = Task.Run(
+                () => RunIsolated(ConfigDeviceKind.Wifi, wifiProbe, cancellationToken),
+                cancellationToken);
+            var ethernetTask = Task.Run(
+                () => RunIsolated(ConfigDeviceKind.Ethernet, ethernetProbe, cancellationToken),
+                cancellationToken);
+
+            await Task.WhenAll(
+                    microphoneTask,
+                    cameraTask,
+                    bluetoothTask,
+                    wifiTask,
+                    ethernetTask)
+                .ConfigureAwait(false);
+
+            wifiInventory = await wifiTask.ConfigureAwait(false);
+            ethernetInventory = await ethernetTask.ConfigureAwait(false);
+        }
 
         cancellationToken.ThrowIfCancellationRequested();
 
@@ -87,8 +125,8 @@ public sealed class WindowsHardwareInventoryProbe : IHardwareInventoryProbe
             [ConfigDeviceKind.Microphone] = await microphoneTask.ConfigureAwait(false),
             [ConfigDeviceKind.Camera] = await cameraTask.ConfigureAwait(false),
             [ConfigDeviceKind.Bluetooth] = await bluetoothTask.ConfigureAwait(false),
-            [ConfigDeviceKind.Wifi] = await wifiTask.ConfigureAwait(false),
-            [ConfigDeviceKind.Ethernet] = await ethernetTask.ConfigureAwait(false),
+            [ConfigDeviceKind.Wifi] = wifiInventory,
+            [ConfigDeviceKind.Ethernet] = ethernetInventory,
         };
 
         return new HardwareInventorySnapshot(
@@ -301,7 +339,7 @@ public sealed class WindowsHardwareInventoryProbe : IHardwareInventoryProbe
 
         foreach (var adapter in adapters)
         {
-            if (adapter.NetworkInterfaceType is NetworkInterfaceType.Loopback or NetworkInterfaceType.Tunnel)
+            if (IsIgnoredNetworkAdapter(adapter))
             {
                 continue;
             }
@@ -439,150 +477,205 @@ public sealed class WindowsHardwareInventoryProbe : IHardwareInventoryProbe
         return BuildBluetoothInventory(radios);
     }
 
-    private enum CameraScanMode
-    {
-        AllCameraClass = 0,
-        UsbVideo = 1,
-    }
-
     private static HardwareFamilyInventory ProbeCameraCore(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
 
-        var nodes = new List<(string InstanceId, string? DisplayName, CameraNodeStatus Status, uint ProblemNumber)>();
-        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var enumerated = SetupApiCameraEnumerator.Enumerate(
+            throwOnError: true,
+            cancellationToken: cancellationToken);
 
-        EnumerateCameraClass(SetupApiNativeMethods.GuidDevClassCamera, CameraScanMode.AllCameraClass, seen, nodes, cancellationToken);
-        EnumerateCameraClass(SetupApiNativeMethods.GuidDevClassImage, CameraScanMode.UsbVideo, seen, nodes, cancellationToken);
+        var nodes = new List<(string InstanceId, string? DisplayName, CameraNodeStatus Status, uint ProblemNumber)>(enumerated.Count);
+        foreach (var node in enumerated)
+        {
+            nodes.Add((
+                node.InstanceId,
+                node.FriendlyName ?? node.Description,
+                (CameraNodeStatus)node.Status,
+                node.ProblemNumber));
+        }
 
         return BuildCameraInventory(nodes);
     }
 
-    private static HardwareFamilyInventory ProbeWifiCore(CancellationToken cancellationToken)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-        return BuildNetworkInventory(ConfigDeviceKind.Wifi, ReadAllNetworkAdapters());
-    }
+    private static HardwareFamilyInventory ProbeWifiCore(CancellationToken cancellationToken) =>
+        ProbePhysicalNetworks(cancellationToken).Wifi;
 
-    private static HardwareFamilyInventory ProbeEthernetCore(CancellationToken cancellationToken)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-        return BuildNetworkInventory(ConfigDeviceKind.Ethernet, ReadAllNetworkAdapters());
-    }
+    private static HardwareFamilyInventory ProbeEthernetCore(CancellationToken cancellationToken) =>
+        ProbePhysicalNetworks(cancellationToken).Ethernet;
 
-    private static IEnumerable<NetworkAdapterObservation> ReadAllNetworkAdapters()
-    {
-        var interfaces = NetworkInterface.GetAllNetworkInterfaces();
-        var results = new List<NetworkAdapterObservation>(interfaces.Length);
-        foreach (var nic in interfaces)
-        {
-            results.Add(new NetworkAdapterObservation(
-                nic.Id,
-                nic.Name,
-                nic.Description,
-                nic.NetworkInterfaceType,
-                nic.OperationalStatus));
-        }
-
-        return results;
-    }
-
-    private static void EnumerateCameraClass(
-        Guid classGuid,
-        CameraScanMode mode,
-        HashSet<string> seen,
-        List<(string InstanceId, string? DisplayName, CameraNodeStatus Status, uint ProblemNumber)> nodes,
+    private static (HardwareFamilyInventory Wifi, HardwareFamilyInventory Ethernet) ProbePhysicalNetworksSafe(
         CancellationToken cancellationToken)
     {
-        using var set = SetupApiNativeMethods.SetupDiGetClassDevs(
-            ref classGuid,
-            IntPtr.Zero,
-            IntPtr.Zero,
-            SetupApiNativeMethods.DigcfPresent);
+        cancellationToken.ThrowIfCancellationRequested();
 
-        if (set.IsInvalid)
+        try
         {
-            throw new Win32Exception(
-                Marshal.GetLastWin32Error(),
-                $"SetupDiGetClassDevsW failed for class {classGuid}.");
+            return ProbePhysicalNetworks(cancellationToken);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            return (
+                HardwareFamilyInventory.Empty(ConfigDeviceKind.Wifi, $"Probe failed for WiFi: {ex.Message}"),
+                HardwareFamilyInventory.Empty(ConfigDeviceKind.Ethernet, $"Probe failed for Ethernet: {ex.Message}"));
+        }
+    }
+
+    private static (HardwareFamilyInventory Wifi, HardwareFamilyInventory Ethernet) ProbePhysicalNetworks(
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var physical = SetupApiNetworkEnumerator.EnumeratePhysicalAdapters(
+            throwOnError: true,
+            cancellationToken: cancellationToken);
+
+        Dictionary<Guid, NetworkInterface>? interfacesByGuid = null;
+        try
+        {
+            var all = NetworkInterface.GetAllNetworkInterfaces();
+            interfacesByGuid = new Dictionary<Guid, NetworkInterface>(all.Length);
+            foreach (var nic in all)
+            {
+                if (Guid.TryParse(nic.Id, out var guid))
+                {
+                    interfacesByGuid[guid] = nic;
+                }
+            }
+        }
+        catch (NetworkInformationException)
+        {
+            interfacesByGuid = null;
         }
 
-        for (uint index = 0; ; index++)
+        var wifiEntries = new List<HardwareDeviceEntry>();
+        var ethEntries = new List<HardwareDeviceEntry>();
+        var wifiUp = false;
+        var ethUp = false;
+
+        foreach (var adapter in physical)
         {
             cancellationToken.ThrowIfCancellationRequested();
 
-            var info = new SetupApiNativeMethods.SpDevinfoData
+            NetworkInterface? nic = null;
+            if (interfacesByGuid is not null && adapter.NetCfgInstanceId is Guid cfgGuid)
             {
-                Size = (uint)Marshal.SizeOf<SetupApiNativeMethods.SpDevinfoData>(),
-            };
+                interfacesByGuid.TryGetValue(cfgGuid, out nic);
+            }
 
-            if (!SetupApiNativeMethods.SetupDiEnumDeviceInfo(set, index, ref info))
+            var isWifi = adapter.Family == SharedNetworkFamily.Wifi;
+            var rawDescription = adapter.FriendlyName ?? adapter.Description ?? nic?.Description ?? string.Empty;
+            var displayName = FormatNetworkDisplayName(nic?.Name ?? string.Empty, rawDescription, adapter.InstanceId);
+
+            string stateLabel;
+            var isDisabledByHardware = adapter.Status == SharedCameraNodeStatus.HardwareDisabled;
+            if (nic is not null && adapter.Status == SharedCameraNodeStatus.Enabled)
             {
-                var error = Marshal.GetLastWin32Error();
-                if (error == SetupApiNativeMethods.ErrorNoMoreItems)
+                stateLabel = FormatOperationalStatus(nic.OperationalStatus);
+                if (nic.OperationalStatus == OperationalStatus.Up)
                 {
-                    break;
+                    if (isWifi)
+                    {
+                        wifiUp = true;
+                    }
+                    else
+                    {
+                        ethUp = true;
+                    }
                 }
-
-                throw new Win32Exception(
-                    error,
-                    $"SetupDiEnumDeviceInfo failed for class {classGuid} at index {index}.");
             }
-
-            var instanceId = SetupApiNativeMethods.ReadInstanceId(set, ref info);
-            if (instanceId is null || !seen.Add(instanceId))
+            else
             {
-                continue;
+                stateLabel = adapter.Status switch
+                {
+                    SharedCameraNodeStatus.Enabled => "Enabled",
+                    SharedCameraNodeStatus.Disabled => "Disabled",
+                    SharedCameraNodeStatus.HardwareDisabled => "Hardware-disabled",
+                    SharedCameraNodeStatus.Problem => $"Problem ({adapter.ProblemNumber})",
+                    _ => nic is not null ? FormatOperationalStatus(nic.OperationalStatus) : "Not present",
+                };
             }
 
-            var serviceName = SetupApiNativeMethods.ReadStringProperty(set, ref info, SetupApiNativeMethods.SpdrpService);
-            if (mode == CameraScanMode.UsbVideo
-                && !string.Equals(serviceName, UsbVideoService, StringComparison.OrdinalIgnoreCase))
+            var entry = new HardwareDeviceEntry(
+                adapter.InstanceId,
+                displayName,
+                stateLabel,
+                Detail: string.IsNullOrWhiteSpace(rawDescription) ? null : rawDescription,
+                IsDisabledByHardware: isDisabledByHardware);
+
+            if (isWifi)
             {
-                seen.Remove(instanceId);
-                continue;
+                wifiEntries.Add(entry);
             }
-
-            var friendlyName = SetupApiNativeMethods.ReadStringProperty(set, ref info, SetupApiNativeMethods.SpdrpFriendlyName);
-            var description = SetupApiNativeMethods.ReadStringProperty(set, ref info, SetupApiNativeMethods.SpdrpDeviceDesc);
-            var displayName = friendlyName ?? description;
-
-            var (status, problemNumber) = ReadCameraNodeStatus(info.DevInst);
-            nodes.Add((instanceId, displayName, status, problemNumber));
+            else
+            {
+                ethEntries.Add(entry);
+            }
         }
+
+        return (
+            FinalizeNetworkInventory(ConfigDeviceKind.Wifi, wifiEntries, wifiUp),
+            FinalizeNetworkInventory(ConfigDeviceKind.Ethernet, ethEntries, ethUp));
     }
 
-    private static (CameraNodeStatus Status, uint ProblemNumber) ReadCameraNodeStatus(uint devInst)
+    private static HardwareFamilyInventory FinalizeNetworkInventory(
+        ConfigDeviceKind family,
+        List<HardwareDeviceEntry> entries,
+        bool anyUp)
     {
-        if (devInst == 0)
+        entries.Sort(static (left, right) =>
+            string.Compare(left.Name, right.Name, StringComparison.OrdinalIgnoreCase));
+
+        var familyLabel = family == ConfigDeviceKind.Wifi ? "WiFi" : "Ethernet";
+        string? warning = null;
+        if (entries.Count == 0)
         {
-            return (CameraNodeStatus.Unknown, 0);
+            warning = $"No {familyLabel} adapters detected.";
+        }
+        else if (!anyUp)
+        {
+            warning = $"All {familyLabel} adapters are down or disabled.";
         }
 
-        var result = SetupApiNativeMethods.CmGetDevNodeStatus(
-            out var nodeStatus,
-            out var problemNumber,
-            devInst,
-            0);
+        return new HardwareFamilyInventory(family, entries, warning);
+    }
 
-        if (result != SetupApiNativeMethods.CrSuccess)
+    private static bool IsIgnoredNetworkAdapter(NetworkAdapterObservation adapter)
+    {
+        if (adapter.NetworkInterfaceType is NetworkInterfaceType.Loopback
+            or NetworkInterfaceType.Tunnel
+            or NetworkInterfaceType.Ppp
+            or NetworkInterfaceType.Slip)
         {
-            return (CameraNodeStatus.Unknown, 0);
+            return true;
         }
 
-        if ((nodeStatus & SetupApiNativeMethods.DnHasProblem) != 0)
+        return ContainsIgnoredAdapterToken(adapter.Name)
+            || ContainsIgnoredAdapterToken(adapter.Description);
+    }
+
+    private static bool ContainsIgnoredAdapterToken(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
         {
-            return problemNumber switch
-            {
-                SetupApiNativeMethods.CmProbHardwareDisabled => (CameraNodeStatus.HardwareDisabled, problemNumber),
-                SetupApiNativeMethods.CmProbDisabled => (CameraNodeStatus.Disabled, problemNumber),
-                _ => (CameraNodeStatus.Problem, problemNumber),
-            };
+            return false;
         }
 
-        return (nodeStatus & SetupApiNativeMethods.DnStarted) != 0
-            ? (CameraNodeStatus.Enabled, 0u)
-            : (CameraNodeStatus.Unknown, 0u);
+        return text.Contains("QoS Packet Scheduler", StringComparison.OrdinalIgnoreCase)
+            || text.Contains("LightWeight Filter", StringComparison.OrdinalIgnoreCase)
+            || text.Contains("Native WiFi Filter Driver", StringComparison.OrdinalIgnoreCase)
+            || text.Contains("Virtual WiFi Filter Driver", StringComparison.OrdinalIgnoreCase)
+            || text.Contains("WFP Native MAC Layer", StringComparison.OrdinalIgnoreCase)
+            || text.Contains("WFP 802.3 MAC Layer", StringComparison.OrdinalIgnoreCase)
+            || text.Contains("WAN Miniport", StringComparison.OrdinalIgnoreCase)
+            || text.Contains("Kernel Debug Network Adapter", StringComparison.OrdinalIgnoreCase)
+            || text.Contains("Wi-Fi Direct Virtual Adapter", StringComparison.OrdinalIgnoreCase)
+            || text.Contains("Personal Area Network", StringComparison.OrdinalIgnoreCase)
+            || text.Contains("Virtual Switch Extension", StringComparison.OrdinalIgnoreCase);
     }
 
     private static string DescribeBluetoothPower(BluetoothRadioPower power) =>

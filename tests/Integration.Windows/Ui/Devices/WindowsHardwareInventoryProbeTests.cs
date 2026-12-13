@@ -216,6 +216,12 @@ public sealed class WindowsHardwareInventoryProbeTests
             new WindowsHardwareInventoryProbe.NetworkAdapterObservation(
                 "tun-1", "Teredo", "Teredo Tunneling", NetworkInterfaceType.Tunnel, OperationalStatus.Up),
             new WindowsHardwareInventoryProbe.NetworkAdapterObservation(
+                "flt-1", "Wi-Fi-QoS Packet Scheduler-0000", "Intel Wi-Fi 6E-QoS Packet Scheduler-0000", NetworkInterfaceType.Wireless80211, OperationalStatus.Up),
+            new WindowsHardwareInventoryProbe.NetworkAdapterObservation(
+                "wan-1", "Local Area Connection* 6", "WAN Miniport (IP)", NetworkInterfaceType.Ethernet, OperationalStatus.Up),
+            new WindowsHardwareInventoryProbe.NetworkAdapterObservation(
+                "wfd-1", "Local Area Connection* 9", "Microsoft Wi-Fi Direct Virtual Adapter", NetworkInterfaceType.Wireless80211, OperationalStatus.Down),
+            new WindowsHardwareInventoryProbe.NetworkAdapterObservation(
                 "wifi-1", "Wi-Fi", "Intel Wi-Fi 6E", NetworkInterfaceType.Wireless80211, OperationalStatus.Down),
             new WindowsHardwareInventoryProbe.NetworkAdapterObservation(
                 "eth-1", "Ethernet", "Realtek PCIe GbE", NetworkInterfaceType.GigabitEthernet, OperationalStatus.Up),

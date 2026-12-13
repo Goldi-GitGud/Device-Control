@@ -1,4 +1,5 @@
 using DeviceControl.Core.Ipc;
+using DeviceControl.Core.Recovery;
 using DeviceControl.Integration.Windows.State;
 using DeviceControl.Service.Windows.Recovery;
 using DeviceControl.Core.State;
@@ -545,5 +546,98 @@ public sealed class RecoveryCoordinatorTests
         Assert.True(manual.IsComplete);
         Assert.Single(harness.Mic.Calls);
         Assert.Equal(0, harness.Coordinator.Snapshot().PersistedCount);
+    }
+
+    [Fact]
+    public async Task RunLoop_WhenIdle_ParksWithoutPollingUntilRecordWakesIt()
+    {
+        var clock = new TrackingClock();
+        var restoredSignal = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var directory = new StateTestDirectory();
+        var logger = new RecordingLogger();
+        var mic = new ScriptedMechanismRestorer(
+            StateVocabulary.Mic,
+            _ =>
+            {
+                restoredSignal.TrySetResult();
+                return RestoreAttempt.Restored("unmuted");
+            });
+        var store = new StateStore(directory.StatePath, logger);
+        var registry = new RestorerRegistry();
+        registry.Register(mic);
+        var engine = new RestoreEngine(store, registry, logger);
+        var options = new RecoveryOptions
+        {
+            TimeProvider = clock,
+            PollInterval = TimeSpan.FromMilliseconds(15),
+        };
+        using var coordinator = new RecoveryCoordinator(
+            store,
+            engine,
+            logger,
+            options,
+            WindowsClientProcessWatcher.Instance);
+
+        await coordinator.InitializeAsync();
+
+        using var loopCts = new CancellationTokenSource();
+        var runTask = coordinator.RunAsync(loopCts.Token);
+        try
+        {
+            await Task.Delay(50);
+            clock.Advance(TimeSpan.FromSeconds(30));
+            await Task.Delay(30);
+
+            Assert.Equal(0, clock.TimerCreationCount);
+            Assert.Empty(mic.Calls);
+
+            await coordinator.RecordAsync(
+                new IpcRecordPayload
+                {
+                    ActionId = "mic.off",
+                    Mechanism = StateVocabulary.Mic,
+                    PriorState = StateVocabulary.Unmuted,
+                    RestoreRequired = true,
+                },
+                "test",
+                CancellationToken.None);
+            await clock.FirstTimerCreated.Task.WaitAsync(TimeSpan.FromSeconds(2));
+
+            clock.Advance(TimeSpan.FromMinutes(5));
+            await restoredSignal.Task.WaitAsync(TimeSpan.FromSeconds(2));
+        }
+        finally
+        {
+            loopCts.Cancel();
+            await runTask;
+        }
+
+        Assert.Single(mic.Calls);
+        Assert.Equal(0, coordinator.Snapshot().PendingCount);
+    }
+
+    private sealed class TrackingClock : TimeProvider
+    {
+        private DateTimeOffset utcNow = new(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
+        private int timerCreationCount;
+
+        public TaskCompletionSource FirstTimerCreated { get; } =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public int TimerCreationCount => Volatile.Read(ref timerCreationCount);
+
+        public override DateTimeOffset GetUtcNow() => utcNow;
+
+        public void Advance(TimeSpan delta) => utcNow += delta;
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            if (Interlocked.Increment(ref timerCreationCount) == 1)
+            {
+                FirstTimerCreated.TrySetResult();
+            }
+
+            return System.CreateTimer(callback, state, dueTime, period);
+        }
     }
 }

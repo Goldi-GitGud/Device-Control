@@ -33,6 +33,7 @@ public sealed partial class AppRecoveryReporter : IAsyncDisposable
     private readonly Dictionary<string, string> undoActions = new(StringComparer.Ordinal);
     private readonly SemaphoreSlim wake = new(0, int.MaxValue);
     private readonly SemaphoreSlim flushGate = new(1, 1);
+    private readonly JsonElement heartbeatPayload;
 
     private IReadOnlyList<string> persistedFamilies = Array.Empty<string>();
     private CancellationTokenSource? stop;
@@ -65,6 +66,9 @@ public sealed partial class AppRecoveryReporter : IAsyncDisposable
         this.localUndo = localUndo;
         this.persistenceProvider = persistenceProvider ?? (static () => new ConfigPersistence());
         this.client = client ?? new IpcClient(this.options.ClientOptions, logger);
+        heartbeatPayload = JsonSerializer.SerializeToElement(
+            new IpcHeartbeatPayload { AppInstanceId = AppInstanceId },
+            IpcJson.Options);
     }
 
     public Guid AppInstanceId { get; } = Guid.NewGuid();

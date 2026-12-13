@@ -33,34 +33,26 @@ public sealed partial class ServiceSetupPage
 
         SuspendLayout();
 
-        AutoScroll = true;
+        UiFactory.EnableDoubleBuffering(this);
 
-        rootLayout = new TableLayoutPanel
+        rootLayout = new StackPanel
         {
-            Dock = DockStyle.Top,
-            AutoSize = true,
-            AutoSizeMode = AutoSizeMode.GrowAndShrink,
-            ColumnCount = 1,
-            RowCount = 6,
+            Dock = DockStyle.Fill,
+            AutoScroll = true,
+            Spacing = 10,
             Margin = new Padding(0),
-            Padding = new Padding(0),
+            Padding = new Padding(0, 0, 4, 0),
         };
-        rootLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
-        rootLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        rootLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        rootLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        rootLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        rootLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        rootLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        rootLayout.SuspendLayout();
 
-        var portableModeBanner = CreateWrappingLabel(
+        var portableModeBanner = CreateLabel(
             "Portable mode is active: Device Control is running without the Windows service and stores settings, themes, and logs in the local data\\ folder. " +
             "Cameras, WiFi, and Ethernet require installing the Windows service; logon autostart is disabled in portable mode so no registry startup entries are written.");
         portableModeBanner.Name = "portableModeBanner";
         portableModeBanner.AccessibleName = "Portable mode notice";
         portableModeBanner.BorderStyle = BorderStyle.FixedSingle;
         portableModeBanner.Padding = new Padding(10, 8, 10, 8);
-        portableModeBanner.Margin = new Padding(0, 0, 0, 10);
+        portableModeBanner.Margin = new Padding(0, 0, 0, 2);
         portableModeBanner.Visible = services.IsPortableMode;
         UiThemeApplier.UpdateSemanticColors(portableModeBanner, SystemColors.Info, SystemColors.InfoText);
 
@@ -70,13 +62,13 @@ public sealed partial class ServiceSetupPage
             Text = "Start Device Control automatically when I sign in",
             AccessibleName = "Start Device Control automatically when I sign in",
             AutoSize = true,
-            Margin = new Padding(0, 0, 0, 4),
+            Margin = new Padding(0, 0, 0, 2),
             TabIndex = 0,
             Enabled = !services.IsPortableMode,
         };
         autostartCheckBox.CheckedChanged += OnAutostartCheckedChanged;
 
-        var startupNote = CreateWrappingLabel(
+        var startupNote = CreateLabel(
             services.IsPortableMode
                 ? "Logon autostart is disabled in portable mode so no Windows registry startup entry is created."
                 : "Starts the tray icon and global hotkeys in your user session at sign-in without requiring administrator rights. " +
@@ -86,7 +78,7 @@ public sealed partial class ServiceSetupPage
         var startupGroup = CreateSectionGroup("Startup", [autostartCheckBox, startupNote]);
 
         // 2. Why the LocalSystem Service Is Needed
-        var serviceRationaleLabel = CreateWrappingLabel(
+        var serviceRationaleLabel = CreateLabel(
             "Disabling and restoring cameras or network adapters via Windows device APIs requires elevated Session 0 LocalSystem privileges " +
             "so your hotkeys and tray actions work cleanly from a standard user session." +
             Environment.NewLine + Environment.NewLine +
@@ -95,7 +87,7 @@ public sealed partial class ServiceSetupPage
         var rationaleGroup = CreateSectionGroup("Why the LocalSystem Service Is Needed", [serviceRationaleLabel]);
 
         // 3. SmartScreen, Antivirus & Trust Limits
-        var trustLabel = CreateWrappingLabel(
+        var trustLabel = CreateLabel(
             "• SmartScreen (unsigned local builds): Locally built executables are unsigned, so Windows SmartScreen may show " +
             "\"Windows protected your PC\". Verify the source before choosing More info → Run anyway." +
             Environment.NewLine +
@@ -114,76 +106,44 @@ public sealed partial class ServiceSetupPage
             AutoSize = true,
             BorderStyle = BorderStyle.FixedSingle,
             Padding = new Padding(8, 3, 8, 3),
-            Margin = new Padding(0, 0, 8, 6),
+            Margin = new Padding(0),
         };
 
-        statusDetailLabel = CreateWrappingLabel(string.Empty);
+        statusDetailLabel = CreateLabel(string.Empty);
         statusDetailLabel.AccessibleName = "Service status detail";
 
-        var statusRow = new FlowLayoutPanel
+        var statusRow = new RowPanel
         {
-            AutoSize = true,
-            AutoSizeMode = AutoSizeMode.GrowAndShrink,
-            FlowDirection = FlowDirection.LeftToRight,
-            WrapContents = true,
-            Margin = new Padding(0, 0, 0, 4),
+            Spacing = 8,
+            Margin = new Padding(0),
             Padding = new Padding(0),
         };
+        statusRow.SuspendLayout();
         statusRow.Controls.Add(statusIndicatorLabel);
 
-        refreshButton = new Button
-        {
-            Text = "Refresh Status",
-            AccessibleName = "Refresh Status",
-            AutoSize = true,
-            MinimumSize = new Size(105, 28),
-            Margin = new Padding(0, 0, 8, 6),
-            TabIndex = 1,
-        };
-        refreshButton.Click += OnRefreshClicked;
+        refreshButton = UiFactory.Button("Refresh Status", "Refresh Status", OnRefreshClicked, new Size(105, 28), Padding.Empty, tabIndex: 1);
+        repairButton = UiFactory.Button("Repair Service (Admin)", "Repair Service (Admin)", OnRepairClicked, new Size(145, 28), Padding.Empty, tabIndex: 2);
+        uninstallButton = UiFactory.Button("Uninstall Service (Admin)", "Uninstall Service (Admin)", OnUninstallClicked, new Size(155, 28), Padding.Empty, tabIndex: 3);
 
-        repairButton = new Button
+        var actionButtonsRow = new RowPanel
         {
-            Text = "Repair Service (Admin)",
-            AccessibleName = "Repair Service (Admin)",
-            AutoSize = true,
-            MinimumSize = new Size(145, 28),
-            Margin = new Padding(0, 0, 8, 6),
-            TabIndex = 2,
-        };
-        repairButton.Click += OnRepairClicked;
-
-        uninstallButton = new Button
-        {
-            Text = "Uninstall Service (Admin)",
-            AccessibleName = "Uninstall Service (Admin)",
-            AutoSize = true,
-            MinimumSize = new Size(155, 28),
-            Margin = new Padding(0, 0, 0, 6),
-            TabIndex = 3,
-        };
-        uninstallButton.Click += OnUninstallClicked;
-
-        var actionButtonsFlow = new FlowLayoutPanel
-        {
-            AutoSize = true,
-            AutoSizeMode = AutoSizeMode.GrowAndShrink,
-            FlowDirection = FlowDirection.LeftToRight,
-            WrapContents = true,
-            Margin = new Padding(0, 4, 0, 4),
+            Wrap = true,
+            Spacing = 8,
+            Margin = new Padding(0, 2, 0, 2),
             Padding = new Padding(0),
         };
-        actionButtonsFlow.Controls.Add(refreshButton);
-        actionButtonsFlow.Controls.Add(repairButton);
-        actionButtonsFlow.Controls.Add(uninstallButton);
+        actionButtonsRow.SuspendLayout();
+        actionButtonsRow.Controls.Add(refreshButton);
+        actionButtonsRow.Controls.Add(repairButton);
+        actionButtonsRow.Controls.Add(uninstallButton);
 
-        actionFeedbackLabel = CreateWrappingLabel(string.Empty);
+        actionFeedbackLabel = CreateLabel(string.Empty);
         actionFeedbackLabel.AccessibleName = "Service action feedback";
         actionFeedbackLabel.Visible = false;
         actionFeedbackLabel.Padding = new Padding(8, 6, 8, 6);
         actionFeedbackLabel.BorderStyle = BorderStyle.FixedSingle;
 
-        var firstRunTitleLabel = CreateWrappingLabel(
+        var firstRunTitleLabel = CreateLabel(
             "First-run installation required: staged admin scripts were not found in %ProgramFiles%\\DeviceControl\\install\\. " +
             "Open an elevated 64-bit PowerShell prompt in the repository root and run:");
 
@@ -192,84 +152,44 @@ public sealed partial class ServiceSetupPage
             AccessibleName = "Admin install command",
             Text = AdminInstallCommand,
             ReadOnly = true,
-            Dock = DockStyle.Top,
             BackColor = SystemColors.Window,
             ForeColor = SystemColors.WindowText,
-            Margin = new Padding(0, 4, 0, 6),
+            Margin = new Padding(0),
             TabIndex = 4,
         };
 
-        copyInstallCommandButton = new Button
-        {
-            Text = "Copy Admin Install Command",
-            AccessibleName = "Copy Admin Install Command",
-            AutoSize = true,
-            MinimumSize = new Size(190, 28),
-            Margin = new Padding(0),
-            TabIndex = 5,
-        };
-        copyInstallCommandButton.Click += OnCopyInstallCommandClicked;
+        copyInstallCommandButton = UiFactory.Button(
+            "Copy Admin Install Command",
+            "Copy Admin Install Command",
+            OnCopyInstallCommandClicked,
+            new Size(190, 28),
+            Padding.Empty,
+            tabIndex: 5);
 
-        var firstRunLayout = new TableLayoutPanel
-        {
-            Dock = DockStyle.Top,
-            AutoSize = true,
-            AutoSizeMode = AutoSizeMode.GrowAndShrink,
-            ColumnCount = 1,
-            RowCount = 3,
-            Margin = new Padding(0),
-            Padding = new Padding(0),
-        };
-        firstRunLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
-        firstRunLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        firstRunLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        firstRunLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        firstRunLayout.Controls.Add(firstRunTitleLabel, 0, 0);
-        firstRunLayout.Controls.Add(installCommandTextBox, 0, 1);
-        firstRunLayout.Controls.Add(copyInstallCommandButton, 0, 2);
-
-        firstRunPanel = new Panel
+        firstRunPanel = new StackPanel
         {
             AccessibleName = "First-run install instructions",
-            Dock = DockStyle.Top,
-            AutoSize = true,
-            AutoSizeMode = AutoSizeMode.GrowAndShrink,
             BorderStyle = BorderStyle.FixedSingle,
             BackColor = SystemColors.Info,
             ForeColor = SystemColors.InfoText,
             Padding = new Padding(10, 8, 10, 8),
-            Margin = new Padding(0, 6, 0, 4),
+            Spacing = 6,
+            Margin = new Padding(0, 4, 0, 0),
             Visible = false,
         };
-        firstRunPanel.Controls.Add(firstRunLayout);
+        firstRunPanel.SuspendLayout();
+        firstRunPanel.Controls.Add(firstRunTitleLabel);
+        firstRunPanel.Controls.Add(installCommandTextBox);
+        firstRunPanel.Controls.Add(copyInstallCommandButton);
 
         var managementGroup = CreateSectionGroup(
             "Service Status & Management",
-            [statusRow, statusDetailLabel, actionButtonsFlow, actionFeedbackLabel, firstRunPanel]);
+            [statusRow, statusDetailLabel, actionButtonsRow, actionFeedbackLabel, firstRunPanel]);
 
         // 5. Read-only Diagnostics & Self-Check
-        runSelfCheckButton = new Button
-        {
-            Text = "Run Self-Check",
-            AccessibleName = "Run Self-Check",
-            AutoSize = true,
-            MinimumSize = new Size(125, 28),
-            Margin = new Padding(0, 0, 8, 6),
-            TabIndex = 6,
-        };
-        runSelfCheckButton.Click += OnRunSelfCheckClicked;
-
-        copySelfCheckButton = new Button
-        {
-            Text = "Copy Report",
-            AccessibleName = "Copy Self-Check Report",
-            AutoSize = true,
-            MinimumSize = new Size(105, 28),
-            Margin = new Padding(0, 0, 10, 6),
-            TabIndex = 7,
-            Enabled = false,
-        };
-        copySelfCheckButton.Click += OnCopySelfCheckClicked;
+        runSelfCheckButton = UiFactory.Button("Run Self-Check", "Run Self-Check", OnRunSelfCheckClicked, new Size(125, 28), Padding.Empty, tabIndex: 6);
+        copySelfCheckButton = UiFactory.Button("Copy Report", "Copy Self-Check Report", OnCopySelfCheckClicked, new Size(105, 28), Padding.Empty, tabIndex: 7);
+        copySelfCheckButton.Enabled = false;
 
         selfCheckSummaryLabel = new Label
         {
@@ -278,18 +198,17 @@ public sealed partial class ServiceSetupPage
             AutoSize = true,
             BorderStyle = BorderStyle.FixedSingle,
             Padding = new Padding(8, 3, 8, 3),
-            Margin = new Padding(0, 2, 0, 6),
+            Margin = new Padding(4, 0, 0, 0),
         };
 
-        var selfCheckRow = new FlowLayoutPanel
+        var selfCheckRow = new RowPanel
         {
-            AutoSize = true,
-            AutoSizeMode = AutoSizeMode.GrowAndShrink,
-            FlowDirection = FlowDirection.LeftToRight,
-            WrapContents = true,
-            Margin = new Padding(0, 0, 0, 4),
+            Wrap = true,
+            Spacing = 8,
+            Margin = new Padding(0),
             Padding = new Padding(0),
         };
+        selfCheckRow.SuspendLayout();
         selfCheckRow.Controls.Add(runSelfCheckButton);
         selfCheckRow.Controls.Add(copySelfCheckButton);
         selfCheckRow.Controls.Add(selfCheckSummaryLabel);
@@ -301,7 +220,6 @@ public sealed partial class ServiceSetupPage
             ReadOnly = true,
             WordWrap = true,
             ScrollBars = ScrollBars.Vertical,
-            Dock = DockStyle.Top,
             Height = 138,
             Margin = new Padding(0),
             TabIndex = 8,
@@ -312,21 +230,18 @@ public sealed partial class ServiceSetupPage
             "Diagnostics & Self-Check",
             [selfCheckRow, selfCheckResultsTextBox]);
 
-        rootLayout.Controls.Add(portableModeBanner, 0, 0);
-        rootLayout.Controls.Add(startupGroup, 0, 1);
-        rootLayout.Controls.Add(rationaleGroup, 0, 2);
-        rootLayout.Controls.Add(trustGroup, 0, 3);
-        rootLayout.Controls.Add(managementGroup, 0, 4);
-        rootLayout.Controls.Add(selfCheckGroup, 0, 5);
+        rootLayout.Controls.Add(portableModeBanner);
+        rootLayout.Controls.Add(startupGroup);
+        rootLayout.Controls.Add(rationaleGroup);
+        rootLayout.Controls.Add(trustGroup);
+        rootLayout.Controls.Add(managementGroup);
+        rootLayout.Controls.Add(selfCheckGroup);
 
         Controls.Add(rootLayout);
 
-        SizeChanged += OnPageSizeChanged;
-
-        ResumeLayout(performLayout: true);
+        UiFactory.ResumeLayoutRecursive(this, performLayout: false);
 
         RefreshStatus();
-        UpdateWrapWidths();
     }
 
     public override string PageId => "service";
@@ -347,58 +262,33 @@ public sealed partial class ServiceSetupPage
         set => autostartCheckBox.Checked = value;
     }
 
-    private void OnPageSizeChanged(object? sender, EventArgs e) => UpdateWrapWidths();
+    private static Label CreateLabel(string text, bool isSecondary = false) =>
+        UiFactory.Label(
+            text,
+            foreColor: isSecondary ? SystemColors.GrayText : SystemColors.ControlText,
+            margin: new Padding(0, 1, 0, 2));
 
-    private void UpdateWrapWidths()
+    private static SectionGroupBox CreateSectionGroup(string title, IReadOnlyList<Control> children)
     {
-        var available = Math.Max(220, ClientSize.Width - Padding.Horizontal - 36);
-        foreach (var label in wrappingLabels)
-        {
-            label.MaximumSize = new Size(available, 0);
-        }
-    }
-
-    private Label CreateWrappingLabel(string text, bool isSecondary = false)
-    {
-        var label = new Label
-        {
-            Text = text,
-            AutoSize = true,
-            ForeColor = isSecondary ? SystemColors.GrayText : SystemColors.ControlText,
-            Margin = new Padding(0, 2, 0, 4),
-        };
-        wrappingLabels.Add(label);
-        return label;
-    }
-
-    private static GroupBox CreateSectionGroup(string title, IReadOnlyList<Control> children)
-    {
-        var group = new GroupBox
+        var group = new SectionGroupBox
         {
             Text = title,
-            Dock = DockStyle.Top,
-            AutoSize = true,
-            AutoSizeMode = AutoSizeMode.GrowAndShrink,
             Padding = new Padding(12, 8, 12, 10),
-            Margin = new Padding(0, 0, 0, 10),
+            Margin = new Padding(0),
         };
+        group.SuspendLayout();
 
-        var stack = new TableLayoutPanel
+        var stack = new StackPanel
         {
-            Dock = DockStyle.Top,
-            AutoSize = true,
-            AutoSizeMode = AutoSizeMode.GrowAndShrink,
-            ColumnCount = 1,
-            RowCount = children.Count,
+            Spacing = 6,
             Margin = new Padding(0),
             Padding = new Padding(0),
         };
-        stack.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+        stack.SuspendLayout();
 
         for (var i = 0; i < children.Count; i++)
         {
-            stack.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-            stack.Controls.Add(children[i], 0, i);
+            stack.Controls.Add(children[i]);
         }
 
         group.Controls.Add(stack);

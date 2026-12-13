@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
+using DeviceControl.Core;
 using DeviceControl.Core.Actions;
 using DeviceControl.Core.Config;
 using DeviceControl.Core.Models;
@@ -92,7 +93,7 @@ public static partial class ActionStatusFormatter
             summary = "Devices: none off";
         }
 
-        return Truncate(summary, MaxTraySummaryLength);
+        return TextFormatting.Truncate(summary, MaxTraySummaryLength);
     }
 
     public static string FormatNotification(ActionCompleted completed)
@@ -329,7 +330,4 @@ public static partial class ActionStatusFormatter
             ConfigDeviceKind.Ethernet => "Eth",
             _ => family.ToString(),
         };
-
-    private static string Truncate(string text, int maxLength) =>
-        text.Length <= maxLength ? text : text[..(maxLength - 1)] + "…";
 }

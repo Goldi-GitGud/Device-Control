@@ -11,31 +11,23 @@ public sealed partial class PanicPage
 {
     private GroupBox BuildCategoriesGroup()
     {
-        var group = new GroupBox
+        var group = new SectionGroupBox
         {
             Text = "Included device families",
             AccessibleName = "Included device families",
-            Dock = DockStyle.Fill,
-            AutoSize = true,
-            AutoSizeMode = AutoSizeMode.GrowAndShrink,
             Margin = new Padding(0),
             Padding = new Padding(12, 8, 12, 10),
         };
+        group.SuspendLayout();
 
-        var layout = new TableLayoutPanel
+        var layout = new StackPanel
         {
-            Dock = DockStyle.Fill,
-            AutoSize = true,
-            AutoSizeMode = AutoSizeMode.GrowAndShrink,
-            Size = Size.Empty,
-            ColumnCount = 1,
-            RowCount = CategoryDefinitions.Length * 2,
+            Spacing = 2,
             Margin = new Padding(0),
             Padding = new Padding(0),
         };
-        layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+        layout.SuspendLayout();
 
-        var row = 0;
         for (var i = 0; i < CategoryDefinitions.Length; i++)
         {
             var definition = CategoryDefinitions[i];
@@ -53,20 +45,14 @@ public sealed partial class PanicPage
             checkBox.CheckedChanged += OnCategoryCheckedChanged;
             categoryCheckBoxes.Add(definition.Category, checkBox);
 
-            var descriptionLabel = new Label
-            {
-                Text = definition.Description,
-                AutoSize = true,
-                ForeColor = SystemColors.GrayText,
-                Margin = new Padding(22, 0, 0, 4),
-                AccessibleName = $"{definition.AccessibleName} description",
-            };
-            wrappingLabels.Add(descriptionLabel);
+            var descriptionLabel = UiFactory.Label(
+                definition.Description,
+                foreColor: SystemColors.GrayText,
+                margin: new Padding(22, 0, 0, 4),
+                accessibleName: $"{definition.AccessibleName} description");
 
-            layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-            layout.Controls.Add(checkBox, 0, row++);
-            layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-            layout.Controls.Add(descriptionLabel, 0, row++);
+            layout.Controls.Add(checkBox);
+            layout.Controls.Add(descriptionLabel);
         }
 
         group.Controls.Add(layout);
@@ -75,136 +61,107 @@ public sealed partial class PanicPage
 
     private GroupBox BuildProfilesGroup()
     {
-        var group = new GroupBox
+        var group = new SectionGroupBox
         {
             Name = "profilesGroup",
             Text = "Named Profiles (e.g. Meeting Privacy)",
             AccessibleName = "Named Profiles",
-            Dock = DockStyle.Top,
-            AutoSize = true,
-            AutoSizeMode = AutoSizeMode.GrowAndShrink,
-            Margin = new Padding(0, 14, 0, 0),
+            Margin = new Padding(0, 4, 0, 0),
             Padding = new Padding(12, 8, 12, 10),
         };
+        group.SuspendLayout();
 
-        var layout = new TableLayoutPanel
+        var layout = new StackPanel
         {
-            Dock = DockStyle.Top,
-            AutoSize = true,
-            AutoSizeMode = AutoSizeMode.GrowAndShrink,
-            Size = Size.Empty,
-            ColumnCount = 1,
-            RowCount = 5,
+            Spacing = 6,
             Margin = new Padding(0),
             Padding = new Padding(0),
         };
-        layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
-        for (var i = 0; i < 5; i++)
-        {
-            layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        }
+        layout.SuspendLayout();
 
-        var profileIntro = new Label
-        {
-            Text = "Create reusable presets that turn off chosen targets together. Profiles appear in the Tray Profiles menu and Shortcuts action dropdown after saving.",
-            AutoSize = true,
-            ForeColor = SystemColors.GrayText,
-            Margin = new Padding(0, 0, 0, 6),
-        };
-        wrappingLabels.Add(profileIntro);
+        var profileIntro = UiFactory.Label(
+            "Create reusable presets that turn off chosen targets together. Profiles appear in the Tray Profiles menu and Shortcuts action dropdown after saving.",
+            foreColor: SystemColors.GrayText);
 
         profilesListView = new ListView
         {
             Name = "profilesListView",
             AccessibleName = "Named profiles list",
-            Dock = DockStyle.Top,
             View = System.Windows.Forms.View.Details,
             FullRowSelect = true,
             HideSelection = false,
             MultiSelect = false,
             GridLines = true,
             HeaderStyle = ColumnHeaderStyle.Nonclickable,
-            Height = 92,
-            Margin = new Padding(0, 0, 0, 6),
+            Height = 104,
+            Margin = new Padding(0),
             TabIndex = 10,
         };
+        UiFactory.EnableDoubleBuffering(profilesListView);
         profilesListView.Columns.Add("Name", 145);
         profilesListView.Columns.Add("Action ID", 155);
         profilesListView.Columns.Add("Targets", 220);
         profilesListView.SelectedIndexChanged += OnProfileSelectionChanged;
 
-        var editorGrid = new TableLayoutPanel
+        var fieldsRow = new RowPanel
         {
-            Dock = DockStyle.Top,
-            AutoSize = true,
-            AutoSizeMode = AutoSizeMode.GrowAndShrink,
-            Size = Size.Empty,
-            ColumnCount = 4,
-            RowCount = 2,
-            Margin = new Padding(0, 0, 0, 6),
+            Spacing = 8,
+            Margin = new Padding(0),
             Padding = new Padding(0),
         };
-        editorGrid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        editorGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50F));
-        editorGrid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        editorGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50F));
-        editorGrid.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        editorGrid.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        fieldsRow.SuspendLayout();
 
-        var nameLabel = new Label
-        {
-            Text = "Name:",
-            AutoSize = true,
-            Anchor = AnchorStyles.Left,
-            Margin = new Padding(0, 4, 6, 4),
-        };
+        var nameLabel = UiFactory.Label("Name:", margin: Padding.Empty);
         profileNameTextBox = new TextBox
         {
             Name = "profileNameTextBox",
             AccessibleName = "Profile name",
-            Dock = DockStyle.Fill,
             MaxLength = ConfigActionCatalog.MaxProfileNameLength,
             PlaceholderText = "e.g. Meeting Privacy",
-            Margin = new Padding(0, 2, 10, 4),
+            Margin = new Padding(0, 0, 6, 0),
             TabIndex = 11,
         };
         profileNameTextBox.TextChanged += OnProfileNameChanged;
 
-        var idLabel = new Label
-        {
-            Text = "Action ID:",
-            AutoSize = true,
-            Anchor = AnchorStyles.Left,
-            Margin = new Padding(0, 4, 6, 4),
-        };
+        var idLabel = UiFactory.Label("Action ID:", margin: Padding.Empty);
         profileIdTextBox = new TextBox
         {
             Name = "profileIdTextBox",
             AccessibleName = "Profile action id",
-            Dock = DockStyle.Fill,
             MaxLength = ConfigActionCatalog.MaxActionIdLength,
             PlaceholderText = "profile.meeting",
-            Margin = new Padding(0, 2, 0, 4),
+            Margin = Padding.Empty,
             TabIndex = 12,
         };
         profileIdTextBox.TextChanged += OnProfileIdChanged;
 
-        var targetsLabel = new Label
+        fieldsRow.Controls.Add(nameLabel);
+        fieldsRow.Controls.Add(profileNameTextBox);
+        fieldsRow.Controls.Add(idLabel);
+        fieldsRow.Controls.Add(profileIdTextBox);
+        fieldsRow.SetFillWeight(profileNameTextBox, 0.5f);
+        fieldsRow.SetFillWeight(profileIdTextBox, 0.5f);
+
+        var targetsRow = new RowPanel
         {
-            Text = "Targets:",
-            AutoSize = true,
-            Anchor = AnchorStyles.Top | AnchorStyles.Left,
-            Margin = new Padding(0, 4, 6, 4),
+            Spacing = 8,
+            VerticalCenter = false,
+            Margin = new Padding(0),
+            Padding = new Padding(0),
         };
+        targetsRow.SuspendLayout();
+
+        var targetsLabel = UiFactory.Label(
+            "Targets:",
+            margin: new Padding(0, 4, 0, 0));
         profileTargetsCheckedList = new CheckedListBox
         {
             Name = "profileTargetsCheckedList",
             AccessibleName = "Profile targets",
-            Dock = DockStyle.Fill,
             CheckOnClick = true,
             IntegralHeight = false,
-            Height = 84,
-            Margin = new Padding(0, 2, 0, 2),
+            Height = 96,
+            Margin = Padding.Empty,
             TabIndex = 13,
         };
         foreach (var targetDef in ProfileTargetDefinitions)
@@ -214,130 +171,62 @@ public sealed partial class PanicPage
 
         profileTargetsCheckedList.ItemCheck += OnProfileTargetItemCheck;
 
-        editorGrid.Controls.Add(nameLabel, 0, 0);
-        editorGrid.Controls.Add(profileNameTextBox, 1, 0);
-        editorGrid.Controls.Add(idLabel, 2, 0);
-        editorGrid.Controls.Add(profileIdTextBox, 3, 0);
-        editorGrid.Controls.Add(targetsLabel, 0, 1);
-        editorGrid.Controls.Add(profileTargetsCheckedList, 1, 1);
-        editorGrid.SetColumnSpan(profileTargetsCheckedList, 3);
+        targetsRow.Controls.Add(targetsLabel);
+        targetsRow.Controls.Add(profileTargetsCheckedList);
+        targetsRow.SetFillWeight(profileTargetsCheckedList, 1f);
 
-        var profileButtonsFlow = new FlowLayoutPanel
+        var profileButtonsRow = new RowPanel
         {
-            Dock = DockStyle.Top,
-            AutoSize = true,
-            AutoSizeMode = AutoSizeMode.GrowAndShrink,
-            Size = Size.Empty,
-            FlowDirection = FlowDirection.LeftToRight,
-            WrapContents = true,
-            Margin = new Padding(0, 0, 0, 4),
+            Wrap = true,
+            Spacing = 6,
+            Margin = new Padding(0),
             Padding = new Padding(0),
         };
+        profileButtonsRow.SuspendLayout();
 
-        addProfileButton = new Button
-        {
-            Name = "addProfileButton",
-            Text = "Add Profile",
-            AccessibleName = "Add profile",
-            AutoSize = true,
-            MinimumSize = new Size(86, 26),
-            Margin = new Padding(0, 0, 6, 2),
-            TabIndex = 14,
-        };
-        addProfileButton.Click += OnAddProfileClicked;
+        addProfileButton = UiFactory.Button("Add Profile", "Add profile", OnAddProfileClicked, new Size(86, 26), Padding.Empty, tabIndex: 14, name: "addProfileButton");
+        updateProfileButton = UiFactory.Button("Update", "Update profile", OnUpdateProfileClicked, new Size(72, 26), Padding.Empty, tabIndex: 15, name: "updateProfileButton");
+        removeProfileButton = UiFactory.Button("Remove", "Remove profile", OnRemoveProfileClicked, new Size(74, 26), Padding.Empty, tabIndex: 16, name: "removeProfileButton");
+        addMeetingPresetButton = UiFactory.Button("Add \"Meeting Privacy\"", "Add Meeting Privacy preset", OnAddMeetingPresetClicked, new Size(138, 26), Padding.Empty, tabIndex: 17, name: "addMeetingPresetButton");
+        runProfileButton = UiFactory.Button("Run Profile", "Run selected profile", OnRunProfileClicked, new Size(88, 26), Padding.Empty, tabIndex: 18, name: "runProfileButton");
 
-        updateProfileButton = new Button
-        {
-            Name = "updateProfileButton",
-            Text = "Update",
-            AccessibleName = "Update profile",
-            AutoSize = true,
-            MinimumSize = new Size(72, 26),
-            Margin = new Padding(0, 0, 6, 2),
-            TabIndex = 15,
-        };
-        updateProfileButton.Click += OnUpdateProfileClicked;
+        profileButtonsRow.Controls.Add(addProfileButton);
+        profileButtonsRow.Controls.Add(updateProfileButton);
+        profileButtonsRow.Controls.Add(removeProfileButton);
+        profileButtonsRow.Controls.Add(addMeetingPresetButton);
+        profileButtonsRow.Controls.Add(runProfileButton);
 
-        removeProfileButton = new Button
-        {
-            Name = "removeProfileButton",
-            Text = "Remove",
-            AccessibleName = "Remove profile",
-            AutoSize = true,
-            MinimumSize = new Size(74, 26),
-            Margin = new Padding(0, 0, 6, 2),
-            TabIndex = 16,
-        };
-        removeProfileButton.Click += OnRemoveProfileClicked;
+        profileValidationLabel = UiFactory.Label(
+            string.Empty,
+            foreColor: SystemColors.GrayText,
+            accessibleName: "Profile validation status");
+        profileValidationLabel.Name = "profileValidationLabel";
 
-        addMeetingPresetButton = new Button
-        {
-            Name = "addMeetingPresetButton",
-            Text = "Add \"Meeting Privacy\"",
-            AccessibleName = "Add Meeting Privacy preset",
-            AutoSize = true,
-            MinimumSize = new Size(138, 26),
-            Margin = new Padding(0, 0, 6, 2),
-            TabIndex = 17,
-        };
-        addMeetingPresetButton.Click += OnAddMeetingPresetClicked;
-
-        runProfileButton = new Button
-        {
-            Name = "runProfileButton",
-            Text = "Run Profile",
-            AccessibleName = "Run selected profile",
-            AutoSize = true,
-            MinimumSize = new Size(88, 26),
-            Margin = new Padding(0, 0, 0, 2),
-            TabIndex = 18,
-        };
-        runProfileButton.Click += OnRunProfileClicked;
-
-        profileButtonsFlow.Controls.Add(addProfileButton);
-        profileButtonsFlow.Controls.Add(updateProfileButton);
-        profileButtonsFlow.Controls.Add(removeProfileButton);
-        profileButtonsFlow.Controls.Add(addMeetingPresetButton);
-        profileButtonsFlow.Controls.Add(runProfileButton);
-
-        profileValidationLabel = new Label
-        {
-            Name = "profileValidationLabel",
-            AccessibleName = "Profile validation status",
-            AutoSize = true,
-            ForeColor = SystemColors.GrayText,
-            Margin = new Padding(0),
-        };
-        wrappingLabels.Add(profileValidationLabel);
-
-        layout.Controls.Add(profileIntro, 0, 0);
-        layout.Controls.Add(profilesListView, 0, 1);
-        layout.Controls.Add(editorGrid, 0, 2);
-        layout.Controls.Add(profileButtonsFlow, 0, 3);
-        layout.Controls.Add(profileValidationLabel, 0, 4);
+        layout.Controls.Add(profileIntro);
+        layout.Controls.Add(profilesListView);
+        layout.Controls.Add(fieldsRow);
+        layout.Controls.Add(targetsRow);
+        layout.Controls.Add(profileButtonsRow);
+        layout.Controls.Add(profileValidationLabel);
 
         group.Controls.Add(layout);
         return group;
     }
 
-    private static Panel CreateBannerPanel(string name, string accessibleName, Label label)
+    private static Panel CreateBannerPanel(
+        string name,
+        string accessibleName,
+        string text,
+        string labelAccessibleName)
     {
-        var panel = new Panel
-        {
-            Name = name,
-            AccessibleName = accessibleName,
-            Dock = DockStyle.Fill,
-            AutoSize = true,
-            AutoSizeMode = AutoSizeMode.GrowAndShrink,
-            Size = Size.Empty,
-            BorderStyle = BorderStyle.FixedSingle,
-            BackColor = SystemColors.Info,
-            ForeColor = SystemColors.InfoText,
-            Margin = new Padding(0, 0, 0, 10),
-            Padding = new Padding(10, 8, 10, 8),
-            Visible = false,
-        };
-        panel.Controls.Add(label);
+        var panel = UiFactory.NoticeBanner(
+            text,
+            accessibleName,
+            labelAccessibleName,
+            out _,
+            margin: new Padding(0),
+            visible: false);
+        panel.Name = name;
         return panel;
     }
 }
